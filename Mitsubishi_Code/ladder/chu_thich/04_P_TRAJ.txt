@@ -1,0 +1,156 @@
+;===== 04_P_TRAJ: quy dao 4 truc: nap tung mieng, chay, dung, xong, loi, qua thoi gian (D210 = trang thai) =====
+;  SINH TU DONG boi gen_plc.py - dung sua tay.
+; D210: 0 rong, 1 da nap, 2 dang chay, 3 xong, 9 loi. Chi khoi nay ghi D210.
+LD      M201                      ; LOAD chap nhan: bat dau chep tung mieng
+AND     M209
+MOV     K0  D210
+MOV     K0  D332
+SET     M210
+
+LD      M210                      ; chep toi da 50 doan / chu ky quet
+CALL    P10
+
+LD      M202                      ; RUN: start truc chuan = truc 1 (Cd.3 = 1)
+AND     M209
+AND=    D327  K1
+MOV     K1  U0A\G1500
+SET     M26
+MOV     K2  D210
+
+LD      M202                      ; RUN: start truc chuan = truc 2 (Cd.3 = 1)
+AND     M209
+AND=    D327  K2
+MOV     K1  U0A\G1600
+SET     M46
+MOV     K2  D210
+
+LD      M202                      ; RUN: start truc chuan = truc 3 (Cd.3 = 1)
+AND     M209
+AND=    D327  K3
+MOV     K1  U0A\G1700
+SET     M56
+MOV     K2  D210
+
+LD      M202                      ; RUN: start truc chuan = truc 4 (Cd.3 = 1)
+AND     M209
+AND=    D327  K4
+MOV     K1  U0A\G1800
+SET     M66
+MOV     K2  D210
+
+; Xong: BUSY (bat ky truc) tat luc dang chay, khong loi -> 3. Loi bat ky truc -> 9
+LDF     M216
+AND=    D210  K2
+ANI     M217
+MOV     K3  D210
+
+LD      M217
+MOV     K9  D210
+
+; Dung: lenh STOP, hoac mat an toan / co loi chot khi dang chay
+LD      M203                      ; yeu cau dung (1 chu ky)
+LDI     M100
+OR      M139
+AND=    D210  K2
+ORB
+OUT     M108
+
+LD      M108                      ; chot dung 4 truc (P_OUT dua ra Y stop)
+SET     M107
+
+LD      M107                      ; nha khi het BUSY
+ANI     M108
+ANI     M216
+RST     M107
+
+LD      M203                      ; STOP: can nap lai
+AND     M209
+MOV     K0  D210
+RST     M210
+
+LD      M108                      ; dung do mat an toan / loi -> 9
+ANI     M203
+MOV     K9  D210
+
+; Reset loi: Cd.5 = 1 cho ca 4 truc, xoa trang thai
+LD      M204
+AND     M209
+MOV     K0  D210
+RST     M210
+
+LD      M118                      ; RESET dang cho: ghi Cd.5 = 1 LAI moi chu ky den khi X loi truc tat (X loi doc o dau chu ky nen 1 xung la khong du)
+MOV     K1  U0A\G1502
+MOV     K1  U0A\G1602
+MOV     K1  U0A\G1702
+MOV     K1  U0A\G1802
+
+LD      M118                      ; loi truc da het -> trang thai rong
+ANI     M217
+MOV     K0  D210
+
+; Qua thoi gian: D328 (0.1 s) > 0, dang chay qua thoi gian nay -> T11 (P_FAULT chot loi, dung truc)
+LD=     D210  K2
+AND>    D328  K0
+OUT     T11  D328
+
+LD      T11                       ; M109 = qua thoi gian dang chay
+AND=    D210  K2
+OUT     M109
+
+FEND
+
+; P10: chep toi da 50 doan tu D1000+16k vao positioning data No.k+1; goi lai moi chu ky den het N
+; Z0 = 16 * doan da chep (bang tam), Z1 = 10 * doan da chep (No.), Z2 = Z1 + 6000 * (truc chuan - 1)
+; Truc chuan nhan identifier + toc do (BMOV 6 word); ca 4 truc nhan dia chi dich
+P10
+LD      SM400                     ; con lai
+-       D300  D332  D333
+
+LD>     D333  K50
+MOV     K50  D333
+
+LD      SM400
+*       D332  K16  D334
+MOV     D334  Z0
+
+LD      SM400
+*       D332  K10  D334
+MOV     D334  Z1
+MOV     Z1  Z2
+
+LD=     D327  K1
++       K0  Z2
+
+LD=     D327  K2
++       K6000  Z2
+
+LD=     D327  K3
++       K12000  Z2
+
+LD=     D327  K4
++       K18000  Z2
+
+LD      SM400
+FOR     D333
+
+LD      SM400
+BMOV    D1000Z0  U0A\G2000Z2  K6
+DMOV    D1006Z0  U0A\G2006Z1
+DMOV    D1008Z0  U0A\G8006Z1
+DMOV    D1010Z0  U0A\G14006Z1
+DMOV    D1012Z0  U0A\G20006Z1
++       K16  Z0
++       K10  Z1
++       K10  Z2
+
+NEXT
+
+LD      SM400
++       D332  D333  D332
+
+LD>=    D332  D300                ; het: D210 = 1
+MOV     K1  D210
+RST     M210
+
+RET
+

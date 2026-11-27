@@ -1,0 +1,24 @@
+
+
+
+          SolidWorks Corporation - STEP Processor Error Log
+          ______________________________________________________
+
+                       STEP Post Processor
+                       ___________________
+
+
+STEP File Name: E:\Mãn\2026\datn\Part_4_new.step
+
+
+
+Error: Entity type not supported.
+STEP-in did not complete successfully.
+XLTR: Circuit sanity failure
+XLTR: Circuit sanity failure
+XLTR: Circuit sanity failure
+WARNING: Surface problem...Loops of curves have inconsistent directions.
+Surfaces successfully processed into a solid body.
+STEP-in completed.
+Error: Unable to create solid from trimmed surfaces.
+STEP-in did not complete successfully.

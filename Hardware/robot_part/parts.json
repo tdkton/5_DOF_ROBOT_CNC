@@ -1,0 +1,292 @@
+{
+  "tu_the_chup_deg": [
+    25.0,
+    -20.0,
+    40.0,
+    -20.0
+  ],
+  "mat_tiep_xuc_J1_z_mm": 203.8,
+  "truc_J2_he_the_gioi": [
+    0.991,
+    -0.134,
+    0.001
+  ],
+  "chi_tiet": [
+    {
+      "part": "bottom",
+      "chi_tiet": "bottom",
+      "khau": 0,
+      "kich_thuoc_mm": [
+        800,
+        600,
+        30
+      ],
+      "the_tich_cm3": 14400.0,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 38.88,
+      "kg_neu_thep": 113.04,
+      "z_tu_the_cad_mm": [
+        -30.2,
+        0.5
+      ],
+      "truc_dai_nhat": [
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "part": "HTNC 800W-1500W",
+      "chi_tiet": "HTNC 800W-1500W KIT.step",
+      "khau": 4,
+      "kich_thuoc_mm": [
+        255,
+        110,
+        72
+      ],
+      "the_tich_cm3": 658.0,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 1.776,
+      "kg_neu_thep": 5.165,
+      "z_tu_the_cad_mm": [
+        -356.7,
+        -101.9
+      ],
+      "truc_dai_nhat": [
+        0.03,
+        0.24,
+        0.97
+      ]
+    },
+    {
+      "part": "LINK4",
+      "chi_tiet": "LINK4",
+      "khau": 4,
+      "kich_thuoc_mm": [
+        74,
+        73,
+        24
+      ],
+      "the_tich_cm3": 59.3,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 0.16,
+      "kg_neu_thep": 0.466,
+      "z_tu_the_cad_mm": [
+        -148.6,
+        -75.6
+      ],
+      "truc_dai_nhat": [
+        0.1,
+        0.74,
+        0.66
+      ]
+    },
+    {
+      "part": "partlink4",
+      "chi_tiet": "partlink4",
+      "khau": 4,
+      "kich_thuoc_mm": [
+        252,
+        136,
+        113
+      ],
+      "the_tich_cm3": 456.9,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 1.234,
+      "kg_neu_thep": 3.587,
+      "z_tu_the_cad_mm": [
+        -327.9,
+        -76.1
+      ],
+      "truc_dai_nhat": [
+        0.14,
+        0.27,
+        0.95
+      ]
+    },
+    {
+      "part": "LINK3",
+      "chi_tiet": "LINK3",
+      "khau": 3,
+      "kich_thuoc_mm": [
+        178,
+        138,
+        134
+      ],
+      "the_tich_cm3": 356.2,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 0.962,
+      "kg_neu_thep": 2.796,
+      "z_tu_the_cad_mm": [
+        -151.1,
+        26.9
+      ],
+      "truc_dai_nhat": [
+        0.27,
+        0.46,
+        0.85
+      ]
+    },
+    {
+      "part": "LINK2",
+      "chi_tiet": "LINK2",
+      "khau": 2,
+      "kich_thuoc_mm": [
+        382,
+        244,
+        137
+      ],
+      "the_tich_cm3": 843.9,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 2.278,
+      "kg_neu_thep": 6.624,
+      "z_tu_the_cad_mm": [
+        -58.0,
+        323.6
+      ],
+      "truc_dai_nhat": [
+        0.06,
+        0.46,
+        0.88
+      ]
+    },
+    {
+      "part": "LINK1",
+      "chi_tiet": "dau_noi_servo_20",
+      "khau": 1,
+      "kich_thuoc_mm": [
+        43,
+        36,
+        35
+      ],
+      "the_tich_cm3": 14.6,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 0.04,
+      "kg_neu_thep": 0.115,
+      "z_tu_the_cad_mm": [
+        266.1,
+        301.1
+      ],
+      "truc_dai_nhat": [
+        0.11,
+        0.85,
+        0.52
+      ]
+    },
+    {
+      "part": "LINK1",
+      "chi_tiet": "hg-kr43_ joint1",
+      "khau": 1,
+      "kich_thuoc_mm": [
+        132,
+        74,
+        60
+      ],
+      "the_tich_cm3": 325.9,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 0.88,
+      "kg_neu_thep": 2.559,
+      "z_tu_the_cad_mm": [
+        253.5,
+        313.6
+      ],
+      "truc_dai_nhat": [
+        0.99,
+        0.13,
+        0.0
+      ]
+    },
+    {
+      "part": "LINK1",
+      "chi_tiet": "noi_base_join1",
+      "khau": 1,
+      "kich_thuoc_mm": [
+        164,
+        151,
+        10
+      ],
+      "the_tich_cm3": 166.8,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 0.45,
+      "kg_neu_thep": 1.309,
+      "z_tu_the_cad_mm": [
+        203.5,
+        213.6
+      ],
+      "truc_dai_nhat": [
+        0.47,
+        0.88,
+        0.0
+      ]
+    },
+    {
+      "part": "LINK1",
+      "chi_tiet": "bat_noi_joint1_chuan",
+      "khau": 1,
+      "kich_thuoc_mm": [
+        120,
+        100,
+        32
+      ],
+      "the_tich_cm3": 80.4,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 0.217,
+      "kg_neu_thep": 0.631,
+      "z_tu_the_cad_mm": [
+        213.6,
+        333.6
+      ],
+      "truc_dai_nhat": [
+        0.13,
+        0.99,
+        0.0
+      ]
+    },
+    {
+      "part": "LINK1",
+      "chi_tiet": "shf-20-xxx-2uh",
+      "khau": 1,
+      "kich_thuoc_mm": [
+        95,
+        95,
+        56
+      ],
+      "the_tich_cm3": 219.4,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 0.592,
+      "kg_neu_thep": 1.722,
+      "z_tu_the_cad_mm": [
+        236.1,
+        331.1
+      ],
+      "truc_dai_nhat": [
+        0.07,
+        0.5,
+        0.87
+      ]
+    },
+    {
+      "part": "BASE",
+      "chi_tiet": "BASE",
+      "khau": 0,
+      "kich_thuoc_mm": [
+        209,
+        200,
+        115
+      ],
+      "the_tich_cm3": 1036.5,
+      "the_tich_tu_mesh": true,
+      "kg_neu_nhom": 2.798,
+      "kg_neu_thep": 8.136,
+      "z_tu_the_cad_mm": [
+        0.0,
+        209.6
+      ],
+      "truc_dai_nhat": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  ]
+}

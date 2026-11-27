@@ -1,0 +1,253 @@
+{
+  "gia_thiet": {
+    "khoi_luong_rieng_g_cm3": {
+      "nhom": 2.7,
+      "nhua in 3D": 1.24,
+      "thep": 7.85,
+      "cao su": 1.2
+    },
+    "he_so_dien_day_in_3D": 0.6,
+    "catalog_kg": {
+      "HG-KR43": 1.3,
+      "SHF-20-2UH": 1.0,
+      "HF-KP13": 0.66
+    },
+    "mat_do_hieu_dung_giam_toc_khong_ma": 4.56
+  },
+  "chi_tiet": [
+    {
+      "khau": 0,
+      "part": "BASE",
+      "chi_tiet": "servo HG-KR43 (motor J1)",
+      "loai": "HG-KR43",
+      "so_luong": 1,
+      "the_tich_cm3": 325.9,
+      "kg": 1.3
+    },
+    {
+      "khau": 0,
+      "part": "BASE",
+      "chi_tiet": "cụm ổ quay / giảm tốc J1 (Ø115, không có mã)",
+      "loai": "giam toc khong ma",
+      "so_luong": 1,
+      "the_tich_cm3": 228.1,
+      "kg": 1.039
+    },
+    {
+      "khau": 0,
+      "part": "BASE",
+      "chi_tiet": "vành / bích ổ J1",
+      "loai": "nhom",
+      "so_luong": 3,
+      "the_tich_cm3": 349.3,
+      "kg": 0.943
+    },
+    {
+      "khau": 0,
+      "part": "BASE",
+      "chi_tiet": "tấm đế 200×115×10",
+      "loai": "nhom",
+      "so_luong": 1,
+      "the_tich_cm3": 188.9,
+      "kg": 0.51
+    },
+    {
+      "khau": 0,
+      "part": "BASE",
+      "chi_tiet": "chân nhôm định hình 30×30×150",
+      "loai": "nhom",
+      "so_luong": 4,
+      "the_tich_cm3": 186.0,
+      "kg": 0.502
+    },
+    {
+      "khau": 0,
+      "part": "BASE",
+      "chi_tiet": "chi tiết nhôm khác",
+      "loai": "nhom",
+      "so_luong": 4,
+      "the_tich_cm3": 46.1,
+      "kg": 0.125
+    },
+    {
+      "khau": 0,
+      "part": "BASE",
+      "chi_tiet": "bulông, chốt (thép)",
+      "loai": "thep",
+      "so_luong": 4,
+      "the_tich_cm3": 0.7,
+      "kg": 0.005
+    },
+    {
+      "khau": 1,
+      "part": "LINK1",
+      "chi_tiet": "servo HG-KR43 (motor J2)",
+      "loai": "HG-KR43",
+      "so_luong": 1,
+      "the_tich_cm3": 325.9,
+      "kg": 1.3
+    },
+    {
+      "khau": 1,
+      "part": "LINK1",
+      "chi_tiet": "giảm tốc Harmonic SHF-20-2UH (J2)",
+      "loai": "SHF-20-2UH",
+      "so_luong": 1,
+      "the_tich_cm3": 219.4,
+      "kg": 1.0
+    },
+    {
+      "khau": 1,
+      "part": "LINK1",
+      "chi_tiet": "noi_base_join1",
+      "loai": "nhom",
+      "so_luong": 1,
+      "the_tich_cm3": 166.8,
+      "kg": 0.45
+    },
+    {
+      "khau": 1,
+      "part": "LINK1",
+      "chi_tiet": "bat_noi_joint1_chuan",
+      "loai": "nhom",
+      "so_luong": 1,
+      "the_tich_cm3": 80.4,
+      "kg": 0.217
+    },
+    {
+      "khau": 1,
+      "part": "LINK1",
+      "chi_tiet": "dau_noi_servo_20",
+      "loai": "nhom",
+      "so_luong": 1,
+      "the_tich_cm3": 14.6,
+      "kg": 0.04
+    },
+    {
+      "khau": 2,
+      "part": "LINK2",
+      "chi_tiet": "servo HG-KR43 (motor J3)",
+      "loai": "HG-KR43",
+      "so_luong": 1,
+      "the_tich_cm3": 325.9,
+      "kg": 1.3
+    },
+    {
+      "khau": 2,
+      "part": "LINK2",
+      "chi_tiet": "giảm tốc Harmonic SHF-20-2UH (J3, ở khuỷu)",
+      "loai": "SHF-20-2UH",
+      "so_luong": 1,
+      "the_tich_cm3": 219.4,
+      "kg": 1.0
+    },
+    {
+      "khau": 2,
+      "part": "LINK2",
+      "chi_tiet": "tấm tay trên",
+      "loai": "nhom",
+      "so_luong": 1,
+      "the_tich_cm3": 240.8,
+      "kg": 0.65
+    },
+    {
+      "khau": 2,
+      "part": "LINK2",
+      "chi_tiet": "chi tiết nhôm khác (bích / trục)",
+      "loai": "nhom",
+      "so_luong": 1,
+      "the_tich_cm3": 23.1,
+      "kg": 0.062
+    },
+    {
+      "khau": 2,
+      "part": "LINK2",
+      "chi_tiet": "puly đai",
+      "loai": "nhom",
+      "so_luong": 2,
+      "the_tich_cm3": 17.8,
+      "kg": 0.048
+    },
+    {
+      "khau": 2,
+      "part": "LINK2",
+      "chi_tiet": "dây đai J3",
+      "loai": "cao su",
+      "so_luong": 1,
+      "the_tich_cm3": 16.8,
+      "kg": 0.02
+    },
+    {
+      "khau": 2,
+      "part": "LINK2",
+      "chi_tiet": "bulông, chốt (thép)",
+      "loai": "thep",
+      "so_luong": 4,
+      "the_tich_cm3": 0.1,
+      "kg": 0.001
+    },
+    {
+      "khau": 3,
+      "part": "LINK3",
+      "chi_tiet": "hộp số vuông góc J4 (không có mã)",
+      "loai": "giam toc khong ma",
+      "so_luong": 14,
+      "the_tich_cm3": 255.3,
+      "kg": 1.164
+    },
+    {
+      "khau": 3,
+      "part": "LINK3",
+      "chi_tiet": "servo HF-KP13 100 W (motor J4) – KHÔNG có trong CAD, đặt ở đầu vào hộp số vuông góc",
+      "loai": "HF-KP13",
+      "so_luong": 1,
+      "the_tich_cm3": 0.0,
+      "kg": 0.66
+    },
+    {
+      "khau": 3,
+      "part": "LINK3",
+      "chi_tiet": "thân cẳng tay (in 3D)",
+      "loai": "nhua in 3D",
+      "so_luong": 1,
+      "the_tich_cm3": 134.3,
+      "kg": 0.1
+    },
+    {
+      "khau": 4,
+      "part": "HTNC 800W-1500W",
+      "chi_tiet": "spindle BS52 400 W – 48 VDC (thay part HTNC phi 65 trong CAD)",
+      "loai": "spindle",
+      "so_luong": 1,
+      "the_tich_cm3": 658.0,
+      "kg": 1.5
+    },
+    {
+      "khau": 4,
+      "part": "LINK4",
+      "chi_tiet": "đĩa nối cổ tay",
+      "loai": "nhua in 3D",
+      "so_luong": 1,
+      "the_tich_cm3": 59.3,
+      "kg": 0.044
+    },
+    {
+      "khau": 4,
+      "part": "partlink4",
+      "chi_tiet": "giá kẹp spindle",
+      "loai": "nhua in 3D",
+      "so_luong": 1,
+      "the_tich_cm3": 456.9,
+      "kg": 0.34
+    }
+  ],
+  "tong_theo_khau_kg": {
+    "0": 4.424,
+    "1": 3.007,
+    "2": 3.081,
+    "3": 1.924,
+    "4": 1.884
+  },
+  "tong_phan_quay_kg": 9.896,
+  "tong_robot_kg": 14.32
+}

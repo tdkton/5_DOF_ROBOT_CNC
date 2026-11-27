@@ -1,0 +1,198 @@
+;===== 05_P_MANUAL: chay tay 1 truc: ABS (positioning data No.600), dung, reset loi, JOG =====
+;  SINH TU DONG boi gen_plc.py - dung sua tay.
+; ---- TRUC 1 (J2): dich D100(32b) toc do D102(32b) JOG D104 | M: M20 chay | M22 dung | M23 reset | M24 JOG+ | M25 JOG- ----
+LDP     M20                     ; ABS 1 truc: ghi data No.600 (khong de len quy dao), yeu cau start
+AND     M102
+AND     M104
+AND     X0A0
+ANI     X0AC
+ANI     X0A8
+AND<>   D210  K2
+ANI     M210
+AND>    D102  K0
+MOV     H0100  U0A\G7990
+DMOV    D102  U0A\G7994
+DMOV    D100  U0A\G7996
+MOV     K600  U0A\G1500
+SET     M26
+
+LDP     M22                     ; dung: chot, P_OUT dua ra Y stop
+SET     M21
+
+LD      M21
+ANI     X0AC
+ANI     M22
+RST     M21
+
+LDP     M23
+MOV     K1  U0A\G1502
+
+LD      M24                     ; toc do JOG (phai <= Pr.31)
+OR      M25
+DMOV    D104  U0A\G1518
+
+LD      M24                     ; JOG f
+ANI     M25
+AND     M102
+AND     X0A0
+ANI     X0A8
+ANI     M26
+AND<>   D210  K2
+OUT     Y0A8
+
+LD      M25                     ; JOG r
+ANI     M24
+AND     M102
+AND     X0A0
+ANI     X0A8
+ANI     M26
+AND<>   D210  K2
+OUT     Y0A9
+
+; ---- TRUC 2 (J1): dich D110(32b) toc do D112(32b) JOG D114 | M: M40 chay | M42 dung | M43 reset | M44 JOG+ | M45 JOG- ----
+LDP     M40                     ; ABS 1 truc: ghi data No.600 (khong de len quy dao), yeu cau start
+AND     M102
+AND     M104
+AND     X0A0
+ANI     X0AD
+ANI     X0A9
+AND<>   D210  K2
+ANI     M210
+AND>    D112  K0
+MOV     H0100  U0A\G13990
+DMOV    D112  U0A\G13994
+DMOV    D110  U0A\G13996
+MOV     K600  U0A\G1600
+SET     M46
+
+LDP     M42                     ; dung: chot, P_OUT dua ra Y stop
+SET     M41
+
+LD      M41
+ANI     X0AD
+ANI     M42
+RST     M41
+
+LDP     M43
+MOV     K1  U0A\G1602
+
+LD      M44                     ; toc do JOG (phai <= Pr.31)
+OR      M45
+DMOV    D114  U0A\G1618
+
+LD      M44                     ; JOG f
+ANI     M45
+AND     M102
+AND     X0A0
+ANI     X0A9
+ANI     M46
+AND<>   D210  K2
+OUT     Y0AA
+
+LD      M45                     ; JOG r
+ANI     M44
+AND     M102
+AND     X0A0
+ANI     X0A9
+ANI     M46
+AND<>   D210  K2
+OUT     Y0AB
+
+; ---- TRUC 3 (J4): dich D120(32b) toc do D122(32b) JOG D124 | M: M50 chay | M52 dung | M53 reset | M54 JOG+ | M55 JOG- ----
+LDP     M50                     ; ABS 1 truc: ghi data No.600 (khong de len quy dao), yeu cau start
+AND     M102
+AND     M104
+AND     X0A0
+ANI     X0AE
+ANI     X0AA
+AND<>   D210  K2
+ANI     M210
+AND>    D122  K0
+MOV     H0100  U0A\G19990
+DMOV    D122  U0A\G19994
+DMOV    D120  U0A\G19996
+MOV     K600  U0A\G1700
+SET     M56
+
+LDP     M52                     ; dung: chot, P_OUT dua ra Y stop
+SET     M51
+
+LD      M51
+ANI     X0AE
+ANI     M52
+RST     M51
+
+LDP     M53
+MOV     K1  U0A\G1702
+
+LD      M54                     ; toc do JOG (phai <= Pr.31)
+OR      M55
+DMOV    D124  U0A\G1718
+
+LD      M54                     ; JOG f
+ANI     M55
+AND     M102
+AND     X0A0
+ANI     X0AA
+ANI     M56
+AND<>   D210  K2
+OUT     Y0AC
+
+LD      M55                     ; JOG r
+ANI     M54
+AND     M102
+AND     X0A0
+ANI     X0AA
+ANI     M56
+AND<>   D210  K2
+OUT     Y0AD
+
+; ---- TRUC 4 (J3): dich D130(32b) toc do D132(32b) JOG D134 | M: M60 chay | M62 dung | M63 reset | M64 JOG+ | M65 JOG- ----
+LDP     M60                     ; ABS 1 truc: ghi data No.600 (khong de len quy dao), yeu cau start
+AND     M102
+AND     M104
+AND     X0A0
+ANI     X0AF
+ANI     X0AB
+AND<>   D210  K2
+ANI     M210
+AND>    D132  K0
+MOV     H0100  U0A\G25990
+DMOV    D132  U0A\G25994
+DMOV    D130  U0A\G25996
+MOV     K600  U0A\G1800
+SET     M66
+
+LDP     M62                     ; dung: chot, P_OUT dua ra Y stop
+SET     M61
+
+LD      M61
+ANI     X0AF
+ANI     M62
+RST     M61
+
+LDP     M63
+MOV     K1  U0A\G1802
+
+LD      M64                     ; toc do JOG (phai <= Pr.31)
+OR      M65
+DMOV    D134  U0A\G1818
+
+LD      M64                     ; JOG f
+ANI     M65
+AND     M102
+AND     X0A0
+ANI     X0AB
+ANI     M66
+AND<>   D210  K2
+OUT     Y0AE
+
+LD      M65                     ; JOG r
+ANI     M64
+AND     M102
+AND     X0A0
+ANI     X0AB
+ANI     M66
+AND<>   D210  K2
+OUT     Y0AF
+

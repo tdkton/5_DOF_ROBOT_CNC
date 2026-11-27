@@ -1,0 +1,46 @@
+LD      SM400
+OUT     Y0A0
+LD      X0B0
+OR      X0A8
+RST     M26
+LD      M26
+OUT     Y0B0
+LD      M21
+OR      M107
+LDI     M100
+AND     X0AC
+ORB
+OUT     Y0A4
+LD      X0B1
+OR      X0A9
+RST     M46
+LD      M46
+OUT     Y0B1
+LD      M41
+OR      M107
+LDI     M100
+AND     X0AD
+ORB
+OUT     Y0A5
+LD      X0B2
+OR      X0AA
+RST     M56
+LD      M56
+OUT     Y0B2
+LD      M51
+OR      M107
+LDI     M100
+AND     X0AE
+ORB
+OUT     Y0A6
+LD      X0B3
+OR      X0AB
+RST     M66
+LD      M66
+OUT     Y0B3
+LD      M61
+OR      M107
+LDI     M100
+AND     X0AF
+ORB
+OUT     Y0A7

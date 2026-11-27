@@ -1,0 +1,101 @@
+;===== 06_P_FAULT: chot loi, reset bang lenh RESET, trang thai he thong D325 =====
+;  SINH TU DONG boi gen_plc.py - dung sua tay.
+; RESET duoc chap nhan -> M118 (dang cho). Moi chu ky dang cho: chot nao co nguyen nhan da het thi xoa
+LD      M204
+AND     M209
+SET     M118
+
+; Xoa chot truoc, dat chot SAU de nguyen nhan con thi chot van ON
+LD      M118
+AND     M110
+RST     M120
+
+LD      M118
+AND     M111
+RST     M121
+
+LD      M118
+ANI     M112
+RST     M122
+
+LD      M118
+ANI     M113
+RST     M123
+
+LD      M118
+ANI     M114
+RST     M124
+
+LD      M118
+ANI     M115
+RST     M125
+
+LD      M118
+ANI     M217
+RST     M126
+
+LD      M118
+ANI     M109
+RST     M128
+
+LDI     M110                    ; chot E-stop
+SET     M120
+
+LDI     M111                    ; chot cua mo
+SET     M121
+
+LD      M112                    ; chot alarm driver truc 1
+SET     M122
+
+LD      M113                    ; chot alarm driver truc 2
+SET     M123
+
+LD      M114                    ; chot alarm driver truc 3
+SET     M124
+
+LD      M115                    ; chot alarm driver truc 4
+SET     M125
+
+LD      M217                    ; chot loi truc QD75
+SET     M126
+
+LD      M109                    ; chot qua thoi gian chay
+SET     M128
+
+LD      M120                    ; co loi chot
+OR      M121
+OR      M122
+OR      M123
+OR      M124
+OR      M125
+OR      M126
+OR      M128
+OUT     M139
+
+LD      M118                    ; toi da 0,5 s cho loi truc het
+OUT     T12  K5
+
+LD      M118                    ; loi truc het -> het dang cho (sau khi da xoa chot o tren)
+ANI     M217
+RST     M118
+
+LD      T12                     ; het 0,5 s -> thoi (nguyen nhan con thi chot dat lai)
+RST     M118
+
+; Trang thai he thong D325: 0 khong an toan, 1 an toan chua goc, 3 san sang, 4 dang chay, 9 loi (dong sau thang dong truoc)
+LD      SM400
+MOV     K0  D325
+
+LD      M100
+MOV     K1  D325
+
+LD      M100
+AND     M104
+MOV     K3  D325
+
+LD=     D210  K2
+MOV     K4  D325
+
+LD      M139
+MOV     K9  D325
+

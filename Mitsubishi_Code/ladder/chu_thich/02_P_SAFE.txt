@@ -1,0 +1,73 @@
+;===== 02_P_SAFE: an toan phan cung (M100), heartbeat PC, cho phep tay / tu dong, kiem tra vi tri =====
+;  SINH TU DONG boi gen_plc.py - dung sua tay.
+; Heartbeat: D330 do PC tang; 1 s khong doi -> M103 (mat heartbeat)
+LD<>    D330  D331              ; D330 vua doi
+OUT     M106
+
+LD      M106
+MOV     D330  D331
+
+LDI     M106                    ; dem 1 s khong doi
+OUT     T10  K10
+
+LD      T10
+OUT     M103
+
+; M100 an toan phan cung. OUT (khong SET): mat dieu kien la mat ngay
+LD      M116                    ; gan du dau vao + E-stop OK + cua dong + khong alarm + QD75 READY
+AND     M110
+AND     M111
+ANI     M112
+ANI     M113
+ANI     M114
+ANI     M115
+AND     X0A0
+OUT     M100
+
+LD      M100                    ; cho phep chay tay
+ANI     M139
+OUT     M102
+
+LD      M102                    ; cho phep chay tu dong (can heartbeat)
+ANI     M103
+OUT     M101
+
+; Vi tri hien tai (D220..) so voi vi tri mong doi D340.. +- dung sai D348 (32 bit, theo truc QD75)
+LD      SM400
+D+      D340  D348  D350
+D-      D340  D348  D352
+
+LDD<=   D220  D350              ; truc 1 dung vi tri
+ANDD>=  D220  D352
+OUT     M241
+
+LD      SM400
+D+      D342  D348  D354
+D-      D342  D348  D356
+
+LDD<=   D222  D354              ; truc 2 dung vi tri
+ANDD>=  D222  D356
+OUT     M242
+
+LD      SM400
+D+      D344  D348  D358
+D-      D344  D348  D360
+
+LDD<=   D224  D358              ; truc 3 dung vi tri
+ANDD>=  D224  D360
+OUT     M243
+
+LD      SM400
+D+      D346  D348  D362
+D-      D346  D348  D364
+
+LDD<=   D226  D362              ; truc 4 dung vi tri
+ANDD>=  D226  D364
+OUT     M244
+
+LD      M241                    ; ca 4 truc dung vi tri
+AND     M242
+AND     M243
+AND     M244
+OUT     M230
+

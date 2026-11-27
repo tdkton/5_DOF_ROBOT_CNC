@@ -1,0 +1,71 @@
+{
+  "tham_so": {
+    "PEN_MM": 2.0,
+    "MIN_POINTS": 5,
+    "VOX": 1.5,
+    "VOX_ZONE": 6.0,
+    "step": 5.0
+  },
+  "tu_the_cad": {
+    "K1_K2_ngap_mm": 10.0,
+    "so_diem": 2058
+  },
+  "khop_ke_nhau": {
+    "q1": {
+      "cap": "DE-K1",
+      "khoang_tu_do": [
+        null,
+        null
+      ]
+    },
+    "q2": {
+      "cap": "K1-K2",
+      "khoang_tu_do": [
+        -121.5,
+        113.5
+      ]
+    },
+    "q3": {
+      "cap": "K2-K3",
+      "khoang_tu_do": [
+        null,
+        null
+      ]
+    },
+    "q4": {
+      "cap": "K3-K4",
+      "khoang_tu_do": [
+        null,
+        null
+      ]
+    }
+  },
+  "de_xuat": {
+    "min": [
+      -170.0,
+      -115.0,
+      -35.0,
+      -35.0
+    ],
+    "max": [
+      170.0,
+      108.0,
+      175.0,
+      175.0
+    ],
+    "q3_cong_q4_min": 0.0
+  },
+  "kiem_tra": {
+    "tu_va_cham_trong_vung_de_xuat": {
+      "K1-K3": 0,
+      "K1-K4": 0,
+      "K2-K4": 0
+    },
+    "phan_tram_cham_part_co_dinh": {
+      "BASE": 0.0,
+      "bottom": 5.0
+    },
+    "so_tu_the_hop_le": 5415120
+  },
+  "thoi_gian_s": 668
+}

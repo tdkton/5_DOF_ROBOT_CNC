@@ -1,0 +1,15 @@
+# Moi truong ao Python va cache
+PC_Code/.venv/
+__pycache__/
+*.pyc
+
+# Tai lieu / code cu khong dung, ban sao luu cuc bo
+_trash/
+_backup/
+
+# Cau hinh IDE
+.vscode/
+
+# Rac he dieu hanh
+Thumbs.db
+desktop.ini

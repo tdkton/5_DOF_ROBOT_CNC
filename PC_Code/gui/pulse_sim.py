@@ -1,0 +1,411 @@
+"""Che do "Mo phong theo xung QD75": robot chay theo chuoi xung ma QD75D4 phat ra.
+
+Ba nguon xung, cung mot duong xung -> goc khop -> mo hinh 3D:
+  * Gia lap QD75: quy dao -> doan -> bang tam PLC -> QD75 gia lap (PLC_Simulation/qd75_sim.py), kem bao cao kiem chung.
+  * PLC gia lap + danh sach diem PTP: chay CHINH chuong trinh PLC (ST hoac List) bang code PC (plc_link/ptp_list.py),
+    ghi lai xung 4 truc theo thoi gian roi phat lai.
+  * PLC that (chi doc): doc Md.20 4 truc (D220..D227 do ladder chep) qua MC protocol, KHONG ghi gi xuong PLC.
+"""
+import time
+
+import numpy as np
+from qtpy import QtCore, QtWidgets
+
+from robot import qd75_verify as qv
+from robot.config import limits_note
+
+from .widgets import collapsible
+
+DEMOS = [('ptp', 'PTP 60° / −30° / 45° / −30°'), ('line', 'Đường thẳng 120 mm (dụng cụ xuống)')]
+SPEEDS = [0.5, 1, 2, 5, 10]
+
+
+class _Job(QtCore.QThread):
+    """Chay ham nang o luong rieng de GUI khong dung."""
+    done = QtCore.Signal(object, object)                           # (ket qua, loi)
+
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        self.fn = fn
+
+    def run(self):
+        try:
+            self.done.emit(self.fn(), None)
+        except Exception as e:                                     # noqa: BLE001
+            self.done.emit(None, e)
+
+
+class PulseSim(QtCore.QObject):
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.rep = None                    # Report cua lan tinh gan nhat
+        self.play = None                   # dict dang phat
+        self.live = None                   # dict che do theo doi PLC
+        self.src = None                    # nguon phat: 'qd75' (verify) hoac 'plc' (PLC gia lap)
+        self.plc_res = None                # ket qua ptp_list.simulate
+        self.job = None
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.mod = qv.plc_module()
+        self.drive = win.drive_win.drive if win.drive_win else self.mod.load_drive()
+
+    # ------------------------------------------------------------------ giao dien ----
+    def build(self):
+        box = QtWidgets.QGroupBox('Mô phỏng theo xung QD75')
+        g = QtWidgets.QGridLayout(box)
+        g.setContentsMargins(6, 4, 6, 4)
+        g.setSpacing(3)
+        self.cb_demo = QtWidgets.QComboBox()
+        for k, n in DEMOS:
+            self.cb_demo.addItem(n, k)
+        self.sp_ovr = QtWidgets.QSpinBox()
+        self.sp_ovr.setRange(1, 100)
+        self.sp_ovr.setValue(25)                                  # bac B: override toi da 0.25 ([safety_tier])
+        self.sp_ovr.setSuffix(' % tốc độ')
+        self.cb_speed = QtWidgets.QComboBox()
+        for s in SPEEDS:
+            self.cb_speed.addItem(f'phát ×{s:g}', s)
+        self.cb_speed.setCurrentIndex(1)
+        self.b_calc = QtWidgets.QPushButton('Tính và kiểm chứng')
+        self.b_calc.setToolTip('Quỹ đạo → đoạn QD75 → bảng tạm PLC → QD75 giả lập → so với quỹ đạo dự định')
+        self.b_calc.clicked.connect(self.compute)
+        self.b_play = QtWidgets.QPushButton('▶ Phát xung')
+        self.b_play.setEnabled(False)
+        self.b_play.clicked.connect(self.toggle_play)
+        self.b_live = QtWidgets.QPushButton('Theo dõi PLC thật')
+        self.b_live.setCheckable(True)
+        self.b_live.setToolTip('Chỉ đọc: lấy xung hiện tại (Md.20) 4 trục từ PLC qua Ethernet rồi quay mô hình.\n'
+                               'Cần ladder QD75_4Truc_Ladder.txt đã nạp (D210..D227). Không ghi gì xuống PLC.')
+        self.b_live.toggled.connect(self.toggle_live)
+        self.b_udp = QtWidgets.QPushButton('Nhận từ ptp_list')
+        self.b_udp.setCheckable(True)
+        self.b_udp.setToolTip('PLC chỉ cho 1 kết nối MC protocol: khi ptp_list.py --real đang chạy thì GUI không tự nối PLC được.\n'
+                              'Bật nút này (không nối PLC), ptp_list sẽ chuyển tiếp xung 4 trục sang GUI qua UDP 127.0.0.1:5599.')
+        self.b_udp.toggled.connect(self.toggle_udp)
+        self.cb_var = QtWidgets.QComboBox()
+        self.cb_var.addItem('PLC: code ST (GX Works2)', 'st')
+        self.cb_var.addItem('PLC: code List (ladder)', 'il')
+        self.cb_kind = QtWidgets.QComboBox()
+        for k, n in (('rand', 'Ngẫu nhiên'), ('joints', 'PTP góc khớp (độ)'), ('xyz', 'PTP mũi dao xyz (mm)'),
+                     ('lines', 'Đường thẳng xyz (mm)'), ('seq', 'Chuỗi J / P / L')):
+            self.cb_kind.addItem(n, k)
+        self.chk_line = QtWidgets.QCheckBox('Ngẫu nhiên: đi thẳng')
+        self.chk_line.setToolTip('Các điểm ngẫu nhiên (trừ điểm đầu, PTP) nối nhau bằng đường thẳng mũi dao')
+        self.sp_n = QtWidgets.QSpinBox()
+        self.sp_n.setRange(1, 20)
+        self.sp_n.setValue(4)
+        self.sp_n.setSuffix(' điểm')
+        self.sp_seed = QtWidgets.QSpinBox()
+        self.sp_seed.setRange(0, 9999)
+        self.sp_seed.setPrefix('seed ')
+        self.ed_pts = QtWidgets.QLineEdit()
+        self.ed_pts.setPlaceholderText('j1,j2,j3,j4; ... (độ) | x,y,z; ... (mm) | chuỗi: P 100,350,150; L 200,350,150; J 30,20,-40,10; H 142,220,80 (trái tim: tâm x,y, rộng mm)')
+        self.b_plc = QtWidgets.QPushButton('Chạy danh sách PTP qua PLC giả lập')
+        self.b_plc.setToolTip('Chạy CHÍNH chương trình PLC (ST / List) trong PLC giả lập bằng code PC (plc_job):\n'
+                              'PTP từng điểm từ gốc, LOAD → RUN qua D320, rồi phát lại xung bằng nút ▶.\n'
+                              'Dùng ô "% tốc độ" ở trên. Điểm không đi được bị bỏ qua và ghi lý do.')
+        self.b_plc.clicked.connect(self.run_plc)
+        self.cb_kind.currentIndexChanged.connect(self._kind_changed)
+        self._kind_changed()
+        self.lbl = QtWidgets.QLabel('Chưa tính.')
+        self.lbl.setWordWrap(True)
+        self.lbl.setStyleSheet('font-size: 11px')
+        self.rep_txt = QtWidgets.QPlainTextEdit()
+        self.rep_txt.setReadOnly(True)
+        self.rep_txt.setMaximumHeight(150)
+        self.rep_txt.setStyleSheet('font-size: 10px')
+        g.addWidget(self.cb_demo, 0, 0, 1, 2)
+        g.addWidget(self.sp_ovr, 0, 2)
+        g.addWidget(self.b_calc, 1, 0)
+        g.addWidget(self.b_play, 1, 1)
+        g.addWidget(self.cb_speed, 1, 2)
+        g.addWidget(self.b_live, 2, 0, 1, 2)
+        g.addWidget(self.b_udp, 2, 2)
+        g.addWidget(self.cb_var, 3, 0, 1, 2)
+        g.addWidget(self.cb_kind, 3, 2)
+        g.addWidget(self.sp_n, 4, 0)
+        g.addWidget(self.sp_seed, 4, 1)
+        g.addWidget(self.chk_line, 4, 2)
+        g.addWidget(self.ed_pts, 5, 0, 1, 3)
+        g.addWidget(self.b_plc, 6, 0, 1, 3)
+        note = QtWidgets.QLabel('<b>Ràng buộc khi sinh quỹ đạo (mặc định, chỉ đọc):</b> '
+                                f'{limits_note(self.win.cfg)}.<br>'
+                                '<i>Muốn đổi: sửa trong config.ini, mục [generation_limits] và [reach_limit]; '
+                                'không sửa được trên giao diện.</i>')
+        note.setWordWrap(True)
+        note.setStyleSheet('font-size: 11px; color: #7a4b00; background: #fff6e0; border: 1px solid #e6c98a; '
+                           'border-radius: 3px; padding: 3px')
+        note.setToolTip('Điểm nào vi phạm sẽ bị bỏ qua và ghi lý do trong khung kết quả.\n'
+                        'Áp dụng cho IK, kiểm tra đường đi và điểm ngẫu nhiên.')
+        g.addWidget(note, 7, 0, 1, 3)
+        g.addWidget(self.lbl, 8, 0, 1, 3)
+        g.addWidget(self.rep_txt, 9, 0, 1, 3)
+        collapsible(box, key='pulse')
+        return box
+
+    # ------------------------------------------------------------------ kiem chung ----
+    def compute(self):
+        self.stop()
+        w = self.win
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            tr = self.mod.demo_trajectory(self.cb_demo.currentData(), self.sp_ovr.value() / 100.0)
+            self.tr = tr
+            self.rep = qv.verify(tr, self.drive, w.cfg, w.robot)
+        except Exception as e:                                     # noqa: BLE001
+            self.lbl.setText(f'Lỗi: {e}')
+            return
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        r = self.rep
+        ok = sum(c[1] for c in r.checks)
+        col = '#1a7f37' if r.ok else '#c62828'
+        self.lbl.setText(f'<b style="color:{col}">{"ĐẠT" if r.ok else "CÓ LỖI"} {ok}/{len(r.checks)}</b> · '
+                         f'{len(r.segs)} đoạn · {r.stats["T_emu"]:.1f} s · lệch mũi {r.stats["geo_max"]:.2f} mm')
+        self.rep_txt.setPlainText(r.text())
+        self.src = 'qd75'
+        self.b_play.setEnabled(True)
+        w.status.showMessage('Đã kiểm chứng xung QD75 (mô hình gần đúng, xem báo cáo)', 4000)
+
+    # ------------------------------------------------------------------ PLC gia lap + danh sach PTP ----
+    def _kind_changed(self):
+        """Ngau nhien: bat so diem / seed / 'di thang'; kieu khac: bat o nhap danh sach."""
+        rand = self.cb_kind.currentData() == 'rand'
+        for wd in (self.sp_n, self.sp_seed, self.chk_line):
+            wd.setEnabled(rand)
+        self.ed_pts.setEnabled(not rand)
+
+    def run_plc(self):
+        if self.job is not None:
+            return
+        self.stop()
+        import ptp_list as pL                                       # plc_link/ (qv da them vao sys.path)
+        w = self.win
+        variant, kind = self.cb_var.currentData(), self.cb_kind.currentData()
+        ovr, n, seed, txt = self.sp_ovr.value() / 100.0, self.sp_n.value(), self.sp_seed.value(), self.ed_pts.text()
+        rline = self.chk_line.isChecked()
+        if kind != 'rand' and not txt.strip():
+            self.lbl.setText('Nhập danh sách điểm (hoặc chọn "Ngẫu nhiên").')
+            return
+
+        def work():
+            planner = pL.pl.Planner(w.cfg, w.robot, override=ovr)
+            pick = lambda k: txt if kind == k else ''                       # noqa: E731
+            targets = pL.make_targets(w.cfg, planner, joints=pick('joints'), xyz=pick('xyz'), lines=pick('lines'),
+                                      seq=pick('seq'), n_random=n if kind == 'rand' else 0, seed=seed, random_line=rline)
+            moves, skipped = pL.build_moves(planner, targets)
+            if not moves:
+                raise ValueError('Không điểm nào đi được: ' + ' | '.join(f'{a}: {b}' for a, b in skipped))
+            lines = []
+            r = pL.simulate(self.drive, moves, variant, log=lines.append)
+            r.update(skipped=skipped, log=lines, variant=variant, plan=pL.describe(moves))
+            return r
+
+        self.b_plc.setEnabled(False)
+        self.b_play.setEnabled(False)
+        self.lbl.setText('Đang chạy PLC giả lập (chương trình PLC thật, vài chục giây)...')
+        self.job = _Job(work, self)
+        self.job.done.connect(self._plc_done)
+        self.job.start()
+
+    def _plc_done(self, r, err):
+        self.job = None
+        self.b_plc.setEnabled(True)
+        if err is not None:
+            self.lbl.setText(f'<b style="color:#c62828">Lỗi:</b> {err}')
+            return
+        self.plc_res, self.src = r, 'plc'
+        txt = [f'PLC giả lập chạy bản {r["variant"].upper()}: {r["n"]} chuyển động, {r["T"]:.1f} s PLC, về gốc đúng.']
+        txt += [f'BỎ QUA {a}: {b}' for a, b in r['skipped']]
+        txt += ['Kế hoạch (PC):'] + ['  ' + x for x in r['plan']] + ['Chạy qua PLC:'] + [x.strip() for x in r['log']]
+        self.rep_txt.setPlainText('\n'.join(txt))
+        self.lbl.setText(f'<b style="color:#1a7f37">XONG</b> · {r["n"]} chuyển động · {r["T"]:.1f} s · '
+                         f'bỏ qua {len(r["skipped"])} điểm · bấm ▶ để xem')
+        self.cb_speed.setCurrentIndex(SPEEDS.index(5))
+        self.b_play.setEnabled(True)
+        self.win.status.showMessage('PLC giả lập xong - bấm ▶ Phát xung', 4000)
+
+    # ------------------------------------------------------------------ phat xung ----
+    def toggle_play(self):
+        if self.play:
+            self.stop()
+            return
+        if self.b_live.isChecked():
+            self.b_live.setChecked(False)
+        if self.b_udp.isChecked():
+            self.b_udp.setChecked(False)
+        w = self.win
+        if self.src == 'plc':
+            r = self.plc_res
+            t, q, p_pulse, v_ref, tip = r['t'], r['q'], r['pulses'], None, None
+        else:
+            r = self.rep
+            ie = r.stats['ie']
+            t, q, p_pulse, v_ref, tip = r.emu.t[ie], r.q[ie], r.emu.p_joint[ie], r.emu.v[ie], r.stats['tip_t']
+        qd = np.gradient(q, t, axis=0)
+        qdd = np.gradient(qd, t, axis=0)
+        k = 5                                                          # lam tron gia toc (xung nguyen -> nhieu)
+        ker = np.ones(k) / k
+        qdd = np.stack([np.convolve(qdd[:, i], ker, mode='same') for i in range(4)], axis=1)
+        self.play = dict(t=t, q=q, qd=qd, qdd=qdd, tip=tip, t0=time.perf_counter(), p=p_pulse, v=v_ref)
+        w.stop_demo()
+        w.cb_trail.setChecked(True)
+        w._clear_trail()
+        self.b_play.setText('■ Dừng')
+        self.timer.start(16)
+
+    def _show(self, q, tip=None, qd=None, qdd=None):
+        w = self.win
+        for rw, v in zip(w.fk_rows, np.degrees(q)):
+            rw.set(v)
+        if qd is not None and w.drive_win:
+            w.drive_win.exact = (qd, qdd)
+        w.apply(w.cfg.joint_to_dh(q), target=tip)
+
+    def _tick(self):
+        if self.play:
+            p = self.play
+            speed = self.cb_speed.currentData()
+            tp = (time.perf_counter() - p['t0']) * speed
+            j = min(int(np.searchsorted(p['t'], tp)), len(p['t']) - 1)
+            self._show(p['q'][j], None if p['tip'] is None else p['tip'][j], p['qd'][j], p['qdd'][j])
+            ref = '' if p['v'] is None else f' · trục chuẩn {p["v"][j]:.0f} xung/s'
+            self.lbl.setText(f't = {p["t"][j]:.2f} s · xung J1..J4: {" ".join(f"{int(x):>8d}" for x in p["p"][j])}{ref}')
+            if j >= len(p['t']) - 1:
+                self.stop()
+        elif self.live:
+            self._poll()
+
+    def stop(self):
+        self.timer.stop()
+        self.play = None
+        self.b_play.setText('▶ Phát xung')
+
+    # ------------------------------------------------------------------ PLC that ----
+    def toggle_live(self, on):
+        if not on:
+            self._close_live()
+            return
+        self.stop()
+        if self.b_udp.isChecked():
+            self.b_udp.setChecked(False)
+        try:
+            import sys
+            sys.path.insert(0, str(qv.PLC_DIR))
+            from plc_comm import QPlc
+            plc = QPlc()
+            plc.plc.soc_timeout = 0.5
+            plc.connect()
+        except Exception as e:                                         # noqa: BLE001
+            self.b_live.blockSignals(True)
+            self.b_live.setChecked(False)
+            self.b_live.blockSignals(False)
+            self.lbl.setText(f'Không nối được PLC {qv_ip()}: {e}. PLC chỉ cho 1 kết nối: nếu ptp_list.py hoặc GX Works2 '
+                             'đang nối thì tắt nó, hoặc dùng nút "Nhận từ ptp_list".')
+            return
+        self.live = dict(plc=plc, fails=0, last=None)
+        self.win.cb_trail.setChecked(True)
+        self.win._clear_trail()
+        self.timer.start(50)
+
+    def toggle_udp(self, on):
+        if not on:
+            self._close_live()
+            return
+        self.stop()
+        if self.b_live.isChecked():
+            self.b_live.setChecked(False)
+        import socket
+        sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sk.bind(('127.0.0.1', 5599))
+        except OSError as e:
+            sk.close()
+            self.b_udp.blockSignals(True)
+            self.b_udp.setChecked(False)
+            self.b_udp.blockSignals(False)
+            self.lbl.setText(f'Không mở được cổng UDP 5599 (đang có GUI khác nghe?): {e}')
+            return
+        sk.setblocking(False)
+        self.live = dict(sock=sk, fails=0, last=None, t_rx=time.perf_counter())
+        self.win.cb_trail.setChecked(True)
+        self.win._clear_trail()
+        self.lbl.setText('Chờ ptp_list.py --real gửi xung sang... (không nối PLC)')
+        self.timer.start(50)
+
+    def _recv(self, L):
+        """Doc het goi UDP dang cho, lay goi cuoi; None neu khong co."""
+        import json
+        last = None
+        while True:
+            try:
+                data = L['sock'].recv(4096)
+            except (BlockingIOError, OSError):
+                break
+            try:
+                last = json.loads(data.decode())
+            except ValueError:
+                pass
+        return last
+
+    def _poll(self):
+        L = self.live
+        if 'sock' in L:
+            pkt = self._recv(L)
+            if pkt is None:
+                if time.perf_counter() - L['t_rx'] > 3.0:
+                    self.lbl.setText('Chờ ptp_list.py --real gửi xung sang... (không nhận được gói nào)')
+                return
+            L['t_rx'] = time.perf_counter()
+            st = dict(pos=np.array(pkt['pos']), state=pkt['state'], no=pkt['seg'], err=pkt['err'])
+        else:
+            st = None
+        try:
+            if st is None:
+                st = self.mod.read_status(L['plc'], self.drive)
+        except Exception as e:                                         # noqa: BLE001
+            L['fails'] += 1
+            self.lbl.setText(f'Mất kết nối PLC ({L["fails"]}): {e}')
+            if L['fails'] >= 5:
+                self.b_live.setChecked(False)
+                self.lbl.setText('Hết thời gian chờ PLC: PLC chỉ cho 1 kết nối, có thể ptp_list.py hoặc GX Works2 '
+                                 'đang giữ nó. Khi chạy ptp_list.py --real, dùng nút "Nhận từ ptp_list" '
+                                 'thay cho "Theo dõi PLC thật".')
+            return
+        L['fails'] = 0
+        q = self.drive.to_rad(st['pos'])
+        now = time.perf_counter()
+        qd = qdd = None
+        if L['last'] is not None:
+            dt = max(now - L['last'][0], 1e-3)
+            qd = (q - L['last'][1]) / dt
+            if L['last'][2] is not None:
+                qd = 0.5 * qd + 0.5 * L['last'][2]                    # lam tron: xung nguyen -> toc do nhieu
+            qdd = np.zeros(4)
+        L['last'] = (now, q, qd)
+        self._show(q, None, qd, qdd)
+        self.lbl.setText(f'{"ptp_list" if "sock" in L else "PLC thật"} · {self.mod.STATE.get(st["state"], st["state"])} · đoạn {st["no"]} · '
+                         f'xung J1..J4: {" ".join(f"{int(x):>8d}" for x in st["pos"])} · lỗi trục {st["err"]}')
+
+    def _close_live(self):
+        if self.live:
+            self.timer.stop()
+            try:
+                if 'sock' in self.live:
+                    self.live['sock'].close()
+                else:
+                    self.live['plc'].close()
+            except Exception:                                          # noqa: BLE001
+                pass
+            self.live = None
+
+    def shutdown(self):
+        if self.job is not None:
+            self.job.wait(60000)
+        self.stop()
+        self._close_live()
+
+
+def qv_ip():
+    return f'{qv.plc_module().defs.PLC_IP}:{qv.plc_module().defs.PLC_PORT}'

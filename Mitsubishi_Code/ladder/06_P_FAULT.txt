@@ -1,0 +1,70 @@
+LD      M204
+AND     M209
+SET     M118
+LD      M118
+AND     M110
+RST     M120
+LD      M118
+AND     M111
+RST     M121
+LD      M118
+ANI     M112
+RST     M122
+LD      M118
+ANI     M113
+RST     M123
+LD      M118
+ANI     M114
+RST     M124
+LD      M118
+ANI     M115
+RST     M125
+LD      M118
+ANI     M217
+RST     M126
+LD      M118
+ANI     M109
+RST     M128
+LDI     M110
+SET     M120
+LDI     M111
+SET     M121
+LD      M112
+SET     M122
+LD      M113
+SET     M123
+LD      M114
+SET     M124
+LD      M115
+SET     M125
+LD      M217
+SET     M126
+LD      M109
+SET     M128
+LD      M120
+OR      M121
+OR      M122
+OR      M123
+OR      M124
+OR      M125
+OR      M126
+OR      M128
+OUT     M139
+LD      M118
+OUT     T12  K5
+LD      M118
+ANI     M217
+RST     M118
+LD      T12
+RST     M118
+LD      SM400
+MOV     K0  D325
+LD      M100
+MOV     K1  D325
+LD      M100
+AND     M104
+MOV     K3  D325
+LD=     D210  K2
+MOV     K4  D325
+LD      M139
+MOV     K9  D325

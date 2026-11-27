@@ -1,0 +1,175 @@
+;===== 03_P_CMD: giao thuc lenh PC -> PLC (D320..D324): giai ma, kiem tra, tu choi co ly do, ack =====
+;  SINH TU DONG boi gen_plc.py - dung sua tay.
+; Lan quet dau sau RUN: bo qua lenh cu con trong D321 (khong tu chay lai)
+LD      SM402
+MOV     D321  D322
+
+LD<>    D321  D322              ; co lenh moi (so thu tu khac ack)
+OUT     M200
+
+LD      M200                    ; xoa ly do
+MOV     K0  D324
+
+LD      M200                    ; lenh LOAD = 1
+AND=    D320  K1
+OUT     M201
+
+LD      M200                    ; lenh RUN = 2
+AND=    D320  K2
+OUT     M202
+
+LD      M200                    ; lenh STOP = 3
+AND=    D320  K3
+OUT     M203
+
+LD      M200                    ; lenh RESET = 4
+AND=    D320  K4
+OUT     M204
+
+LD      M200                    ; lenh CONFIRM = 5
+AND=    D320  K5
+OUT     M205
+
+LD      M200                    ; ma lenh la
+AND>    D320  K5
+MOV     K13  D324
+
+LD      M200
+AND<    D320  K1
+MOV     K13  D324
+
+; --- LOAD: nap quy dao (chi doi bo nho dem, khong chuyen dong) ---
+LD      M201                    ; LOAD: ly do 1 - mat an toan phan cung
+AND=    D324  K0
+ANI     M100
+MOV     K1  D324
+
+LD      M201                    ; LOAD: ly do 2 - dang co loi chot
+AND=    D324  K0
+AND     M139
+MOV     K2  D324
+
+LD      M201                    ; LOAD: ly do 4 - quy dao dang chay
+AND=    D324  K0
+AND=    D210  K2
+MOV     K4  D324
+
+LD      M201                    ; LOAD: ly do 12 - dang nap quy dao
+AND=    D324  K0
+AND     M210
+MOV     K12  D324
+
+LD      M201                    ; LOAD: ly do 5 - QD75 dang BUSY
+AND=    D324  K0
+AND     M216
+MOV     K5  D324
+
+LD      M201                    ; LOAD: ly do 6 - so doan D300 ngoai 1..590
+AND=    D324  K0
+AND<=   D300  K0
+MOV     K6  D324
+
+LD      M201                    ; LOAD: ly do 6 - so doan D300 ngoai 1..590
+AND=    D324  K0
+AND>    D300  K590
+MOV     K6  D324
+
+LD      M201                    ; LOAD: ly do 7 - truc chuan D327 ngoai 1..4
+AND=    D324  K0
+AND<    D327  K1
+MOV     K7  D324
+
+LD      M201                    ; LOAD: ly do 7 - truc chuan D327 ngoai 1..4
+AND=    D324  K0
+AND>    D327  K4
+MOV     K7  D324
+
+; --- RUN: chay quy dao da nap (can an toan + heartbeat + da xac nhan goc + dung vi tri dau) ---
+LD      M202                    ; RUN: ly do 1 - mat an toan phan cung
+AND=    D324  K0
+ANI     M100
+MOV     K1  D324
+
+LD      M202                    ; RUN: ly do 2 - dang co loi chot
+AND=    D324  K0
+AND     M139
+MOV     K2  D324
+
+LD      M202                    ; RUN: ly do 3 - mat heartbeat PC
+AND=    D324  K0
+AND     M103
+MOV     K3  D324
+
+LD      M202                    ; RUN: ly do 12 - dang nap quy dao
+AND=    D324  K0
+AND     M210
+MOV     K12  D324
+
+LD      M202                    ; RUN: ly do 8 - chua nap quy dao
+AND=    D324  K0
+AND<>   D210  K1
+MOV     K8  D324
+
+LD      M202                    ; RUN: ly do 9 - chua xac nhan goc
+AND=    D324  K0
+ANI     M104
+MOV     K9  D324
+
+LD      M202                    ; RUN: ly do 11 - vi tri hien tai lech vi tri mong doi
+AND=    D324  K0
+ANI     M230
+MOV     K11  D324
+
+LD      M202                    ; RUN: ly do 5 - QD75 dang BUSY
+AND=    D324  K0
+AND     M216
+MOV     K5  D324
+
+LD      M202                    ; RUN: ly do 10 - co loi truc QD75
+AND=    D324  K0
+AND     M217
+MOV     K10  D324
+
+; --- CONFIRM: xac nhan goc (robot dang o vi tri D340..D347 +- D348) ---
+LD      M205                    ; CONFIRM: ly do 1 - mat an toan phan cung
+AND=    D324  K0
+ANI     M100
+MOV     K1  D324
+
+LD      M205                    ; CONFIRM: ly do 4 - quy dao dang chay
+AND=    D324  K0
+AND=    D210  K2
+MOV     K4  D324
+
+LD      M205                    ; CONFIRM: ly do 11 - vi tri hien tai lech vi tri mong doi
+AND=    D324  K0
+ANI     M230
+MOV     K11  D324
+
+; --- RESET: khong khi dang chay (dung STOP truoc); STOP: luon duoc chap nhan ---
+LD      M204                    ; RESET: ly do 4 - quy dao dang chay
+AND=    D324  K0
+AND=    D210  K2
+MOV     K4  D324
+
+LD      M200                    ; chap nhan
+AND=    D324  K0
+OUT     M209
+
+LD      M209
+MOV     K1  D323
+
+LD      M200                    ; tu choi, ly do o D324
+ANI     M209
+MOV     K9  D323
+
+LDI     M100                    ; mat an toan -> mat xac nhan goc
+RST     M104
+
+LD      M205                    ; xac nhan goc
+AND     M209
+SET     M104
+
+LD      M200                    ; ack CUOI CUNG (PC thay ack la D323/D324 da dung)
+MOV     D321  D322
+

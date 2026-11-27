@@ -1,0 +1,12 @@
+numpy
+scipy
+pyvista
+pyvistaqt
+PySide6
+QtPy
+trimesh
+cascadio
+# chi can cho ban cu legacy_matplotlib/
+matplotlib
+sympy
+pymcprotocol          # che do theo doi PLC that (MC protocol)

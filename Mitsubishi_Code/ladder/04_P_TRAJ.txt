@@ -1,0 +1,113 @@
+LD      M201
+AND     M209
+MOV     K0  D210
+MOV     K0  D332
+SET     M210
+LD      M210
+CALL    P10
+LD      M202
+AND     M209
+AND=    D327  K1
+MOV     K1  U0A\G1500
+SET     M26
+MOV     K2  D210
+LD      M202
+AND     M209
+AND=    D327  K2
+MOV     K1  U0A\G1600
+SET     M46
+MOV     K2  D210
+LD      M202
+AND     M209
+AND=    D327  K3
+MOV     K1  U0A\G1700
+SET     M56
+MOV     K2  D210
+LD      M202
+AND     M209
+AND=    D327  K4
+MOV     K1  U0A\G1800
+SET     M66
+MOV     K2  D210
+LDF     M216
+AND=    D210  K2
+ANI     M217
+MOV     K3  D210
+LD      M217
+MOV     K9  D210
+LD      M203
+LDI     M100
+OR      M139
+AND=    D210  K2
+ORB
+OUT     M108
+LD      M108
+SET     M107
+LD      M107
+ANI     M108
+ANI     M216
+RST     M107
+LD      M203
+AND     M209
+MOV     K0  D210
+RST     M210
+LD      M108
+ANI     M203
+MOV     K9  D210
+LD      M204
+AND     M209
+MOV     K0  D210
+RST     M210
+LD      M118
+MOV     K1  U0A\G1502
+MOV     K1  U0A\G1602
+MOV     K1  U0A\G1702
+MOV     K1  U0A\G1802
+LD      M118
+ANI     M217
+MOV     K0  D210
+LD=     D210  K2
+AND>    D328  K0
+OUT     T11  D328
+LD      T11
+AND=    D210  K2
+OUT     M109
+FEND
+P10
+LD      SM400
+-       D300  D332  D333
+LD>     D333  K50
+MOV     K50  D333
+LD      SM400
+*       D332  K16  D334
+MOV     D334  Z0
+LD      SM400
+*       D332  K10  D334
+MOV     D334  Z1
+MOV     Z1  Z2
+LD=     D327  K1
++       K0  Z2
+LD=     D327  K2
++       K6000  Z2
+LD=     D327  K3
++       K12000  Z2
+LD=     D327  K4
++       K18000  Z2
+LD      SM400
+FOR     D333
+LD      SM400
+BMOV    D1000Z0  U0A\G2000Z2  K6
+DMOV    D1006Z0  U0A\G2006Z1
+DMOV    D1008Z0  U0A\G8006Z1
+DMOV    D1010Z0  U0A\G14006Z1
+DMOV    D1012Z0  U0A\G20006Z1
++       K16  Z0
++       K10  Z1
++       K10  Z2
+NEXT
+LD      SM400
++       D332  D333  D332
+LD>=    D332  D300
+MOV     K1  D210
+RST     M210
+RET

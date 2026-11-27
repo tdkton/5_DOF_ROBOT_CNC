@@ -1,0 +1,130 @@
+LD      SM402
+MOV     D321  D322
+LD<>    D321  D322
+OUT     M200
+LD      M200
+MOV     K0  D324
+LD      M200
+AND=    D320  K1
+OUT     M201
+LD      M200
+AND=    D320  K2
+OUT     M202
+LD      M200
+AND=    D320  K3
+OUT     M203
+LD      M200
+AND=    D320  K4
+OUT     M204
+LD      M200
+AND=    D320  K5
+OUT     M205
+LD      M200
+AND>    D320  K5
+MOV     K13  D324
+LD      M200
+AND<    D320  K1
+MOV     K13  D324
+LD      M201
+AND=    D324  K0
+ANI     M100
+MOV     K1  D324
+LD      M201
+AND=    D324  K0
+AND     M139
+MOV     K2  D324
+LD      M201
+AND=    D324  K0
+AND=    D210  K2
+MOV     K4  D324
+LD      M201
+AND=    D324  K0
+AND     M210
+MOV     K12  D324
+LD      M201
+AND=    D324  K0
+AND     M216
+MOV     K5  D324
+LD      M201
+AND=    D324  K0
+AND<=   D300  K0
+MOV     K6  D324
+LD      M201
+AND=    D324  K0
+AND>    D300  K590
+MOV     K6  D324
+LD      M201
+AND=    D324  K0
+AND<    D327  K1
+MOV     K7  D324
+LD      M201
+AND=    D324  K0
+AND>    D327  K4
+MOV     K7  D324
+LD      M202
+AND=    D324  K0
+ANI     M100
+MOV     K1  D324
+LD      M202
+AND=    D324  K0
+AND     M139
+MOV     K2  D324
+LD      M202
+AND=    D324  K0
+AND     M103
+MOV     K3  D324
+LD      M202
+AND=    D324  K0
+AND     M210
+MOV     K12  D324
+LD      M202
+AND=    D324  K0
+AND<>   D210  K1
+MOV     K8  D324
+LD      M202
+AND=    D324  K0
+ANI     M104
+MOV     K9  D324
+LD      M202
+AND=    D324  K0
+ANI     M230
+MOV     K11  D324
+LD      M202
+AND=    D324  K0
+AND     M216
+MOV     K5  D324
+LD      M202
+AND=    D324  K0
+AND     M217
+MOV     K10  D324
+LD      M205
+AND=    D324  K0
+ANI     M100
+MOV     K1  D324
+LD      M205
+AND=    D324  K0
+AND=    D210  K2
+MOV     K4  D324
+LD      M205
+AND=    D324  K0
+ANI     M230
+MOV     K11  D324
+LD      M204
+AND=    D324  K0
+AND=    D210  K2
+MOV     K4  D324
+LD      M200
+AND=    D324  K0
+OUT     M209
+LD      M209
+MOV     K1  D323
+LD      M200
+ANI     M209
+MOV     K9  D323
+LDI     M100
+RST     M104
+LD      M205
+AND     M209
+SET     M104
+LD      M200
+MOV     D321  D322

@@ -1,0 +1,28 @@
+1. Sửa lại chất liệu trong mô phỏng (solid,simulink, python), gắn động cơ cuối
+2. Quy hoạch quỹ đạo + Vận tốc profile
+3. Quy hoạch rõ quy trình làm việc của robot
+4. Quy hoạch rõ luồng dữ liệu các điểm và các dữ liệu liên quan
+5. sơn, vạch rõ các vùng làm việc
+8. Phôi kích thước hình chữ nhật dài 10cm, rộng 15cm, cao 5cm liệu có vừa?
+9. vấn đề của spindle, bật tắt, chạy thế nào 
+11. check lại workspace có dùng được cho khoan, check mũi, thay mũi chưa
+12. quy hoạch quỹ đạo (theo quy trình, thứ tự điểm, thứ tự đầu khoan)
+xem lại code + safety + all tài liệu
+các bước set up (viết tài liệu đầy đủ) 
+các bước run code
+fault thường gặp khi chạy real
+tối ưu hóa code 
+tối ưu tất cả thao tác cho người vận hành dễ thao tác nhất có thể (kể cả với code pc, plc, giao diện)
+thêm nút khẩn cấp, res ... làm hệ thống chuẩn bán ra cho người dùng, không cần maintain thường xuyên
+nhớ ôn tập cả lí thuyết và cách dùng
+triển khai phần check vận động các bậc safety cuối
+code và triển khai phần vận hành (lên kế hoạch)
+sửa lại cái limit cho xong
+
+
+done:
+đổi lại vị trí mặt bàn, bàn rộng 2m, dài 2m, robot ở trung tâm bàn
+6. thêm chế độ cho dùng chuột di chuyển đầu tool và các góc khớp
+7. thêm hiển thị vị trí cho từng điểm click vào hoặc đơn vị cho trục mô phỏng
+10. xác nhận chạy xung chuẩn không ? 10000 xung ?
+12. quy hoạch vận tốc -> quản lý jerk

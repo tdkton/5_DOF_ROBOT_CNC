@@ -1,0 +1,62 @@
+;===== 07_P_OUT: dau ra QD75: start va stop cua tung truc (moi Y chi mot noi ghi) =====
+;  SINH TU DONG boi gen_plc.py - dung sua tay.
+LD      SM400                   ; PLC READY (Y0A0) luon bat; thieu thi QD75 khong len READY (X0A0)
+OUT     Y0A0
+
+LD      X0B0                    ; truc 1: start xong hoac loi -> nha yeu cau
+OR      X0A8
+RST     M26
+
+LD      M26                     ; Y start truc 1
+OUT     Y0B0
+
+LD      M21                     ; Y stop truc 1: chot tay / chot quy dao / mat an toan khi dang BUSY
+OR      M107
+LDI     M100
+AND     X0AC
+ORB
+OUT     Y0A4
+
+LD      X0B1                    ; truc 2: start xong hoac loi -> nha yeu cau
+OR      X0A9
+RST     M46
+
+LD      M46                     ; Y start truc 2
+OUT     Y0B1
+
+LD      M41                     ; Y stop truc 2: chot tay / chot quy dao / mat an toan khi dang BUSY
+OR      M107
+LDI     M100
+AND     X0AD
+ORB
+OUT     Y0A5
+
+LD      X0B2                    ; truc 3: start xong hoac loi -> nha yeu cau
+OR      X0AA
+RST     M56
+
+LD      M56                     ; Y start truc 3
+OUT     Y0B2
+
+LD      M51                     ; Y stop truc 3: chot tay / chot quy dao / mat an toan khi dang BUSY
+OR      M107
+LDI     M100
+AND     X0AE
+ORB
+OUT     Y0A6
+
+LD      X0B3                    ; truc 4: start xong hoac loi -> nha yeu cau
+OR      X0AB
+RST     M66
+
+LD      M66                     ; Y start truc 4
+OUT     Y0B3
+
+LD      M61                     ; Y stop truc 4: chot tay / chot quy dao / mat an toan khi dang BUSY
+OR      M107
+LDI     M100
+AND     X0AF
+ORB
+OUT     Y0A7
+
+; Chua lam (can bang gan chan X/Y that): servo-on, den thap, spindle BS52
