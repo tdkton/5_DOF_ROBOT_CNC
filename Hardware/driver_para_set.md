@@ -134,7 +134,7 @@ Giá trị cho **bậc A** (chạy từng trục lần đầu). Nâng dần theo
 |---|---|---|---|---|---|
 | **PA11** Forward rotation torque limit | 15 % | 15 % | 30 % | 15 % | Đây là lớp bảo vệ quan trọng nhất cho Harmonic SHF-20 và chi tiết in 3D. Tính theo % mô-men tối đa của motor. Nếu robot không giữ nổi tư thế hoặc báo AL.50/AL.51, tăng mỗi lần 5 % |
 | **PA12** Reverse rotation torque limit | 15 % | 15 % | 30 % | 15 % | Như PA11 |
-| **PC01** Error excessive alarm level (AL.52) | 1 vòng | 1 vòng | 0,2 vòng | 1 vòng | J4 cần đổi *Level unit selection* sang 0,1 vòng. Không đặt 0,5 vòng cố định vì độ trễ bám lúc chạy nhanh là 2 đến 3 vòng motor |
+| **PC01** Error excessive alarm level (AL.52) **— chỉ đúng với MR-J3 (J4, Axis 3)**. Với **MR-JE-40A (J1, J2, J3) mức AL.52 là PC43 (ERZ)**; PC01 của MR-JE là *Accel. time const. / JOG operation accel. time const.* (ms), **đừng đặt 1** (đã đối chiếu ảnh thông số J1, 2026-11-30) | 1 vòng (J2: PC43) | 1 vòng (J1: PC43) | 0,2 vòng | 1 vòng (J3: PC43) | J4 cần đổi *Level unit selection* sang 0,1 vòng. Không đặt 0,5 vòng cố định vì độ trễ bám lúc chạy nhanh là 2 đến 3 vòng motor |
 | **PA10** In-position range | 20 xung | 20 xung | 20 xung | 20 xung | Đơn vị xung lệnh (*Command input pulse unit*). 100 xung ở J4 là 0,18° ≈ 0,8 mm ở mũi dao |
 | **PB03** Position command accel/decel time constant | 50 ms | 50 ms | 50 ms | 50 ms | Phương pháp *Primary delay*. Khử bậc thang 20 Hz của đoạn 50 ms |
 | **PA08** Auto tuning mode | giữ mặc định | | | | Chỉ tinh chỉnh sau khi lắp tải thật và chạy bậc A |
@@ -191,7 +191,7 @@ Nếu motor không phản hồi dù xung đã ra, kiểm các điểm sau trư�
 |---|---|
 | Nhãn motor (HG-KN43 hay HG-KR43), do đó encoder 17 hay 22 bit | Đọc nhãn motor; Configurator2 cho xem model motor đã nhận |
 | J4 là MR-J3-10A hay 10B | Đọc nhãn driver |
-| Số hiệu tham số (PA21, PA13, PC01, PB03...) giữa MR-JE-A và MR-J3-A | Tìm theo tên trong MR Configurator2, đối chiếu manual |
+| Số hiệu tham số (PA21, PA13, PC01, PB03...) giữa MR-JE-A và MR-J3-A | Tìm theo tên trong MR Configurator2, đối chiếu manual. **Đã thấy khác:** AL.52 là PC43 ở MR-JE, PC01 ở MR-J3 |
 | Giá trị hex PA13 `0111h` cho MR-J3-A | Xem màn hình *Input Status*: phải hiện *Pulse train with sign, Negative logic, 1 Mpulse/s* |
 | Ba driver còn lại ngoài Axis 1 chưa có ảnh chụp tham số | Chụp và đối chiếu từng driver sau khi cài |
 
@@ -205,3 +205,24 @@ Việc còn lại: xác nhận Axis 2, 3, 4 (đọc bằng MR Configurator2) và
 | Axis 2 (J1) | MR-JE-40A | | | | |
 | Axis 3 (J4) | MR-J3-10A | | | | |
 | Axis 4 (J3) | MR-JE-40A | | | | |
+
+### Tham số driver J1 đọc được và đã đổi khi dò tiếng kêu (2026-11-30)
+
+Nguồn: ảnh MR Configurator2 do người dùng gửi (phần mềm ghi nhãn cột **"Axis1"** dù đó là driver J1 = QD75 Axis 2; sai lệch đánh số trong phần mềm, người dùng xác nhận). Chỉ đọc từ ảnh, chưa kiểm bằng cách khác.
+
+| Tham số | Giá trị đọc được | Ghi chú |
+|---|---|---|
+| PA01 / PA05 | 1000 / 10 000 | Chế độ vị trí; 10 000 xung/vòng |
+| PA08 (auto tuning) | 0001 lúc đọc; người dùng đã đổi **0002** (auto tuning mode 2) | Mode 1 tự đổi PB06..PB10 liên tục (PB08 từ 31 thành 37,0); mode 2 giữ PB06 cố định |
+| PA09 (độ đáp ứng) | 16 lúc đọc; người dùng đã hạ **12 rồi 10**: tiếng kêu nhỏ đi rõ | Càng thấp, gain càng mềm, droop lớn hơn: kiểm Droop pulses khi chạy và khi dừng |
+| PB06 | 7,00 lúc đọc (cũ); người dùng đã đặt **24** | 24 là ước lượng của driver lúc ở mode 1 (Monitor *Load inertia moment ratio*); ở mode 2 màn Monitor chỉ hiện số đã nhập |
+| PB03 / PB04 | 0 / 0 | PB03 từng đặt 50 ms (tác dụng nhỏ) |
+| PB07 / PB08 / PB09 / PB10 | 15,0 / 37,0 / 823 / 33,7 ms | Giá trị tự tính ở mode 1 lúc đọc |
+| PA10 | 100 | Chỉ ảnh hưởng tín hiệu in-position, không ảnh hưởng hunting |
+| PA11 / PA12 | 15,0 / 15,0 % | Đúng bảng bậc A; hạ từ 100 % làm tiếng nhỏ đi |
+| PA13 | **0100** (khác `0111h` ghi ở mục 3) | Ảnh GX Works2 (2026-11-30) cho thấy QD75 **Pulse output mode = 0: PULSE/SIGN** (cả 4 trục); đoán "QD75 xuất CW/CCW" trước đó đã bỏ. Chưa đối chiếu bảng PA13 trong manual MR-JE để biết `0100` có khớp PULSE/SIGN không (docs ghi `0111h`); hai chiều JOG và 10 000 xung = 1 vòng đã đạt nên chưa đổi |
+| PA14 | 0 | Đảo chiều: [../docs/direction.md](../docs/direction.md) |
+| PC01 / PC02 | 0 / 0 | Là thời gian tăng / giảm tốc của JOG nội bộ (ms) |
+| PC43 (AL.52) / PC73 (cảnh báo) | 0 / 0 | 0 = mức mặc định |
+
+Quan sát: JOG nội bộ trong Configurator2 cũng kêu ở 100 r/min và êm ở 300 r/min; GX Works2 kêu ở 10 000 pps (= 60 r/min) và êm ở 50 000 pps (= 300 r/min). Hai phía cùng quy luật "chậm thì kêu" nên nguyên nhân nhiều khả năng là cơ khí ở tốc độ thấp (hộp số, mỡ, ma sát kẹt-trượt); suy luận, chưa kiểm. Quy đổi: 1 r/min = 166,7 xung/s.

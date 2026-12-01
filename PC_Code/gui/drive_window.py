@@ -368,7 +368,6 @@ class DriveWindow(QtWidgets.QWidget):
     # ------------------------------------------------------------ PTP thử ----
     def run_ptp(self):
         self.stop_ptp()
-        self.main.stop_demo()
         cfg = self.cfg
         q0 = cfg.dh_to_joint(self.main.q)
         k = self.targets.currentIndex()

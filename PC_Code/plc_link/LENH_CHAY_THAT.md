@@ -20,7 +20,7 @@ Trình tự robot đi (mô phỏng, khoảng 60 s):
 5. Nâng thẳng lên z = 365 mm (6,1 s)
 6. PTP về gốc (3,9 s)
 
-Hình chiếm x 110–250 mm, y 117–243 mm. Góc khớp dùng nhiều nhất: J1 −9…25°, J2 −26…0°, J3 −11…30°, J4 −4…12° (giới hạn mềm bậc B ±44°).
+Hình chiếm x 110–250 mm, y 117–243 mm. Góc khớp dùng nhiều nhất: J1 −9…25°, J2 −26…0°, J3 −11…30°, J4 −4…12° (giới hạn mềm bậc B ±44°). Quỹ đạo này nằm ở z = 340–365 mm nên vẫn hợp lệ với `z_min_mm = 50` mới (đã chạy giả lập 2026-11-27, đạt).
 Độ cao đã dùng trước đó: z = 280 mm với tâm (100, 300) (J2 xuống −38°, tay với xa hơn); z = 338,8 mm với tâm (142, 240).
 
 Chạy thử không nối robot (bỏ `--real --confirm-home`):
@@ -28,6 +28,8 @@ Chạy thử không nối robot (bỏ `--real --confirm-home`):
 ```powershell
 ..\.venv\Scripts\python.exe ptp_list.py --seq "H 180,180,140,340" --override 0.25
 ```
+
+Xem trước quỹ đạo trong GUI (tab **XEM TRƯỚC**) rồi mới xác nhận (thêm 2026-11-27): mở `main.py` trước, rồi chạy lệnh `--real --confirm-home` ở trên. CLI ghi quỹ đạo kế hoạch và in `XEM TRUOC: id ...` **trước** câu hỏi `XAC NHAN`; GUI vẽ đường đi, cho phát / kéo xem. Đối chiếu id rồi mới gõ `XAC NHAN`. Thử không nối robot: `ptp_list.py --seq "H 180,180,140,340" --override 0.25 --preview`. Không có `--confirm-home` thì không có bước xác nhận (chạy ngay). Thời gian trong tab là của PLC giả lập (xấp xỉ). Chi tiết: [docs/05](../../docs/05_CACH_CHAY.md) mục C4.
 
 Xem trong GUI mô phỏng (tự chạy rồi phát):
 

@@ -12,6 +12,8 @@ Chuot (chon o "Chuot" trong bang dieu khien):
     Keo goc khop  : bam vao 1 khau roi keo trai / phai -> xoay khop cua khau do (FK)
     Do toa do     : click -> danh dau diem + toa do thuc (mm)
 Khoi lap phuong o goc tren phai khung 3D: click mat / canh / goc de chon goc nhin (moi che do).
+Bang dieu khien ben phai chia 2 tab: "Mo phong" (FK / IK / hien thi / gioi han) va "PLC / Thuc te"
+(xung QD75 gia lap tach rieng khoi ket noi PLC that).
 """
 import time
 
@@ -23,6 +25,8 @@ from qtpy import QtCore, QtGui, QtWidgets
 
 from gui.drive_window import DriveWindow
 from gui.ik_overlay import IKOverlay
+from gui.operate import Operate
+from gui.preview import Preview
 from gui.pulse_sim import PulseSim
 from gui.themes import DEFAULT_THEME, THEMES, apply_theme, split_parts
 from gui.view_cube import ViewCube
@@ -37,11 +41,13 @@ AXIS_TXT = ('#c81e1e', '#1f8a1f', '#1763b8')           # mau chu nhan x, y, z cu
 FRAME_L = 55.0                                         # chieu dai mui ten he truc khop (mm)
 VIEW_NORMAL = {0: (0, 0, 1), 1: (0, 0, 1), 2: (0, 1, 0), 3: (1, 0, 0)}   # mat phang "nen" cua tung khung nhin
 PANEL_W = 400                                          # bề rộng bảng điều khiển bên phải (px)
+ORBIT_STEP = 0.4                                       # do / pixel khi xoay khung 3D
 MOUSE_MODES = ('Khóa (chỉ zoom bằng bánh xe)', 'Xoay / zoom góc nhìn', 'Kéo mũi dao (IK)', 'Kéo góc khớp (FK)',
                'Đo tọa độ điểm click')
 MOUSE_HELP = (
     'Bánh xe: zoom tự do tại vị trí con trỏ (từng khung). Click khối lập phương (góc trên phải khung 3D) để chọn góc nhìn.',
-    'Trái: xoay | Shift + trái / giữa: dịch | bánh xe: zoom tại con trỏ. Khối lập phương vẫn click được.',
+    'Khung 3D: trái = xoay quanh robot | Shift + trái hoặc giữa = dịch | bánh xe = zoom. '
+    'Hình chiếu: trái / giữa = dịch | bánh xe = zoom tại con trỏ. Khối lập phương: click để chọn góc nhìn.',
     'Kéo chuột trái để dịch mũi dao. Khung 3D: trong mặt phẳng ngang (giữ Shift lúc bấm: dọc trục Z). '
     'Hình chiếu: trong mặt phẳng hình chiếu. Giữ Ctrl: bám lưới 10 mm.',
     'Bấm vào một khâu rồi kéo trái / phải để xoay khớp của khâu đó (giữ Shift: xoay chậm).',
@@ -64,7 +70,7 @@ class ValueRow:
         self.spin.setSingleStep(step)
         self.spin.setSuffix(f' {unit}')
         self.spin.setKeyboardTracking(False)            # go so -> Enter moi cap nhat
-        self.spin.setMinimumWidth(82)
+        self.spin.setMinimumWidth(66)
         grid.addWidget(self.label, row, 0)
         grid.addWidget(self.slider, row, 1)
         grid.addWidget(self.spin, row, 2)
@@ -102,13 +108,31 @@ class ValueRow:
         return self.spin.value()
 
 
+class ScaleTabs(QtWidgets.QTabWidget):
+    """Tab ben phai: khi keo thanh chia thu nho thi chu thu nho theo be rong (toi thieu 70 %), de khong bi khuat o nhap."""
+
+    def __init__(self, full_w):
+        super().__init__()
+        self.full_w = full_w
+        self.base_pt = QtWidgets.QApplication.font().pointSizeF()
+        if self.base_pt <= 0:
+            self.base_pt = 9.0
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        k = min(1.0, max(0.7, e.size().width() / self.full_w))
+        f = self.font()
+        if abs(f.pointSizeF() - self.base_pt * k) > 0.2:
+            f.setPointSizeF(self.base_pt * k)
+            self.setFont(f)
+
+
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self, cfg):
         super().__init__()
         self.cfg, self.robot = cfg, Robot(cfg.params)
         self.q = cfg.joint_to_dh(np.zeros(N_JOINTS))             # khoi dong o home
         self.trail = []
-        self.demo = None
         self.soft = cfg.soft_enabled                     # dang dung gioi han mem chong va cham
         self.ws_actors = {}                              # che do workspace -> actor (tinh 1 lan, sau do bat / tat)
         self.mouse_mode = 0
@@ -122,19 +146,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.resize(1100, 900)
 
         self.proj_x = 0.68                               # vi tri bien giua khung 3D va cac hinh chieu (0..1 chieu rong)
-        self.plotter = QtInteractor(self, shape='1|3', border=True, border_color='#c8c8c8')
+        self.plotter = QtInteractor(self, shape='1|3', border=True, border_color='#5b6f8f', border_width=3.0)
         self.split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
         self.split.setHandleWidth(7)
         self.split.setStyleSheet('QSplitter::handle { background: #d5dbe6; margin: 2px 1px; border-radius: 2px; }'
                                  'QSplitter::handle:hover { background: #8fb4e8; }')
         self.split.addWidget(self.plotter.interactor)
-        scroll = QtWidgets.QScrollArea()                 # bang dieu khien: keo thanh chia sang phai de thu nho / an
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        scroll.setMinimumWidth(0)
-        scroll.setWidget(self._build_panel())
-        self.split.addWidget(scroll)
+        self.split.addWidget(self._build_panel())        # bang dieu khien (tab): keo thanh chia sang phai de thu nho / an
         self.split.setStretchFactor(0, 1)
         self.split.setStretchFactor(1, 0)
         self.split.setCollapsible(0, False)
@@ -143,15 +161,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self.split.setToolTip('')
         self.setCentralWidget(self.split)
         self.status = self.statusBar()
+        self.badge = QtWidgets.QLabel()
+        self.status.addPermanentWidget(self.badge)
+        self.set_badge('MÔ PHỎNG (không nối PLC)', '#2f6fd1')
 
         self._build_scene()
         apply_theme(self, THEMES[self.theme_box.currentIndex()])     # bang mau da chon (mac dinh: goc)
         self._install_mouse()
-        self._set_mouse(0)
+        self.mouse_box.setCurrentIndex(1)                # mac dinh: xoay / zoom goc nhin
+        self._set_mouse(1)
         self._apply_ranges()
+        self._set_frame_vis()                            # mac dinh: chi hien he truc EEF
         self._apply_layout()
         self.drive_win = DriveWindow(self, load_drive())
         self.update_from_fk()
+        self.reset_views()                               # khung camera theo tu the HOME (luc dung canh actor chua co ma tran)
         QtCore.QTimer.singleShot(300, self._report_gpu)
 
     # ------------------------------------------------------------- canh 3D ----
@@ -165,14 +189,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.table_bounds = next((m.bounds for name, i, _, _, m in meshes if name == 'table'), None)
         self.floor = FloorCheck(self.robot, meshes)          # diem thap nhat cua robot -> mat phang z >= z_min
         meshes = split_parts(meshes)                         # tach dong co / hop so thanh actor rieng (chi de to mau)
-        views =[(0, '3D'), (1, 'XY - nhin tu tren xuong (luoi 100 mm)'),
-                 (2, 'XZ - nhin tu truoc (luoi 100 mm)'), (3, 'YZ - nhin tu canh (luoi 100 mm)')]
+        views = [(0, '3D  (luoi 100 mm)'), (1, 'XY - NHIN TU TREN'), (2, 'XZ - NHIN TU TRUOC'),
+                 (3, 'YZ - NHIN TU CANH')]
 
         pl.subplot(0)
         self.link_actors = []
         self.actor_info = {}                             # dia chi actor -> (khau, mau goc)
         self.part_actors, self.base_colors = {}, {}      # ten part -> actor / mau goc (cho bang mau giao dien)
         self.grid_actors, self.axis_label_actors = {}, []
+        self.world_axis_actors = []                      # mui ten + nhan truc the gioi (bat / tat cung 'Hien thi he truc')
         for name, i, color, opacity, m in meshes:
             a = pl.add_mesh(m, color=color, smooth_shading=True, split_sharp_edges=True, opacity=opacity,
                             specular=0.3, specular_power=20, name=name)
@@ -193,21 +218,106 @@ class MainWindow(QtWidgets.QMainWindow):
                                     always_visible=True, name=f'framelab{i}{n}', pickable=False, render=False)
                 for e, n, c in zip(np.eye(3), 'xyz', AXIS_TXT)])
         shared = [a for a, _ in self.link_actors] + [self.target, self.trail_actor]
+        shared += self._add_tool_rack(pl)
+        shared += self._add_camera(pl)
+        self._add_camera_dims(pl)                        # do dai camera (tuy chon, mac dinh an)
 
         for idx, title in views:
             pl.subplot(idx)
             if idx:
                 for a in shared:
                     pl.add_actor(a, reset_camera=False)
-            pl.add_text(title, position='upper_left', font_size=9, color='#333333')
+            pl.add_text(title, position='upper_left', font_size=10 if idx else 9, color='#333333')
             self._add_grid(idx, reach)
-            self._add_ticks(idx)
+            if idx == 0:                                 # hinh chieu: bo so chia, chi con mui ten truc
+                self._add_ticks(idx)
             self._add_world_axes(idx, 150 if idx else 120)
             pl.set_background('white')
+        for ren in pl.renderers:                         # khung vien ro rang giua 3D va tung hinh chieu
+            ren.add_border(color='#34507f', width=4.0)
         pl.subplot(0)
         pl.enable_anti_aliasing('msaa', all_renderers=True)
         self.cube = ViewCube(pl, 0, self.cfg.y_sign)
         self.reset_views()
+
+    def _add_tool_rack(self, pl):
+        """Cum 4 ga dao (tinh, dat tren ban) + cau do + nhan G1..G4 tai mieng lo. Loi khi nap -> bo qua, khong lam hong GUI."""
+        self.rack_mouths = None
+        try:
+            from robot import tool_rack
+            rc = tool_rack.load_cfg()
+            if not rc.enabled:
+                return []
+            actors = [pl.add_mesh(m, color=tool_rack.COLOR, smooth_shading=True, split_sharp_edges=True,
+                                  specular=0.2, name=name, pickable=False) for name, m in tool_rack.load_meshes(self.cfg, rc)]
+            mouths = tool_rack.hole_mouths(rc)
+            self.rack_mouths = mouths                              # toa do THUC
+            cad = self.cfg.from_world(mouths)
+            for k, c in enumerate(cad):
+                actors.append(pl.add_mesh(pv.Sphere(radius=6, center=c), color='#d62728', name=f'rack_hole{k + 1}',
+                                          pickable=False))
+            pl.add_point_labels(cad + np.array([0, 0, 25.0]), [f'G{k + 1}' for k in range(4)],   # chi khung 3D
+                                text_color='#7a1f1f', font_size=13, bold=True, shape_color='white',
+                                shape_opacity=0.7, show_points=False, always_visible=True,
+                                name='rack_labels', pickable=False)
+            return actors
+        except Exception as e:                                     # thieu STEP / cascadio ...
+            print(f'[tool_rack] bo qua: {e}')
+            return []
+
+    def _add_camera(self, pl):
+        """Camera kiem tra mui khoan (cay chu L, khung vung nhin xanh nuoc, cham den tam anh). Loi -> bo qua, khong lam hong GUI."""
+        try:
+            from robot import camera_check
+            cc = camera_check.load_cfg()
+            if not cc.enabled:
+                return []
+            actors = []
+            for name, m, color in camera_check.meshes_cad(self.cfg, cc):
+                kw = dict(line_width=3) if m.n_lines else dict(smooth_shading=True, specular=0.2)
+                actors.append(pl.add_mesh(m, color=color, name=name, pickable=False, **kw))
+            return actors
+        except Exception as e:                                     # noqa: BLE001
+            print(f'[camera] bo qua: {e}')
+            return []
+
+    def _add_camera_dims(self, pl):
+        """Cac doan do camera (khung 3D, mac dinh an): camera-tru nhua, camera-tru nhom, cao tru nhom, tia camera xuong ban."""
+        self.cam_dim_actors = []
+        try:
+            from robot import camera_check
+            cc = camera_check.load_cfg()
+            if not cc.enabled:
+                return
+            pl.subplot(0)
+            dots = set()
+            for name, p0, p1, color, text in camera_check.dim_segments(cc):
+                p0c, p1c = self.cfg.from_world(p0), self.cfg.from_world(p1)
+                # cham tron: 2 dau cua duong kich thuoc; duong dong (text rong) thi cham o dau goc (diem do that)
+                for k, pt in enumerate((p0c, p1c)[:2] if text else (p0c,)):
+                    key = tuple(np.round(pt, 1))
+                    if key not in dots:
+                        dots.add(key)
+                        self.cam_dim_actors.append(pl.add_mesh(
+                            pv.Sphere(radius=5.0, center=pt), color=color, lighting=False,
+                            name=f'camdimdot_{name}{k}', pickable=False, reset_camera=False))
+                a = pl.add_mesh(pv.Line(p0c, p1c), color=color, line_width=6, lighting=False,
+                                name=f'camdim_{name}', pickable=False, reset_camera=False)
+                self.cam_dim_actors.append(a)
+                if text:                                                   # duong dong (text rong) khong co nhan
+                    self.cam_dim_actors.append(pl.add_point_labels(
+                        np.array([(p0c + p1c) / 2]), [text], text_color=color, font_size=12, bold=True,
+                        shape_color='white', shape_opacity=0.75, show_points=False,
+                        always_visible=True, name=f'camdimlab_{name}', pickable=False, render=False))
+            for a in self.cam_dim_actors:
+                a.SetVisibility(False)
+        except Exception as e:                                     # noqa: BLE001
+            print(f'[camera dims] bo qua: {e}')
+
+    def set_cam_dims(self, on):
+        for a in getattr(self, 'cam_dim_actors', []):
+            a.SetVisibility(bool(on))
+        self.plotter.render()
 
     def _grid_half(self, reach):
         return 100.0 * int(np.ceil(reach / 100.0))
@@ -252,39 +362,80 @@ class MainWindow(QtWidgets.QMainWindow):
                                       always_visible=idx != 0, name=f'tick{idx}', pickable=False)
 
     def _add_world_axes(self, idx, L):
-        """Mui ten truc toa do THUC (Y lat theo config) tai goc de, nhan kem don vi."""
+        """Mui ten truc toa do THUC (Y lat theo config) tai goc de. Khung 3D: ca 3 truc kem don vi;
+        hinh chieu: chi 2 truc nam trong mat phang cua khung nhin (XY: x, y; XZ: x, z; YZ: y, z)."""
         ys = self.cfg.y_sign
         dirs = [(1, 0, 0), (0, ys, 0), (0, 0, 1)]
-        for k, (d, c) in enumerate(zip(dirs, AXIS_COLORS)):
-            arrow = pv.Arrow(start=(0, 0, 0), direction=d, scale=L, tip_length=0.15, shaft_radius=0.02)
-            self.plotter.add_mesh(arrow, color=c, name=f'ax{idx}{k}', pickable=False)
-        pts = np.array(dirs, float) * (L * 1.15)
-        self.axis_label_actors.append(
-            self.plotter.add_point_labels(pts, ['X [mm]', 'Y [mm]', 'Z [mm]'], text_color='black', font_size=11,
-                                          shape=None, show_points=False, always_visible=True, name=f'axl{idx}',
-                                          pickable=False))
+        keep = {0: (0, 1, 2), 1: (0, 1), 2: (0, 2), 3: (1, 2)}[idx]
+        names = ('X [mm]', 'Y [mm]', 'Z [mm]') if idx == 0 else ('X', 'Y', 'Z')
+        for k in keep:
+            arrow = pv.Arrow(start=(0, 0, 0), direction=dirs[k], scale=L, tip_length=0.15, shaft_radius=0.02 if idx == 0 else 0.03)
+            self.world_axis_actors.append(
+                self.plotter.add_mesh(arrow, color=AXIS_COLORS[k], name=f'ax{idx}{k}', pickable=False))
+        pts = np.array([dirs[k] for k in keep], float) * (L * 1.15)
+        lab = self.plotter.add_point_labels(pts, [names[k] for k in keep], text_color='black',
+                                            font_size=11 if idx == 0 else 14, bold=idx != 0, shape=None,
+                                            show_points=False, always_visible=True, name=f'axl{idx}', pickable=False)
+        self.axis_label_actors.append(lab)
+        self.world_axis_actors.append(lab)
+
+    def _model_sphere(self):
+        """(tam, ban kinh) hinh cau bao robot (khong tinh ban / luoi / workspace), he CAD, theo tu the hien tai."""
+        lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+        for name, a in self.part_actors.items():
+            if name.startswith('table'):
+                continue
+            b = np.array(a.GetBounds()).reshape(3, 2)
+            lo, hi = np.minimum(lo, b[:, 0]), np.maximum(hi, b[:, 1])
+        if not np.all(np.isfinite(lo)):
+            return np.array([0.0, 0.0, 50.0]), self.reach
+        return (lo + hi) / 2, max(float(np.linalg.norm(hi - lo)) / 2, 0.45 * self.reach)
+
+    def default_dir(self):
+        """Huong nhin mac dinh khung 3D: tu mat TRAI cua robot, chech nhe ve phia truoc va len tren de thay khoi 3D."""
+        ys = self.cfg.y_sign
+        d = np.array([ys * 1.0, ys * 0.35, 0.45])
+        return d / np.linalg.norm(d)
+
+    def _frame_3d(self, d):
+        """Dat camera khung 3D nhin tu huong d, tieu diem = tam robot, khoang cach vua khit robot."""
+        d = np.asarray(d, float) / np.linalg.norm(d)
+        ren = self.plotter.renderers[0]
+        cam = ren.GetActiveCamera()
+        c, r = self._model_sphere()
+        self.pivot, self.pivot_r = c, r
+        cam.SetViewAngle(30)
+        dist = 1.15 * r / np.sin(np.radians(cam.GetViewAngle() / 2))
+        ys = self.cfg.y_sign
+        if abs(d[2]) > 0.99:                                    # tren / duoi: phia SAU o mep tren man hinh
+            up = (0, -ys, 0) if d[2] > 0 else (0, ys, 0)
+        else:
+            up = (0, 0, 1)
+        cam.SetFocalPoint(*c)
+        cam.SetPosition(*(c + d * dist))
+        cam.SetViewUp(*up)
+        cam.OrthogonalizeViewUp()
+        cam.SetClippingRange(max(dist - 3 * r, 10.0), dist + 3 * r)
+        ren.camera_set = True                           # khong cho PyVista tu reset camera lan ve dau
 
     def reset_views(self):
-        """Goc nhin mac dinh. 3D: tu goc phan tam (+X, +Y, +Z) cua he THUC."""
+        """Goc nhin mac dinh. 3D: tu mat trai robot, chech nhe (default_dir). Hinh chieu: truc dien."""
         R = self.reach
-        ys = self.cfg.y_sign
-        cams = {0: ((2.0 * R, ys * 2.0 * R, 1.5 * R), (0, 0, 50), (0, 0, 1), False, None),
-                1: ((0, 0, 3 * R), (0, 0, 0), (0, 1, 0), True, R * 0.9),           # X phai, Y CAD len
-                2: ((0, -3 * R, 0), (0, 0, 0), (0, 0, 1), True, R * 0.9),          # X phai, Z len
-                3: ((-3 * R, 0, 0), (0, 0, 0), (0, 0, 1), True, R * 0.9)}          # Y thuc phai, Z len
-        for idx, (pos, foc, up, par, scale) in cams.items():
-            cam = self.plotter.renderers[idx].camera
+        self._frame_3d(self.default_dir())
+        c, r = self.pivot, self.pivot_r
+        # hinh chieu: tieu diem tai tam robot (trong mat phang khung nhin), co khung vua khit robot
+        cams = {1: ((0, 0, 3 * R), (c[0], c[1], 0), (0, 1, 0)),             # X phai, Y CAD len
+                2: ((0, -3 * R, 0), (c[0], 0, c[2]), (0, 0, 1)),            # X phai, Z len
+                3: ((-3 * R, 0, 0), (0, c[1], c[2]), (0, 0, 1))}            # Y thuc phai, Z len
+        for idx, (pos, foc, up) in cams.items():
+            ren = self.plotter.renderers[idx]
+            cam = ren.camera
             cam.position = np.array(pos) + np.array(foc)
             cam.focal_point = foc
             cam.up = up
-            cam.parallel_projection = par
-            if par:
-                cam.parallel_scale = scale
-            else:
-                cam.view_angle = 30
-            ren = self.plotter.renderers[idx]
-            ren.camera_set = True                       # khong cho PyVista tu reset camera lan ve dau
-            # vung cat co dinh, du rong cho moi tu the (khong tinh theo tu the luc khoi dong)
+            cam.parallel_projection = True
+            cam.parallel_scale = max(1.05 * r, 0.5 * R)
+            ren.camera_set = True
             dist = np.linalg.norm(np.array(pos))
             cam.clipping_range = (max(dist - 2.5 * R, 10.0), dist + 2.5 * R)
         self.plotter.render()
@@ -292,8 +443,8 @@ class MainWindow(QtWidgets.QMainWindow):
     # ----------------------------------------------------------------- chuot ----
     def _set_mouse(self, mode):
         self.mouse_mode = int(mode)
-        style = vtk.vtkInteractorStyleTrackballCamera() if mode == 1 else vtk.vtkInteractorStyleUser()
-        self.plotter.iren.interactor.SetInteractorStyle(style)
+        self.drag = None
+        self.plotter.iren.interactor.SetInteractorStyle(vtk.vtkInteractorStyleUser())   # xoay / dich / zoom tu xu ly (_on_mouse)
         if hasattr(self, 'mouse_help'):
             self.mouse_help.setText(MOUSE_HELP[self.mouse_mode])
 
@@ -301,7 +452,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """Observer uu tien cao tren interactor VTK: xu ly truoc kieu tuong tac (va chan no khi can)."""
         iren = self.plotter.iren.interactor
         self._obs = {ev: iren.AddObserver(ev, self._on_mouse, 10.0)
-                     for ev in ('LeftButtonPressEvent', 'LeftButtonReleaseEvent', 'MouseMoveEvent',
+                     for ev in ('LeftButtonPressEvent', 'LeftButtonReleaseEvent', 'MiddleButtonPressEvent',
+                                'MiddleButtonReleaseEvent', 'MouseMoveEvent',
                                 'MouseWheelForwardEvent', 'MouseWheelBackwardEvent')}
         self.picker = vtk.vtkCellPicker()
         self.picker.SetTolerance(0.002)
@@ -375,7 +527,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_mouse(self, iren, ev):
         x, y = iren.GetEventPosition()
-        if ev == 'LeftButtonPressEvent':
+        if ev == 'MiddleButtonPressEvent':
+            idx = self._view_at(x, y)
+            if idx is not None and self.mouse_mode == 1 and not self.cube.contains(x, y):
+                self.drag = dict(kind='pan', idx=idx, x=x, y=y)
+            self._consume(ev)
+        elif ev == 'LeftButtonPressEvent':
             if self.cube.contains(x, y):                       # khoi lap phuong: moi che do
                 d = self.cube.pick(x, y)
                 if d is not None:
@@ -387,9 +544,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._consume(ev)
                 return
             idx = self._view_at(x, y)
-            if idx is None or self.mouse_mode in (0, 1):
+            if idx is None or self.mouse_mode == 0:
                 return
-            self.stop_demo()
+            if self.mouse_mode == 1:                           # xoay (3D) / dich (hinh chieu, hoac giu Shift)
+                self.drag = dict(kind='pan' if idx or iren.GetShiftKey() else 'orbit', idx=idx, x=x, y=y)
+                self._consume(ev)
+                return
             if self.mouse_mode == 2:
                 self._start_tool_drag(idx, x, y, iren.GetShiftKey())
             elif self.mouse_mode == 3:
@@ -405,10 +565,12 @@ class MainWindow(QtWidgets.QMainWindow):
                     self._joint_drag(x, iren.GetShiftKey())
                 elif self.drag['kind'] == 'edge':
                     self._edge_drag(x)
+                elif self.drag['kind'] in ('orbit', 'pan'):
+                    self._cam_drag(x, y)
                 self._consume(ev)
                 return
             self._hover(x, y)
-        elif ev == 'LeftButtonReleaseEvent':
+        elif ev in ('LeftButtonReleaseEvent', 'MiddleButtonReleaseEvent'):
             if self.drag:
                 d, self.drag = self.drag, None
                 if d['kind'] == 'click' and abs(x - d['x']) + abs(y - d['y']) < 6:
@@ -424,29 +586,87 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._zoom(idx, 1.15 if ev == 'MouseWheelForwardEvent' else 1 / 1.15, x, y)
             self._consume(ev)
 
+    def _clamp_focus(self, idx):
+        """Giu tieu diem camera trong vung quanh robot (3D) / quanh goc (hinh chieu) de khong bi truot ra ngoai model."""
+        cam = self.plotter.renderers[idx].GetActiveCamera()
+        c, lim = (self.pivot, 1.0 * self.pivot_r) if idx == 0 else (self.pivot, 1.5 * self.reach)
+        foc = np.array(cam.GetFocalPoint())
+        off = foc - c
+        n = np.linalg.norm(off)
+        if n > lim:
+            sh = off * (1.0 - lim / n)
+            cam.SetFocalPoint(*(foc - sh))
+            cam.SetPosition(*(np.array(cam.GetPosition()) - sh))
+
+    def _cam_drag(self, x, y):
+        """Keo chuot che do 'Xoay / zoom': khung 3D xoay quanh tieu diem (nam trong robot), hinh chieu / Shift: dich."""
+        d = self.drag
+        idx, dx, dy = d['idx'], x - d['x'], y - d['y']
+        ren = self.plotter.renderers[idx]
+        cam = ren.GetActiveCamera()
+        if d['kind'] == 'orbit':
+            pos0, up0 = np.array(cam.GetPosition()), cam.GetViewUp()
+            cam.Azimuth(-dx * ORBIT_STEP)                           # quanh truc dung (view up = Z)
+            cam.Elevation(-dy * ORBIT_STEP)
+            v = np.array(cam.GetPosition()) - np.array(cam.GetFocalPoint())
+            el = np.degrees(np.arcsin(v[2] / np.linalg.norm(v)))
+            el0 = np.degrees(np.arcsin((pos0 - np.array(cam.GetFocalPoint()))[2] / np.linalg.norm(v)))
+            out = el > 85 or el < -5                                # khong lat qua cuc, khong chui xuong duoi mat ban
+            if out and not ((el > 85 and el < el0) or (el < -5 and el > el0)):
+                cam.SetPosition(*pos0)
+                cam.SetViewUp(*up0)
+            elif not out:
+                cam.SetViewUp(0, 0, 1)
+            cam.OrthogonalizeViewUp()
+        else:
+            p0 = self._plane_hit(idx, d['x'], d['y'], cam.GetFocalPoint(), cam.GetDirectionOfProjection())
+            p1 = self._plane_hit(idx, x, y, cam.GetFocalPoint(), cam.GetDirectionOfProjection())
+            if p0 is not None and p1 is not None:
+                sh = p0 - p1
+                cam.SetFocalPoint(*(np.array(cam.GetFocalPoint()) + sh))
+                cam.SetPosition(*(np.array(cam.GetPosition()) + sh))
+                self._clamp_focus(idx)
+        d['x'], d['y'] = x, y
+        ren.ResetCameraClippingRange()
+        self.plotter.render()
+
     def _zoom(self, idx, f, x=None, y=None):
-        """Zoom he so f. Co (x, y): zoom TAI CON TRO (diem duoi con tro dung yen tren man hinh), tieu diem dich theo;
-        khong co: dolly vao tieu diem nhu truoc."""
+        """Zoom he so f tai con tro. Hinh chieu (song song): doi co + giu diem duoi con tro. Khung 3D: camera tien lai
+        gan diem duoi con tro roi dat tieu diem ve do sau cua tam robot (xoay van quanh robot, khong troi ra ngoai);
+        khoang cach va tieu diem bi chan trong vung quanh robot."""
         ren = self.plotter.renderers[idx]
         cam = ren.GetActiveCamera()
         par = bool(cam.GetParallelProjection())
+        foc = np.array(cam.GetFocalPoint())
+        pos = np.array(cam.GetPosition())
         q = None
         if x is not None:
-            foc = np.array(cam.GetFocalPoint())
-            q = self._plane_hit(idx, x, y, foc, cam.GetDirectionOfProjection())    # diem duoi con tro tren mat phang tieu diem
-        if q is None:
-            if par:
-                cam.SetParallelScale(cam.GetParallelScale() / f)
-            else:
-                cam.Dolly(f)
+            q = self._plane_hit(idx, x, y, foc, cam.GetDirectionOfProjection())
+        if par:
+            sc = cam.GetParallelScale() / f
+            if not 0.12 * self.reach <= sc <= 3.0 * self.reach:
+                return
+            if q is not None:
+                k = 1.0 - 1.0 / f
+                sh = (q - foc) * k
+                cam.SetPosition(*(pos + sh))
+                cam.SetFocalPoint(*(foc + sh))
+            cam.SetParallelScale(sc)
+            self._clamp_focus(idx)
         else:
-            k = 1.0 - 1.0 / f
-            pos = np.array(cam.GetPosition())
-            d = (q - foc) * k if par else (q - pos) * k       # phoi canh: tinh tien camera doc tia qua con tro
-            cam.SetPosition(*(pos + d))
-            cam.SetFocalPoint(*(foc + d))
-            if par:
-                cam.SetParallelScale(cam.GetParallelScale() / f)
+            r = self.pivot_r
+            dirn = np.array(cam.GetDirectionOfProjection())
+            new_pos = pos + ((q - pos) * (1.0 - 1.0 / f) if q is not None else (foc - pos) * (1.0 - 1.0 / f))
+            t = float((self.pivot - new_pos) @ dirn)                  # do sau cua tam robot doc truc nhin
+            if not 0.5 * r <= t <= 9.0 * r:
+                return
+            new_foc = new_pos + dirn * t
+            if f < 1.0:                                               # thu nho: keo tieu diem ve tam robot
+                new_foc = new_foc + (self.pivot - new_foc) * 0.15
+                new_pos = new_foc - dirn * t
+            cam.SetPosition(*new_pos)
+            cam.SetFocalPoint(*new_foc)
+            self._clamp_focus(idx)
         ren.ResetCameraClippingRange()
         self.plotter.render()
 
@@ -582,34 +802,37 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- goc nhin tu khoi lap phuong ----
     def set_view_dir(self, d):
-        """Dat camera khung 3D nhin tu huong d (he CAD, tu tam ra camera), giu tieu diem va khoang cach."""
-        d = np.asarray(d, float) / np.linalg.norm(d)
-        ren = self.plotter.renderers[0]
-        cam = ren.GetActiveCamera()
-        f = np.array(cam.GetFocalPoint())
-        dist = np.linalg.norm(np.array(cam.GetPosition()) - f)
-        ys = self.cfg.y_sign
-        if abs(d[2]) > 0.99:                                    # tren: phia SAU o mep tren man hinh
-            up = (0, -ys, 0) if d[2] > 0 else (0, ys, 0)
-        else:
-            up = (0, 0, 1)
-        cam.SetPosition(*(f + d * dist))
-        cam.SetViewUp(*up)
-        cam.OrthogonalizeViewUp()
-        ren.ResetCameraClippingRange()
+        """Click khoi lap phuong: nhin tu huong d (he CAD, tu tam ra camera) va dua robot ve giua khung 3D."""
+        self._frame_3d(d)
         self.plotter.render()
 
     # ------------------------------------------------------------ bang dieu khien ----
     def _build_panel(self):
+        """Bang ben phai: 2 tab. 'MO PHONG 3D' (FK / IK / hien thi / gioi han) va 'PLC / THUC TE' (xung QD75 gia lap
+        + ket noi PLC that, tach rieng). Keo thanh chia de thu nho: chu thu nho theo be rong, qua nho thi co thanh cuon ngang."""
         cfg = self.cfg
-        panel = QtWidgets.QWidget()
-        panel.setMinimumWidth(0)
-        v = QtWidgets.QVBoxLayout(panel)
-        v.setContentsMargins(2, 0, 0, 0)
-        v.setSpacing(4)
         tight = lambda lay: (lay.setContentsMargins(6, 4, 6, 4), lay.setSpacing(3))
 
-        g_fk = QtWidgets.QGroupBox('Động học thuận (FK): góc khớp, 0 = home')
+        def page():
+            w = QtWidgets.QWidget()
+            w.setMinimumWidth(0)
+            vl = QtWidgets.QVBoxLayout(w)
+            vl.setContentsMargins(2, 4, 2, 2)
+            vl.setSpacing(4)
+            return w, vl
+
+        def scrolled(w):
+            sc = QtWidgets.QScrollArea()
+            sc.setWidgetResizable(True)
+            sc.setFrameShape(QtWidgets.QFrame.NoFrame)
+            sc.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)    # qua nho: cuon ngang, khong cat mat o nhap
+            sc.setMinimumWidth(0)
+            sc.setWidget(w)
+            return sc
+
+        panel, v = page()
+        g_fk = QtWidgets.QGroupBox('Động học thuận (FK)')
+        g_fk.setToolTip('Góc khớp, 0 = home. Bỏ chọn ô ở tiêu đề để thu gọn nhóm này')
         grid = QtWidgets.QGridLayout(g_fk)
         tight(grid)
         q0 = np.zeros(N_JOINTS)
@@ -618,7 +841,8 @@ class MainWindow(QtWidgets.QMainWindow):
         collapsible(g_fk, key='fk')
         v.addWidget(g_fk)
 
-        g_ik = QtWidgets.QGroupBox('Động học nghịch (IK): mũi dụng cụ, tọa độ thực')
+        g_ik = QtWidgets.QGroupBox('Động học nghịch (IK)')
+        g_ik.setToolTip('Mũi dụng cụ, tọa độ thực. Bỏ chọn ô ở tiêu đề để thu gọn nhóm này')
         grid = QtWidgets.QGridLayout(g_ik)
         tight(grid)
         R = 800
@@ -656,61 +880,60 @@ class MainWindow(QtWidgets.QMainWindow):
         tight(h)
         b_home = QtWidgets.QPushButton('Về HOME')
         b_home.clicked.connect(lambda: self.set_joint(np.zeros(N_JOINTS)))
-        b_cad = QtWidgets.QPushButton('Tư thế CAD')
-        b_cad.clicked.connect(lambda: self.set_joint(self.cfg.dh_to_joint(self.cfg.cad_pose)))
         b_view = QtWidgets.QPushButton('Đặt lại góc nhìn')
+        b_view.setToolTip('Khung 3D nhìn từ mặt trái của robot, chếch nhẹ để thấy khối 3D; hình chiếu về mặc định')
         b_view.clicked.connect(self.reset_views)
-        self.b_demo = QtWidgets.QPushButton('Demo vòng tròn')
-        self.b_demo.clicked.connect(self.toggle_demo)
         b_meas = QtWidgets.QPushButton('Xóa điểm đo')
         b_meas.clicked.connect(self.clear_measure)
         b_drive = QtWidgets.QPushButton('Bảng truyền động')
         b_drive.setToolTip('Cửa sổ: góc / tốc độ khớp sau hộp số, tốc độ motor, tần số xung QD75 → driver')
         b_drive.clicked.connect(self.show_drive_window)
-        self.cb_frames = QtWidgets.QCheckBox('Hệ trục khớp')
-        self.cb_frames.setToolTip('Hệ trục của đế và các khớp J1..J4 (bỏ chọn để chỉ còn hệ trục EEF)')
-        self.cb_frames.setChecked(True)
-        self.cb_frames.toggled.connect(self._set_frame_vis)
-        self.cb_eef = QtWidgets.QCheckBox('Hệ trục EEF (mũi dụng cụ)')
-        self.cb_eef.setChecked(True)
-        self.cb_eef.toggled.connect(self._set_frame_vis)
-        self.cb_trail = QtWidgets.QCheckBox('Vẽ vết mũi dao')
-        self.cb_trail.toggled.connect(self._clear_trail)
         b_tile = QtWidgets.QPushButton('Xếp 2 cửa sổ')
         b_tile.setToolTip('Đặt cửa sổ mô phỏng bên trái, bảng truyền động bên phải, vừa một màn hình')
         b_tile.clicked.connect(self.tile_windows)
-        for k, w in enumerate((b_home, b_cad, b_view, self.b_demo, b_meas, b_drive,
-                               self.cb_frames, self.cb_trail, b_tile)):
-            h.addWidget(w, k // 3, k % 3)
+        for k, w in enumerate((b_home, b_view, b_meas, b_drive, b_tile)):
+            h.addWidget(w, k // 2, k % 2)
+        self.cb_eef = QtWidgets.QCheckBox('Hệ trục EEF (mũi dụng cụ)')
+        self.cb_eef.setChecked(True)
+        self.cb_eef.toggled.connect(self._set_frame_vis)
+        self.cb_frames = QtWidgets.QCheckBox('Hệ trục các khớp (đế, J1..J4)')
+        self.cb_frames.setToolTip('Bỏ chọn (mặc định): ẩn toàn bộ x, y, z của đế và các khớp, chỉ còn hệ trục EEF.\n'
+                                  'Trục x, y, z của mặt bàn (gốc đế) luôn hiển thị.')
+        self.cb_frames.toggled.connect(self._set_frame_vis)
+        self.cb_trail = QtWidgets.QCheckBox('Vẽ vết mũi dao')
+        self.cb_trail.toggled.connect(self._clear_trail)
+        self.cb_ikviz = QtWidgets.QCheckBox('Độ dài các khâu (d1, a1, ...)')
+        self.cb_ikviz.setToolTip('Tùy chọn (mặc định tắt, không lưu): vẽ các đoạn d1, a1, d2, a2, a3, d_tool theo bảng DH, '
+                                 'kèm giá trị mm. Các khâu robot được làm mờ khi bật.')
+        self.cb_ikviz.toggled.connect(self.set_ikviz)
+        h.addWidget(self.cb_eef, 3, 0, 1, 3)
+        h.addWidget(self.cb_frames, 4, 0, 1, 3)
+        h.addWidget(self.cb_trail, 5, 0, 1, 3)
+        h.addWidget(self.cb_ikviz, 6, 0, 1, 3)
         vb = QtWidgets.QHBoxLayout()
         vb.addWidget(QtWidgets.QLabel('Hình chiếu:'))
         self.cb_views = {}
-        for i, name in ((1, 'XY (trên)'), (2, 'XZ (trước)'), (3, 'YZ (cạnh)')):
+        for i, name in ((1, 'XY'), (2, 'XZ'), (3, 'YZ')):
             cb = QtWidgets.QCheckBox(name)
+            cb.setToolTip({1: 'XY: nhìn từ trên xuống', 2: 'XZ: nhìn từ trước', 3: 'YZ: nhìn từ cạnh'}[i])
             cb.setChecked(self.view_vis[i])
             cb.toggled.connect(lambda on, i=i: self.set_view_visible(i, on))
             self.cb_views[i] = cb
             vb.addWidget(cb)
         vb.addStretch(1)
-        h.addLayout(vb, 3, 0, 1, 3)
+        h.addLayout(vb, 7, 0, 1, 3)
         self.mouse_box = QtWidgets.QComboBox()
         self.mouse_box.addItems(MOUSE_MODES)
         self.mouse_box.currentIndexChanged.connect(self._set_mouse)
-        self.mouse_help = QtWidgets.QLabel(MOUSE_HELP[0])
+        self.mouse_help = QtWidgets.QLabel(MOUSE_HELP[1])
         self.mouse_help.setWordWrap(True)
         self.mouse_help.setStyleSheet('color: #666; font-size: 11px')
         mb = QtWidgets.QHBoxLayout()
         mb.addWidget(QtWidgets.QLabel('Chuột:'))
         mb.addWidget(self.mouse_box, 1)
         mb.addWidget(help_button(self.mouse_help))
-        h.addLayout(mb, 4, 0, 1, 3)
-        h.addWidget(self.mouse_help, 5, 0, 1, 3)
-        self.cb_ikviz = QtWidgets.QCheckBox('Hiển thị độ dài các khâu (d1, a1, d2, a2, a3, d_tool)')
-        self.cb_ikviz.setToolTip('Tùy chọn (mặc định tắt, không lưu): vẽ các đoạn d1, a1, d2, a2, a3, d_tool theo bảng DH, '
-                                 'kèm giá trị mm. Các khâu robot được làm mờ khi bật.')
-        self.cb_ikviz.toggled.connect(self.set_ikviz)
-        h.addWidget(self.cb_ikviz, 6, 0, 1, 3)
-        h.addWidget(self.cb_eef, 8, 0, 1, 3)
+        h.addLayout(mb, 8, 0, 1, 3)
+        h.addWidget(self.mouse_help, 9, 0, 1, 3)
         self.theme_box = QtWidgets.QComboBox()
         self.theme_box.addItems([t['name'] for t in THEMES])
         saved = load_set('theme', (DEFAULT_THEME,))                  # chua chon lan nao -> bang 2 (xanh thep)
@@ -721,14 +944,11 @@ class MainWindow(QtWidgets.QMainWindow):
         tb = QtWidgets.QHBoxLayout()
         tb.addWidget(QtWidgets.QLabel('Màu:'))
         tb.addWidget(self.theme_box, 1)
-        h.addLayout(tb, 7, 0, 1, 3)
+        h.addLayout(tb, 10, 0, 1, 3)
         collapsible(g_v, key='view')
         v.addWidget(g_v)
 
-        self.pulse = PulseSim(self)
-        v.addWidget(self.pulse.build())
-
-        g_l = QtWidgets.QGroupBox('Giới hạn khớp / workspace')
+        g_l = QtWidgets.QGroupBox('Giới hạn / workspace')
         h = QtWidgets.QGridLayout(g_l)
         tight(h)
         self.cb_soft = QtWidgets.QCheckBox('Giới hạn mềm chống va chạm')
@@ -753,7 +973,7 @@ class MainWindow(QtWidgets.QMainWindow):
         collapsible(g_l, key='limits')
         v.addWidget(g_l)
 
-        g_i = QtWidgets.QGroupBox('Thông tin và nghiệm IK')
+        g_i = QtWidgets.QGroupBox('Thông tin / nghiệm IK')
         il = QtWidgets.QVBoxLayout(g_i)
         tight(il)
         self.info = QtWidgets.QPlainTextEdit()
@@ -769,16 +989,53 @@ class MainWindow(QtWidgets.QMainWindow):
             v.setStretchFactor(g_i, 1 if on else 0)
             v.setStretch(spacer, 0 if on else 1)
         collapsible(g_i, key='info', on_toggle=info_toggle)
-        return panel
+
+        tabs = ScaleTabs(PANEL_W)
+        tabs.setDocumentMode(True)
+        tabs.setMinimumWidth(0)
+        tabs.addTab(scrolled(panel), 'MÔ PHỎNG 3D')
+        self.pulse = PulseSim(self)
+        pp, pv_ = page()
+        pv_.addWidget(self.pulse.build())
+        pv_.addStretch(1)
+        tabs.addTab(scrolled(pp), 'PLC / THỰC TẾ')
+        self.preview = Preview(self)                                 # xem truoc quy dao ptp_list truoc khi XAC NHAN o CLI
+        pw, pw_v = page()
+        pw_v.addWidget(self.preview.build())
+        pw_v.addStretch(1)
+        self.preview.page_widget = scrolled(pw)
+        tabs.addTab(self.preview.page_widget, 'XEM TRƯỚC')
+        tabs.tabBar().setExpanding(True)
+        self.operate = Operate(self)                                 # van hanh: mo phong chu trinh thay khoan Gx -> Gy
+        ow, ow_v = page()
+        ow_v.addWidget(self.operate.build())
+        ow_v.addStretch(1)
+        tabs.addTab(scrolled(ow), 'VẬN HÀNH')
+        tabs.setStyleSheet('QTabBar::tab { padding: 5px 4px; font-weight: bold; color: #44546a; background: #e6ebf3; '
+                           'border: 1px solid #c3cddd; border-bottom: none; }'
+                           'QTabBar::tab:selected { background: #ffffff; color: #1f4e8c; border-top: 3px solid #2f6fd1; }'
+                           'QTabBar::tab:!selected:hover { background: #f1f4f9; }'
+                           'QTabWidget::pane { border: 1px solid #c3cddd; top: -1px; }')
+        for cb in tabs.findChildren(QtWidgets.QComboBox):            # combo khong ep bo cuc rong theo muc dai nhat
+            cb.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(5)
+        self.tabs = tabs
+        return tabs
 
     # ------------------------------------------------------------- cap nhat ----
+    def set_badge(self, text, color):
+        """Nhan trang thai nguon du lieu o thanh trang thai: xanh = mo phong, do = dang doc PLC that."""
+        self.badge.setText(f' {text} ')
+        self.badge.setStyleSheet(f'background: {color}; color: white; font-weight: bold; border-radius: 3px; padding: 1px 6px')
+
     def set_ikviz(self, on):
         self.ikviz.set_enabled(on)
         self.plotter.render()
         self._show_info(*self.robot.fk(self.q))
 
     def _set_frame_vis(self, *_):
-        """Khung 0..4 (de + khop J1..J4) theo 'He truc khop'; khung 5 (EEF, mui dung cu) theo 'He truc EEF'."""
+        """Khung 0..4 (de + khop J1..J4: mui ten + nhan x, y, z) theo 'He truc cac khop'; khung 5 (EEF) theo 'He truc EEF'.
+        Truc the gioi tren mat ban (ax*) luon hien."""
         for i, (a, labs) in enumerate(zip(self.frame_actors, self.frame_labels)):
             on = self.cb_eef.isChecked() if i == 5 else self.cb_frames.isChecked()
             a.SetVisibility(on)
@@ -807,7 +1064,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drive_win.activateWindow()
 
     def set_joint(self, qj, keep_play=False):
-        self.stop_demo()
         if not keep_play and self.drive_win:
             self.drive_win.stop_ptp()
         for r, v in zip(self.fk_rows, np.degrees(qj)):
@@ -836,7 +1092,6 @@ class MainWindow(QtWidgets.QMainWindow):
             r.set_range(lo[i], hi[i])
 
     def set_soft(self, on):
-        self.stop_demo()
         self.soft = on
         self._apply_ranges()
         self.update_from_fk()
@@ -858,7 +1113,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QApplication.restoreOverrideCursor()
             pl = self.plotter
             pl.subplot(0)
-            a = pl.add_mesh(mesh, color=('#4c9be8', '#2ca02c', '#ff7f0e')[mode - 1], opacity=0.18, smooth_shading=True,
+            a = pl.add_mesh(mesh, color=('#6366f1', '#14b8a6', '#f43f5e')[mode - 1], opacity=0.18, smooth_shading=True,
                             name=f'workspace{mode}', pickable=False, reset_camera=False)
             for idx in (1, 2, 3):
                 pl.subplot(idx)
@@ -986,46 +1241,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.trail_mesh.copy_from(pv.PolyData(np.zeros((1, 3))))
         self.plotter.render()
 
-    # ------------------------------------------------------------------ demo ----
-    def toggle_demo(self):
-        if self.demo:
-            self.stop_demo()
-            return
-        p0, pitch = self.robot.fk(self.q)
-        th = np.linspace(0, 2 * np.pi, 240)
-        path = p0 + 80.0 * np.c_[np.cos(th) - 1, np.sin(th), 0 * th]     # vong tron ngang R = 80 mm qua diem hien tai
-        qs, q = [], self.q
-        for p in path:
-            sols = [s for s in self.robot.ik_all(p, pitch).values()
-                    if s is not None and (not self.soft or self.valid(s))]
-            if not sols:
-                self.status.showMessage('Quy dao demo ra ngoai tam voi / gioi han - doi tu the roi thu lai', 4000)
-                return
-            q = min(sols, key=lambda s: np.sum(wrap(s - q)**2))
-            qs.append(q)
-        self.cb_trail.setChecked(True)
-        self._clear_trail()
-        self.demo = dict(qs=qs, path=path, k=0, timer=QtCore.QTimer(self))
-        self.demo['timer'].timeout.connect(self._demo_step)
-        self.demo['timer'].start(16)
-        self.b_demo.setText('Dung demo')
-
-    def _demo_step(self):
-        d = self.demo
-        q = d['qs'][d['k']]
-        for r, v in zip(self.fk_rows, np.degrees(self.cfg.dh_to_joint(q))):
-            r.set(v)
-        self.apply(q, target=d['path'][d['k']])
-        d['k'] += 1
-        if d['k'] >= len(d['qs']):
-            self.stop_demo()
-
-    def stop_demo(self):
-        if self.demo:
-            self.demo['timer'].stop()
-            self.demo = None
-            self.b_demo.setText('Demo vong tron')
-
     # ------------------------------------------------------------------- GPU ----
     gpu = 'GPU: ?'
 
@@ -1036,7 +1251,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status.showMessage(self.gpu)
 
     def closeEvent(self, e):
-        self.stop_demo()
+        self.preview.shutdown()
+        self.operate.shutdown()
         self.pulse.shutdown()
         if self.drive_win:
             self.drive_win.close()

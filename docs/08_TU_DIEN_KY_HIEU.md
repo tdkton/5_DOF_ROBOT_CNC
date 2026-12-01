@@ -153,7 +153,7 @@ Mã lệnh: **1 LOAD, 2 RUN, 3 STOP, 4 RESET, 5 CONFIRM**. Lý do từ chối (`
 | PA11 / PA12 | Giới hạn mô-men chiều thuận/nghịch (bậc A 15 %) |
 | PA13 / PA14 | Dạng xung (*with sign, negative logic*) / chiều quay |
 | PB03 | Hằng số lọc lệnh vị trí (50 ms) |
-| PC01 | Mức báo lệch vị trí quá mức (AL.52) |
+| PC43 (MR-JE) / PC01 (MR-J3) | Mức báo lệch vị trí quá mức (AL.52). Ở MR-JE, PC01 là thời gian tăng tốc / JOG (ms) |
 | PD01 | Tự bật các tín hiệu vào (SON, LSP, LSN …) |
 | SON | Servo ON; EM2/EM1 dừng khẩn; LSP/LSN giới hạn hành trình; RD ready; ALM alarm |
 | AL.50 / AL.51 | Quá tải |
@@ -167,7 +167,7 @@ Mã lệnh: **1 LOAD, 2 RUN, 3 STOP, 4 RESET, 5 CONFIRM**. Lý do từ chối (`
 | Bậc | override tối đa | Ghi chú |
 |---|---|---|
 | A | 0,1 | chạy thử lần đầu; giới hạn mềm ±14° |
-| **B (hiện hành)** | **0,25** | giới hạn mềm ±44° (QD75 ±45°) |
+| B (đợt chạy thật trước) | 0,25 | giới hạn mềm ±44° (QD75 ±45°) |
 | C | 0,5 | |
 | D | 1,0 | vận hành; chỉ lên khi bậc trước chạy sạch |
 

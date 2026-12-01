@@ -32,6 +32,10 @@ class JobError(RuntimeError):
     pass
 
 
+class Cancelled(RuntimeError):
+    """Nguoi van hanh go STOP (Link.cancel duoc dat): ben goi phai gui STOP roi quyet dinh ve home."""
+
+
 def _w32(x):
     return qt._dint_words(x)
 
@@ -63,6 +67,11 @@ class Link:
         self.sleep, self.now, self.poll = sleep, now, poll
         self.hb = 0
         self.feed = None            # ham(status) goi moi lan doc trang thai (vd. day xung sang GUI qua UDP)
+        self.cancel = None          # threading.Event: duoc dat khi nguoi van hanh go STOP -> raise Cancelled o cac vong cho
+
+    def check_cancel(self):
+        if self.cancel is not None and self.cancel.is_set():
+            raise Cancelled("nguoi van hanh go STOP")
 
     # ---- co ban ----
     def rd(self, dev, n=1):
@@ -79,6 +88,7 @@ class Link:
         """Cho s giay, van giu heartbeat."""
         t_end = self.now() + s
         while self.now() < t_end:
+            self.check_cancel()
             self.beat()
             self.sleep(min(self.poll, max(t_end - self.now(), 0.001)))
 
@@ -138,6 +148,7 @@ class Link:
         self.command(d.CMD["LOAD"], "LOAD")
         t_end = self.now() + 5.0 + len(segs) * 0.02
         while self.now() < t_end:
+            self.check_cancel()
             self.beat()
             st = self.rd(d.D_STATUS[1:])[0]
             if st == 1:
@@ -159,10 +170,12 @@ class Link:
         self.load(segs, p_start, tol, t_run_s=t_exp * margin + 3.0)
         self.beat()
         self.sleep(0.1)
+        self.check_cancel()
         self.command(d.CMD["RUN"], "RUN")
         t0 = self.now()
         t_end = t0 + t_exp * margin + 5.0
         while self.now() < t_end:
+            self.check_cancel()
             self.beat()
             st = self.status()
             if st["state"] == 3:
@@ -178,6 +191,38 @@ class Link:
         if err.max() > 2:
             raise JobError(f"Xung cuoi lech ke hoach: PLC {st['pos']} / ke hoach {end} (xung)")
         return dict(T=self.now() - t0, T_plan=tr.T, segs=len(segs), ref=qt.ref_axis(segs, drive), pos=st["pos"], err=err)
+
+    # ---- sau STOP: cho dung han, ve home ----
+    def settle(self, quiet=0.6, timeout=15.0):
+        """Cho 4 truc dung han (xung khong doi quiet giay). -> xung theo khop. Giu heartbeat. Khong kiem cancel."""
+        t_end, last, t_last = self.now() + timeout, None, self.now()
+        while self.now() < t_end:
+            self.beat()
+            pos = self.status()["pos"]
+            if last is not None and np.array_equal(pos, last):
+                if self.now() - t_last >= quiet:
+                    return pos
+            else:
+                last, t_last = pos.copy(), self.now()
+            self.sleep(self.poll)
+        raise TimeoutError("4 truc khong dung han sau STOP (xung van doi)")
+
+    def go_home(self, planner, tol=50, log=print):
+        """Sau STOP: doc vi tri that (Md.20), lap PTP tu do ve 0 (override cua planner), chay. Co the bi go STOP lan nua
+        (raise Cancelled). -> True neu da ve home, False neu da o home san."""
+        pos = self.settle()
+        log(f"  Vi tri sau STOP (xung, theo khop J1..J4): {[int(x) for x in pos]}, "
+            f"(do) {[round(float(x), 2) for x in np.degrees(self.drive.to_rad(pos))]}")
+        if np.abs(pos).max() <= tol:
+            log("  Da o home (trong dung sai), khong can chay ve.")
+            return False
+        m = planner.ptp_q(self.drive.to_rad(pos), np.zeros(4), "Ve home sau STOP", vibration=False)
+        if m.problems:
+            raise JobError("Khong lap duoc duong ve home an toan: " + " | ".join(m.problems))
+        self.reset()
+        r = self.run_move(m.tr, log=log)
+        log(f"  Ve home xong: {r['T']:.1f} s, lech xung cuoi {r['err'].max():.0f}")
+        return True
 
 
 def run_moves(link, moves, p0_joint, confirm_home=False, log=print):

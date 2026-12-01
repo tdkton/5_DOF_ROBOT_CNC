@@ -150,7 +150,7 @@ Driver: MR-JE-40A (J1, J2, J3) và MR-J3-10A (J4). Mã **dùng cho cả hai dòn
 
 | Alarm | Ý nghĩa | Nguyên nhân thường gặp | Fix |
 |---|---|---|---|
-| **AL.52** | Lệch vị trí quá mức (error excessive) | Kẹt cơ khí / va chạm; mức báo đặt quá chặt (0,5 vòng sẽ báo giả khi chạy nhanh: độ trễ bám 2–3 vòng motor ở tốc độ tối đa); motor bị giới hạn mô-men quá thấp (PA11/PA12 = 15 %) | Đọc *Droop pulses* ở bậc A, đặt mức = 2,5 × giá trị đo (PC01); kiểm kẹt cơ khí; nâng mô-men giới hạn **từng bước** (Safety.md 8.5) |
+| **AL.52** | Lệch vị trí quá mức (error excessive) | Kẹt cơ khí / va chạm; mức báo đặt quá chặt (0,5 vòng sẽ báo giả khi chạy nhanh: độ trễ bám 2–3 vòng motor ở tốc độ tối đa); motor bị giới hạn mô-men quá thấp (PA11/PA12 = 15 %) | Đọc *Droop pulses* ở bậc A, đặt mức = 2,5 × giá trị đo (**PC43 với MR-JE-40A, PC01 với MR-J3**); kiểm kẹt cơ khí; nâng mô-men giới hạn **từng bước** (Safety.md 8.5) |
 | **AL.50 / AL.51** | Quá tải | Giữ tư thế nặng (spindle xa), tăng tốc lớn, giới hạn mô-men đặt không hợp | Giảm override/gia tốc; tăng giới hạn mô-men **mỗi lần 5 %**; kiểm cân bằng cơ khí |
 | **AL.35** | Tần số xung lệnh quá cao (dòng MR-J) | `speed_limit_pps` / Pr.8 vượt khả năng driver | Hạ Pr.8; kiểm `check_segments` |
 | Alarm khác | | | Tra bảng mã trong manual driver (MR-JE-A / MR-J3-A) |

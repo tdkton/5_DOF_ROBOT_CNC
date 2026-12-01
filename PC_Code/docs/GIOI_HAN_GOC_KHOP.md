@@ -6,7 +6,7 @@ Mọi con số đều do script [tools/joint_limits_check.py](../tools/joint_lim
 
 > **Hạn chế vươn ra sau (chống gãy cánh tay, khác với chống va chạm ở trên).** Mục `[reach_limit]` trong `config.ini` (`enabled`, `back_margin_mm`): khuỷu J3, cổ tay J4 và mũi dao không được nằm **sau trục đế J1** quá `back_margin_mm` (mặc định 30 mm, đo trong mặt phẳng cánh tay). Tương đương tay trên ngả ra sau không quá khoảng 12° (q2 ≲ +12°; q2 âm là nghiêng ra trước). Muốn tới điểm phía sau thì **xoay đế J1** (±170°), không gập cánh tay ra sau. Quy tắc nằm trong `Config.within_limits(soft=True)` nên áp dụng cho IK, kiểm tra đường đi (`check_path`) và điểm ngẫu nhiên. Điểm nằm đúng phía sau đế (cần quay J1 ≈ 180°) vượt ±170° nên không với tới. Tắt bằng `enabled = false`.
 >
-> **Ràng buộc góc khi sinh quỹ đạo** (`[generation_limits]`, mặc định `max_deg = none, 0, 80, 80`): q2 ≤ 0°, q3 ≤ 80°, q4 ≤ 80°. Sửa tay trong `config.ini`, không sửa trên giao diện; GUI chỉ hiện ghi chú chỉ đọc. Hệ quả: mũi dao hướng xuống ở độ cao thấp cần q4 > 80° khi điểm ở gần đế, nên khoan sâu (z ≈ 42 mm) chỉ với được từ bán kính ≈ 400 mm trở ra (mặt phẳng ngang, tính từ trục đế). Điểm vi phạm bị bỏ qua và ghi lý do.
+> **Ràng buộc góc khi sinh quỹ đạo** (`[generation_limits]`, hiện `max_deg = none, 30, 80, 80` từ 2026-11-27; trước đó `none, 0, 80, 80`): q2 ≤ 30°, q3 ≤ 80°, q4 ≤ 80°. Cùng ngày `[reach_limit] back_margin_mm` đổi 30 → 125,3 (q2 ngả sau ≤ 30°, trước đây 12,2°) và `[soft_limits] z_min_mm` đổi 0 → 50. Sửa tay trong `config.ini`, không sửa trên giao diện; GUI chỉ hiện ghi chú chỉ đọc. Tổng hợp: [docs/11_limit.md](../../docs/11_limit.md). *Câu sau tính với giới hạn CŨ (q2 ≤ 0°, z_min 0), **chưa tính lại** với giới hạn mới:* mũi dao hướng xuống ở độ cao thấp cần q4 > 80° khi điểm ở gần đế, nên khoan sâu (z ≈ 42 mm) chỉ với được từ bán kính ≈ 400 mm trở ra (mặt phẳng ngang, tính từ trục đế). Điểm vi phạm bị bỏ qua và ghi lý do.
 
 > **Quy ước góc.** Mọi góc trong tài liệu là **góc khớp thực** (độ), giống thanh trượt FK trong mô phỏng và giống mục `[joint_limits]` của `config.ini`: $q^{\text{thực}} = 0$ tại **home**, với $q^{\text{DH}} = q^{\text{thực}} + (-90°, 90°, -90°, -90°)$ và chiều quay bằng chiều DH. Nếu sau này đổi `home_offset_deg` / `direction` thì các giới hạn ở đây phải quy đổi lại.
 
@@ -408,7 +408,7 @@ Khi bật, mô phỏng đọc giới hạn từ `config.ini [soft_limits]`:
 - Khoảng các thanh trượt FK thu về giới hạn mềm.
 - Kéo một khớp làm q3 + q4 < 0° thì **q4 tự bị đẩy lên** đúng biên, để spindle không gập vào tay trên.
 - **Mặt phẳng z = `z_min_mm`** (mặc định 0, tức mặt trên của bàn, chỗ chân đế đứng): **không part nào của robot** (khâu 1–4, kể cả giá kẹp và spindle) được xuống thấp hơn. Kéo thanh trượt làm robot vượt xuống thì **thanh trượt bị trả về vị trí cũ**, và thanh trạng thái báo *"Chặn: robot sẽ xuống dưới mặt phẳng z = 0 mm"*. Nếu lúc bật ô này robot đã ở dưới mặt phẳng, vẫn được kéo để đưa robot lên.
-- IK chỉ nhận nghiệm nằm trong giới hạn mềm (gồm cả q3 + q4 và mặt phẳng z). Không có nghiệm hợp lệ thì điểm đích chuyển đỏ và thanh trạng thái báo *"ngoài GIỚI HẠN MỀM"*. Demo vòng tròn cũng chỉ chạy khi mọi điểm có nghiệm hợp lệ.
+- IK chỉ nhận nghiệm nằm trong giới hạn mềm (gồm cả q3 + q4 và mặt phẳng z). Không có nghiệm hợp lệ thì điểm đích chuyển đỏ và thanh trạng thái báo *"ngoài GIỚI HẠN MỀM"*. (Nút "Demo vòng tròn" đã bị gỡ khỏi giao diện.)
 - Bảng thông tin hiện:
   - giá trị q3 + q4;
   - **z thấp nhất của toàn bộ robot** ở tư thế hiện tại;

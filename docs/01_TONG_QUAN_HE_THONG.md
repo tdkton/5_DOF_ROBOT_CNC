@@ -204,7 +204,7 @@ cd D:\Desktop\ThuanMan_RobotCNC\PC_Code\plc_link
 # khop 1   105 doan, truc chuan = Axis2,  5.31 s (ke hoach 5.52), lech xung cuoi 0
 ```
 
-**Chuyển động:** từ gốc `q = (0°, 0°, 0°, 0°)` tới `q = (J1 30°, J2 −20°, J3 20°, J4 10°)`. Đích này đã được chọn để hợp lệ với các rào của bậc B: `q2 ≤ 0`, `q3 + q4 ≥ 0`, trong ±44°, `z ≥ z_min`. (Thử trước với `J2 +20°` hoặc `J3 −20°` thì bị loại ngay ở bước 1: vi phạm `q2 ≤ 0` hoặc `q3 + q4 ≥ 0`.)
+**Chuyển động:** từ gốc `q = (0°, 0°, 0°, 0°)` tới `q = (J1 30°, J2 −20°, J3 20°, J4 10°)`. Đích này đã được chọn để hợp lệ với các rào của bậc B: `q2 ≤ 0`, `q3 + q4 ≥ 0`, trong ±44°, `z ≥ z_min` (*ví dụ viết khi `q2 ≤ 0` và `z_min = 0`; từ 2026-11-27 là `q2 ≤ 30` và `z_min = 50`, xem [11](11_limit.md); đích này vẫn hợp lệ với rào q2, chưa tính lại `z ≥ z_min`*). (Thử trước với `J2 +20°` hoặc `J3 −20°` thì bị loại ngay ở bước 1: vi phạm `q2 ≤ 0` hoặc `q3 + q4 ≥ 0`.)
 
 ### 6.0 Sơ đồ một dòng
 

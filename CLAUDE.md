@@ -1,115 +1,84 @@
 # CLAUDE.md – ThuanMan RobotCNC
 
-Đọc file này trước. Nó cho Claude biết hệ thống là gì, đang ở đâu, nên đọc gì cho từng loại việc, và những điều **không được làm**. Người dùng nói tiếng Việt; trả lời bằng tiếng Việt, ngắn gọn, ghi rõ cái gì đã kiểm và cái gì chưa.
+Người dùng nói tiếng Việt; trả lời tiếng Việt, ngắn gọn, ghi rõ cái gì đã kiểm và cái gì chưa.
 
-## 1. Hệ thống trong 10 dòng
+## 1. Hệ thống
 
-- Robot khoan **4 bậc tự do** (J1..J4, 4 servo). **Spindle BS52 (400 W, 48 VDC) chạy riêng, không phải khớp, không có q5.**
-- PC (Python) lập quỹ đạo, chia thành đoạn ~50 ms theo xung (tối đa 590 đoạn) → gửi PLC **Q10UDEH** qua MC protocol (`192.168.250.52:5010`) → PLC chạy **7 chương trình ST** → **QD75D4** (nội suy 4 trục, `Pr.20 = 1` trục chuẩn) → 4 driver (J1, J2, J3: MR-JE-40A; J4: MR-J3-10A) → hộp số 1:120 / 100 / 100 / 20.
+- Robot khoan **4 bậc tự do** (J1..J4). **Spindle BS52 chạy riêng, không phải khớp, không có q5.**
+- PC (Python) lập quỹ đạo, chia đoạn ~50 ms theo xung (≤ 590 đoạn) → PLC **Q10UDEH** (MC protocol `192.168.250.52:5010`, 7 chương trình ST) → **QD75D4** → 4 driver (J1–J3 MR-JE-40A; J4 MR-J3-10A) → hộp số 1:120 / 100 / 100 / 20.
 - **Ánh xạ khớp ↔ trục QD75: Axis1 = J2, Axis2 = J1, Axis3 = J4, Axis4 = J3.** Mảng Python theo thứ tự khớp; chỉ khi ghi/đọc PLC mới đổi sang thứ tự trục (`drive.axis_order`).
-- Vật liệu: chi tiết CNC bằng nhôm; LINK4, partlink4 và thân LINK3 in 3D; HG-KR43 + Harmonic SHF-20 ở J2/J3, hộp số vuông góc ở J4 (nhãn motor/tỉ số "xx" chưa xác nhận).
-- Chu kỳ khoan: PTP trên lỗ → hạ → ăn dao từng nhát → rút. Profile bậc 7 (septic), S-curve cho ăn dao.
-- Nền tảng: Windows 11, PowerShell. Python: `PC_Code\.venv\Scripts\python.exe`. Dự án **không phải git repo**.
+- Chu kỳ khoan: PTP trên lỗ → hạ → ăn dao từng nhát → rút. Profile septic, S-curve cho ăn dao.
+- Windows 11, PowerShell. Python: `PC_Code\.venv\Scripts\python.exe`. Git: nhánh `main`, remote `origin` = `https://github.com/tdkton/ThuanMan_RobotCNC`. Chỉ commit / push khi người dùng yêu cầu.
 
-## 2. Trạng thái hiện tại (cập nhật khi đổi)
+## 2. Trạng thái (cập nhật khi đổi)
 
-| Hạng mục | Trạng thái |
-|---|---|
-| Mô phỏng 3D, FK/IK, quỹ đạo, chia đoạn, PLC giả, kiểm xung | Xong, chạy ngoại tuyến |
-| Giao diện mô phỏng (`gui/themes.py`, `gui/ik_overlay.py`) | Có 7 bảng màu (**mặc định = bảng 2 Xanh thép**; động cơ cam, hộp số bạc) và ô tích "Hiển thị độ dài các khâu" (mặc định tắt). Đã chạy thử trên cửa sổ thật; **chưa thử kéo chuột / cửa sổ phụ**; gán nhóm động cơ / hộp số là **suy luận** từ số ô lưới mesh. Chi tiết: [docs/00](docs/00_MUC_LUC.md) mục 8 |
-| Logic PLC (7 ST) | Viết xong, đạt **29/29** kiểm thử giả lập (`PLC_Simulation/il_test.py`); **biên dịch GX Works2 mới thử một phần** |
-| Chạy thật | Đã chạy đạt ở **bậc B, override ≤ 0,25** bằng `ptp_list.py --real --confirm-home` (bài B1–B5: từng khớp, phối hợp, hình vuông, hạ/nâng; trái tim mới chỉ thấy ghi nhận ở mô phỏng) |
-| Bậc safety hiện hành | **B** (`config.ini [safety_tier]`); soft limit ±44°, QD75 ±45° |
-| Chưa làm | gán chân an toàn thật (`IO_MAP` rỗng → phải ép M110/M111/M116 khi thử bàn), servo-on, đèn tháp, **điều khiển spindle**, homing OPR (tạm: người xác nhận gốc), phanh J2/J3 chưa xác nhận |
-| Chưa kiểm trên thiết bị | mã identifier (0100H, 1A53H/1A50H), Pr.20 = 1 / lỗi 523, địa chỉ Md.44, cú pháp ST (BMOV, FOR D336, Z-index) |
-| Rủi ro phần cứng mở | J4 là MR-J3-10A hay 10B (10B không nhận xung); HG-KR có hợp MR-JE không; PA05 = 10000 mới xác nhận Axis 1 |
+- **Xong, chạy ngoại tuyến:** mô phỏng 3D, FK/IK, quỹ đạo, chia đoạn, PLC giả, kiểm xung. GUI có 7 bảng màu và ô "Hiển thị độ dài các khâu" (chi tiết: [docs/00](docs/00_MUC_LUC.md) mục 8).
+- **PLC (7 ST):** đạt 29/29 giả lập (`PLC_Simulation/il_test.py`); biên dịch GX Works2 mới thử một phần.
+- **Chạy thật:** đạt ở **bậc B, override ≤ 0,25** bằng `ptp_list.py --real --confirm-home` (B1–B5). Soft limit ±44°, QD75 ±45°.
+- **PC đang ở bậc D, OVERRIDE LUÔN 0,25 (2026-11-27):** `config.ini` đặt `[safety_tier] name = D`, `override_max = 0.25`, `[soft_limits]` bậc D, `speed_limit_pps` bậc D, để kiểm bằng tab XEM TRƯỚC trước khi chạy thật. **Thiết bị đã báo chuyển sang bậc D** (người dùng 2026-11-30; **ảnh GX Works2 cùng ngày xác nhận Pr.8, Pr.12, Pr.13, Pr.15 đã bậc D**, chưa kiểm hành vi trên máy): quỹ đạo tới ±170° (J1), −112…+105° (J2), −35…+175° (J3, J4) nằm trong QD75; nếu một tham số còn bậc B (±45°) thì QD75 chặn. Cảnh báo ±45° của tab XEM TRƯỚC chỉ hiện ở bậc B. `config.ini` đọc 2026-11-30: `override_max = 0.45`; lệnh vẫn gõ `--override 0.25`. Chưa kiểm trên máy. Chi tiết: [docs/11](docs/11_limit.md); **mọi caution: [docs/12](docs/12_CAUTION_BAC_B_THIET_BI.md)**.
+- **Giới hạn đã đổi 2026-11-27 (phần dưới ghi bậc B của đợt trước, soft limit nay là bậc D như dòng trên):** `[soft_limits] min_deg / max_deg` đã **trả về bậc B** (±44°) sau khi tạm đặt bậc D để khảo sát workspace. Đã đổi **vĩnh viễn**: `z_min_mm = 50` (trước 0), `back_margin_mm = 125.3` (trước 30, q2 ngả sau ≤ 30°), `[generation_limits] max_deg = none, 30, 80, 80` (trước `none, 0, 80, 80`). Tổng hợp: [docs/11](docs/11_limit.md).
+- **Tab XEM TRƯỚC (GUI):** xem quỹ đạo `ptp_list.py` sắp chạy trước khi gõ XAC NHAN ở CLI (`--real --confirm-home`, hoặc `--preview` để thử giả lập). Chỉ đọc file tạm, không nối PLC; chưa thử với `--real` thật. Xem [docs/05](docs/05_CACH_CHAY.md) C4.
+- **Gá dao (2026-11-29):** GUI mô phỏng vẽ cụm 4 gá (`PC_Code/robot/tool_rack.py`, mặc định tâm (450, 0)), lỗ G1..G4 tới được ở bậc D của PC nhưng cần J1 62–82°, J2 ≈ −62° (QD75 bậc B sẽ chặn; thiết bị báo đã bậc D 2026-11-30, chưa kiểm). Chưa kiểm va chạm mesh. Chi tiết: [docs/ga_dao.md](docs/ga_dao.md).
+- **Tab VẬN HÀNH + camera kiểm mũi khoan (2026-11-29):** mô phỏng thay dao Gx→Gy và/hoặc kiểm camera (`gui/operate.py`, `robot/camera_check.py`). Camera (số đo thực tế người dùng cung cấp 2026-11-30): cột nhôm **20×20×676 mm**, trụ nhựa **20×20, dài 150 mm** hướng 60°, webcam Rapoo C260 **77 × 48,7 × 45 mm**; tâm camera cách trục cột **150 mm dọc trụ nhựa** + lệch ngang **35 mm**, nhô ra đầu trụ ≈ 28 mm. **Đế cột tự tính ≈ (305,4; −497,4)** để tâm camera trùng tâm ảnh B(350,−350) (trước (275,−480)). Mũi ngang tại (430,−350,450) (khảo sát 2026-11-29): **nới `[generation_limits]` (q4 ≤ 80°) chỉ trong thao tác kiểm camera** (người dùng chọn, `config.ini` không đổi); tuỳ chọn PTP / thẳng cho đoạn tới camera; QD75 bậc B sẽ chặn (J1 114°, q4 151° > ±45°); nếu thiết bị đúng bậc D thì các góc này nằm trong Pr.12/13 (J1 380 943 / 566 667 xung, J4 84 008 / +97 222 xung; tính từ bảng docs/11, chưa kiểm trên thiết bị). **Lệnh xem trước giả lập cả chuỗi thay dao + camera + về home: `PC_Code/tools/tool_camera_preview.py`** (chạy 2026-11-30 trên PLC giả: đạt, 130–136 s; **đã thêm `--real --confirm-home` (2026-11-30, theo yêu cầu; chạy thử giả lập và chốt chặn đạt, chưa chạy thật)**, `ptp_list.py` không đi tới tư thế camera vì `[generation_limits]`); xem [docs/15](docs/15_LENH_TEST_BAC_D.md) mục 6. **Khe hở robot–camera nhỏ nhất ≈ 134,4 mm** (tính lại 2026-11-30, khâu 4 – cột nhôm, tại tư thế chụp; trước đó ≈ 109 mm với hình học cũ). Khe hở tính trên mô hình hộp xấp xỉ, **chưa kiểm** mũi khoan trong mesh; khối nối và thân camera là xấp xỉ. Tab VẬN HÀNH có ô "Hiển thị kích thước camera". Chi tiết: [docs/ga_dao.md](docs/ga_dao.md) mục 6e, 6f (**chưa cập nhật số mới**), [docs/00](docs/00_MUC_LUC.md) mục 8.
+- **Test bậc D (2026-11-30):** chuẩn bị ở [docs/13](docs/13_TEST_BAC_D.md) (phần A mô phỏng PC, phần B thiết bị). Chưa chạy trên máy; bậc C chưa làm; J2 `config.ini` (−115/108) rộng hơn QD75 bậc D (−112/105); `ACC1_MS` còn 1000 (đề xuất 600).
+- **Ảnh GX Works2 QD75 (người dùng gửi 2026-11-30, đọc từ ảnh, chưa kiểm trên máy):** hai ảnh. Ảnh lần 1 ghi soft limit dưới Axis2 = −556 667 và Pr.8 = 37 500 / 100 000 / 5 000 / 50 000; **ảnh lần 2 (sau khi sửa): dưới Axis2 (J1) = −566 667, Pr.8 = 131 250 / 210 000 / 18 000 / 175 000 = bậc D, khớp `speed_limit_pps`**; soft limit trên = bậc D; Pr.15 Valid; Pulse output mode = 0 PULSE/SIGN (cả 4 trục); **Rotation direction Axis2 (J1) = 1** (người dùng đã đảo J1 ở QD75; Axis1 cũng = 1, Axis3/4 = 0; `[joint_zero] direction` = 1,1,1,1 nên không đảo hai nơi; PA14 J1 cần xác nhận còn 0); Accel/Decel 1000 ms. Ảnh lưu ở `docs/img/` (`qd75_pr_2026-11-30_truoc_khi_sua_pr8.png`, `qd75_pr_2026-11-30_sau_khi_sua_pr8.png`). Chưa kiểm: tham số đã nạp xuống PLC và PLC READY đã tắt / bật. Chi tiết: [docs/11](docs/11_limit.md) mục 3a, [docs/direction.md](docs/direction.md).
+- **Thiết bị đã đổi sang bậc D (người dùng báo 2026-11-30; ảnh GX Works2 xác nhận Pr.8/12/13/15, chưa kiểm hành vi trên máy).** Xem trước giả lập 13 bài J1/J2/J3/J4 và vào lỗ G2 đã chạy (không bị PC chặn); **chạy thật mới thử một lần, dừng ở CONFIRM "lý do 11"** vì Md.20 còn số cũ (J1 −1196, J3 18905, J4 −4604 xung) sau calib; cấp điện lại QD75 thì Md.20 = 0 (đã đọc lại PLC, chỉ đọc). `M139 = 1` (chốt) còn sót, `ptp_list` tự RESET ở đầu. **Lệnh hủy trong CLI** (2026-11-30): sau `XAC NHAN`, gõ `STOP` + Enter hoặc `Esc` → STOP, chờ dừng hẳn, về home; chỉ thử PLC giả, không thay E-stop. Lệnh: [docs/15](docs/15_LENH_TEST_BAC_D.md) (mục 4 lỗ thay dao, mục 5 lệnh hủy); sau test D: [docs/14](docs/14_NANG_OVERRIDE_SAU_TEST_D.md).
+- **Chưa làm:** chân an toàn thật (`IO_MAP` rỗng), servo-on, đèn tháp, điều khiển spindle, homing OPR (tạm: người xác nhận gốc), phanh J2/J3.
+- **Chưa kiểm trên thiết bị:** mã identifier, Pr.20 = 1 / lỗi 523, địa chỉ Md.44, cú pháp ST.
+- **Rủi ro mở:** J4 là 10A hay 10B; HG-KR có hợp MR-JE không.
+- `planner --hole` chưa dùng được ở bậc B (IK vượt giới hạn mềm); dùng `ptp_list.py`. Chi tiết và lệnh kiểm nhanh: [docs/10](docs/10_CAM_BAY_DA_BIET.md).
 
-Việc cần làm tiếp: [Task_Mustdonext.txt](Task_Mustdonext.txt) (khoan, spindle, kiểm mũi/thay mũi, quy hoạch theo thứ tự lỗ, tối ưu code) và [docs/09_CAP_NHAT_VA_CAN_CHINH.md](docs/09_CAP_NHAT_VA_CAN_CHINH.md) mục 4, 7.
+Việc tiếp theo: [Task_Mustdonext.txt](Task_Mustdonext.txt), [docs/09](docs/09_CAP_NHAT_VA_CAN_CHINH.md) mục 4, 7.
 
 ## 3. QUY TẮC (bắt buộc)
 
-1. **Không sửa hay thêm code (`.py`, `.st`, `.m`, `.ini`, `.bat`, ladder) trừ khi người dùng yêu cầu rõ việc đó.** Phần lớn yêu cầu về tài liệu chỉ được đụng file `.md`. Nếu thấy lỗi trong code: **báo**, đừng sửa.
-2. **Không chạy `Mitsubishi_Code/gen_plc.py`** khi chưa được yêu cầu: nó **ghi đè `st/` và `ladder/`** và không có git/sao lưu. Nếu được yêu cầu, sao lưu trước (`_backup\`).
-3. **Không sửa tay `st/*.st`, `ladder/*`** (sinh tự động). Muốn đổi logic PLC → sửa `gen_plc.py` / `Shared/qd75_defs.py`, sinh lại, chạy `il_test.py`.
-4. **Không chạy `--real`, không ghi PLC thật**, không tự mở kết nối MC tới `192.168.250.52` khi chưa được yêu cầu rõ. Mọi lệnh thử mặc định là **giả lập**.
+1. **Không sửa hay thêm code (`.py`, `.st`, `.m`, `.ini`, `.bat`, ladder) trừ khi người dùng yêu cầu rõ.** Mặc định chỉ đọc + sửa `.md`. Thấy lỗi trong code: **báo**, đừng sửa.
+2. **Không chạy `Mitsubishi_Code/gen_plc.py`** khi chưa được yêu cầu (ghi đè `st/`, `ladder/`, không có sao lưu). Nếu được yêu cầu, sao lưu vào `_backup\` trước.
+3. **Không sửa tay `st/*.st`, `ladder/*`** (sinh tự động). Đổi logic PLC → sửa `gen_plc.py` / `Shared/qd75_defs.py`, sinh lại, chạy `il_test.py`.
+4. **Không chạy `--real`, không ghi PLC thật**, không mở kết nối MC tới `192.168.250.52` khi chưa được yêu cầu rõ. Mọi lệnh thử mặc định là **giả lập**.
 5. Không nâng bậc safety, không dùng `--allow-fast`, không đổi `[safety_tier]`, `[soft_limits]`, `speed_limit_pps` nếu không được yêu cầu.
-6. **Không bịa**: mã lỗi QD75, số hiệu Pr/PA/PC, địa chỉ chân X/Y, tên thiết bị. Nếu không có trong dự án thì nói "chưa có" (xem `docs/06_BANG_GAN_CHAN_XY.md` – các ô để trống là thật sự trống).
-7. Phân biệt rõ khi báo cáo: *đã chạy / đã đọc code / suy luận / chưa kiểm* — người dùng làm việc với phần cứng nguy hiểm.
-8. Sửa số trong `config.ini`/qd75_defs ảnh hưởng nhiều nơi: liệt kê tài liệu bị ảnh hưởng ([docs/09](docs/09_CAP_NHAT_VA_CAN_CHINH.md) mục 2).
-9. Tài liệu mới đặt trong `docs/`; không để lẫn với tài liệu cũ. Tránh tạo file ngoài `docs/` trừ khi được yêu cầu.
-10. Giữ chú thích trong code **không dấu** (quy ước dự án); tài liệu md có dấu. **Ngoại lệ:** `PC_Code/config.ini` có chú thích tiếng Việt **có dấu** theo yêu cầu của người dùng (xem mục 6, định dạng `config.ini`): đừng bỏ dấu, đừng lưu có BOM.
+6. **Không bịa** mã lỗi QD75, số hiệu Pr/PA/PC, địa chỉ chân X/Y, tên thiết bị. Không có trong dự án thì nói "chưa có" (`docs/06`: ô trống là thật sự trống).
+7. Khi báo cáo, phân biệt: *đã chạy / đã đọc code / suy luận / chưa kiểm*.
+8. Sửa số trong `config.ini` / `qd75_defs` ảnh hưởng nhiều nơi: liệt kê tài liệu bị ảnh hưởng trước ([docs/09](docs/09_CAP_NHAT_VA_CAN_CHINH.md) mục 2).
+9. Tài liệu mới đặt trong `docs/`; tránh tạo file ngoài `docs/` trừ khi được yêu cầu.
+10. Chú thích trong code **không dấu**; tài liệu md có dấu. **Ngoại lệ:** `PC_Code/config.ini` chú thích có dấu, UTF-8 **không BOM**, chỉ dùng `;`, kết thúc dòng LF (đã kiểm 2026-11-27; xem [docs/10](docs/10_CAM_BAY_DA_BIET.md)).
 
-## 4. Đọc gì cho từng loại việc (đừng đọc cả dự án)
+## 4. Cạm bẫy chính (còn lại xem [docs/10](docs/10_CAM_BAY_DA_BIET.md))
 
-| Việc | Đọc trước | Rồi |
-|---|---|---|
-| Hiểu tổng thể | [docs/01](docs/01_TONG_QUAN_HE_THONG.md) | [docs/00](docs/00_MUC_LUC.md) |
-| Sửa / hiểu PLC | [docs/02](docs/02_LUU_DO_PLC_ST.md), [docs/08](docs/08_TU_DIEN_KY_HIEU.md) | `Shared/qd75_defs.py`, `Mitsubishi_Code/gen_plc.py`, `CAU_TRUC_CODE_PLC.md` |
-| Sửa code PC / quỹ đạo | [docs/03](docs/03_LUU_DO_PC.md) | `PC_Code/robot/planner.py`, `trajectory.py`, `plc_link/qd75_trajectory.py`, `plc_job.py` |
-| Lỗi khi chạy | [docs/04](docs/04_FAULT_THUONG_GAP.md) | [docs/07](docs/07_QUY_TRINH_BAT_TAT_MAY.md) |
-| Chạy mô phỏng / thật | [docs/05](docs/05_CACH_CHAY.md) | `PC_Code/plc_link/LENH_CHAY_THAT.md` |
-| Phần cứng, driver, QD75 | `Hardware/driver_para_set.md`, `Hardware/Truyen_Dong_QD75_Driver_HopSo.md`, `Mitsubishi_Code/QD75D4_Cau_Hinh.md` | [docs/06](docs/06_BANG_GAN_CHAN_XY.md) |
-| An toàn, bậc tốc độ | `Safety.md` (mục 8 cho giá trị cụ thể) | `config.ini [safety_tier]` |
-| Toán / quỹ đạo | `PC_Code/docs/*.md` (xem mục lục) | |
-| Thay đổi hệ thống / cân chỉnh | [docs/09](docs/09_CAP_NHAT_VA_CAN_CHINH.md) | |
-| Mô phỏng Simscape | `Matlab_Simulation/README.md` | chỉ kiểm chứng **động học**; động lực học tách riêng `run_dynamics.m` |
-| Giao diện mô phỏng (màu, độ dài khâu) | [docs/00](docs/00_MUC_LUC.md) mục 8 | `PC_Code/gui/themes.py`, `gui/ik_overlay.py`, móc nối trong `gui/main_window.py` |
+- **Thứ tự trục ≠ thứ tự khớp** (nguồn của hầu hết lỗi sai khớp / sai chiều).
+- **PLC chỉ cho 1 kết nối MC**: GX monitor, `plc_cli`, GUI "PLC thật", `ptp_list` xung đột.
+- **`plc_job.py` không kiểm giới hạn mềm và không áp `override_max`** (chỉ `ptp_list.py` áp).
+- PA05 = 10 000 (đã chốt). QD75 giả là hình thang: hình học đáng tin, thời gian lệch vài chục %.
+- `q34_min_deg = 0` không đủ ở bậc B; **đừng** nâng dương (mất home). Giới hạn PLC chỉ có Pr.12 / Pr.13 từng trục; q3 + q4, `z_min`, `[reach_limit]` chỉ kiểm ở PC.
+- **Không có `--confirm-home` thì `--real` chạy ngay, không có bước xác nhận / xem trước.**
 
-Các file dài (`Safety.md` ≈ 50 KB, `gen_plc.py` ≈ 40 KB, `GIOI_HAN_GOC_KHOP.md`, `QUY_HOACH_*`): dùng Grep theo tiêu đề / từ khoá và đọc đoạn cần, không đọc toàn bộ.
+## 5. Đọc gì cho từng loại việc (đừng đọc cả dự án)
 
-## 5. Lệnh kiểm tra nhanh (chỉ đọc, an toàn)
+| Việc | Đọc |
+|---|---|
+| Tổng thể | [docs/01](docs/01_TONG_QUAN_HE_THONG.md) (dài ~96 KB: Grep theo tiêu đề), [docs/00](docs/00_MUC_LUC.md) |
+| PLC | [docs/02](docs/02_LUU_DO_PLC_ST.md), [docs/08](docs/08_TU_DIEN_KY_HIEU.md), `Shared/qd75_defs.py`, `Mitsubishi_Code/gen_plc.py` |
+| Code PC / quỹ đạo | [docs/03](docs/03_LUU_DO_PC.md), `PC_Code/robot/planner.py`, `trajectory.py`, `plc_link/qd75_trajectory.py`, `plc_job.py` |
+| Lỗi khi chạy | [docs/04](docs/04_FAULT_THUONG_GAP.md), [docs/07](docs/07_QUY_TRINH_BAT_TAT_MAY.md) |
+| Chạy mô phỏng / thật | [docs/05](docs/05_CACH_CHAY.md), `PC_Code/plc_link/LENH_CHAY_THAT.md`, `KET_NOI_PLC_THAT.md` (gốc dự án) |
+| Phần cứng, driver, QD75 | `Hardware/driver_para_set.md`, `Hardware/Truyen_Dong_QD75_Driver_HopSo.md`, `Mitsubishi_Code/QD75D4_Cau_Hinh.md`, [docs/06](docs/06_BANG_GAN_CHAN_XY.md) |
+| An toàn, bậc tốc độ, mọi giới hạn | [docs/11](docs/11_limit.md), `Safety.md` (mục 8), `config.ini [safety_tier]` |
+| Toán / quỹ đạo | `PC_Code/docs/*.md` |
+| Thay đổi / cân chỉnh | [docs/09](docs/09_CAP_NHAT_VA_CAN_CHINH.md) |
+| Giao diện mô phỏng | [docs/00](docs/00_MUC_LUC.md) mục 8, `PC_Code/gui/themes.py`, `ik_overlay.py`, `main_window.py` |
+| Simscape | `Matlab_Simulation/README.md` (chỉ động học) |
 
-```powershell
-cd D:\Desktop\ThuanMan_RobotCNC\PLC_Simulation
-..\PC_Code\.venv\Scripts\python.exe il_test.py                    # 29/29 phải đạt
-cd ..\PC_Code
-.\.venv\Scripts\python.exe -m robot.qd75_verify --demo line --override 0.1   # 8 mục kiểm xung
-.\.venv\Scripts\python.exe -m robot.planner --hole 150,350 --override 0.3    # kế hoạch khoan + QD75 giả
-cd plc_link
-..\.venv\Scripts\python.exe ptp_list.py --seq "H 180,180,140,340" --override 0.25   # PLC GIẢ (không --real)
-```
-Ghi chú: `qd75_verify --demo ptp` báo LỖI giới hạn mềm vì demo đi J1 = 60° > ±44° (bậc B). Đây là demo, không phải lỗi thuật toán. Đừng dùng `plc_job.py --demo ptp --real`.
-**Đã chạy (2026-11-27, với `config.ini` hiện hành và cả bản gốc, kết quả y hệt):** `qd75_verify --demo line` và `planner --hole 150,350` báo `IK that bai ... ngoai gioi han mem` vì điểm đó cần q2 ≈ −46° đến −60°, vượt giới hạn mềm ±44° của bậc B. `ptp_list.py --seq "H 180,180,140,340"` (PLC giả) thì đạt. `planner --hole` cũng thất bại ở các điểm đã thử khác (180,180; 400,0; 380,150; 350,250; 300,300; 420,−100; z_top mặc định → P_safe z = 80), chưa tìm được điểm nào chạy được dưới giới hạn mềm bậc B: coi `--hole` là chưa dùng được ở bậc B, dùng `ptp_list.py` để thử.
+File dài (`Safety.md`, `gen_plc.py`, `config.ini`, `GIOI_HAN_GOC_KHOP.md`, `QUY_HOACH_*`, `main_window.py`): dùng Grep theo tiêu đề / từ khoá, đọc đoạn cần.
+`.claude/settings.json` chặn đọc CAD / mesh / `.venv`; không cần đụng các thư mục đó.
 
-## 6. Cạm bẫy đã biết (tiết kiệm thời gian)
+## 6. Cách làm việc
 
-- **Thứ tự trục ≠ thứ tự khớp.** Hầu hết lỗi "sai khớp / sai chiều" đến từ đây.
-- **PLC chỉ cho 1 kết nối MC**: GX monitor, `plc_cli`, GUI "PLC thật", `ptp_list` xung đột. GUI xem robot thật qua UDP `127.0.0.1:5599` ("Nhận từ ptp_list").
-- **`plc_job.py` không kiểm giới hạn mềm khớp và không áp `override_max`** (chỉ `ptp_list.py` áp).
-- **`M101` không khối nào dùng.** Bản ST **không dùng timer** (đếm xung `M219` ở D337/D338/D339); tài liệu cũ `CAU_TRUC_CODE_PLC.md` từng nhắc T10–T12 (đã sửa).
-- **`tools/qd75_live_compare.py` nằm ở `_trash/`** nhưng vài tài liệu còn nhắc.
-- Tỉ số điện tử driver: **PA05 = 10 000** (đã chốt); PA06/PA07 chỉ dự phòng, không dùng đồng thời.
-- QD75 giả lập là hình thang, không S-curve: **hình học** đáng tin (< 1 mm), **thời gian** lệch tới vài chục %.
-- Mất heartbeat khi đang chạy: PLC chạy hết quỹ đạo hiện tại rồi mới chặn RUN mới (chủ ý).
-- **Màu giao diện nằm ở `gui/themes.py`**, không ở `assets/cad_report.json` (file này sinh tự động, mỗi part một màu cố định). Động cơ / hộp số **không phải part riêng** trong CAD: `split_parts()` tách theo *(tên part, số ô lưới)* (`SPLIT_RULES`, `ZONE_RULES`) → đổi STEP / sinh lại mesh thì kiểm tra lại. Lựa chọn màu lưu trong `QSettings` (khóa `theme`), ghi đè mặc định bảng 2.
-- Ô "Hiển thị độ dài các khâu" **làm mờ các khâu robot** khi bật (opacity ≤ 0,3) và khôi phục khi tắt; không lưu trạng thái. Chỉ đọc `robot.frames`, không đổi kinematics.
-- **Định dạng `PC_Code/config.ini` (dễ làm hỏng):** UTF-8 **không BOM** (có BOM thì dòng chú thích đầu file làm `configparser` báo `MissingSectionHeaderError`); chú thích **chỉ dùng `;`**, có khoảng trắng trước `;` nếu cùng dòng với giá trị, **không dùng dấu thăng** (`drive.py` và `trajectory.load_limits` chỉ cắt theo `;`, dấu thăng dính vào giá trị làm `float()` lỗi); dòng chú thích bắt đầu `;` ở cột 0 (dòng thụt lề không có `;` bị nối vào giá trị trên); giữ `khóa = giá trị` trên **một dòng** trong `[hardware_configuration]` và `cad_pose_deg` vì `tools/build_cad_assets.py` ghi lại bằng `write_values`. File dùng CRLF. Bản sao lưu trước khi viết lại chú thích: `_backup/config.ini.2026-11-27.bak` (giá trị đã được chứng minh giống hệt, 14 section / 67 khóa).
-- **`config.ini` đã có chú thích tham số chi tiết:** `override_max` (trần override khi `--real`, chỉ `ptp_list.py` áp), `q34_min_deg`, `z_min_mm`, `back_margin_mm`, và từ điển Pr.xx (QD75) / PAxx PBxx PCxx PDxx (driver) ở cuối `[drive]`. Nhận định an toàn ghi ở đó: `z_min_mm = 0` có **lề 0** và `d_tool` chưa tính mũi khoan; `q34_min_deg = 0` **không đủ** với giới hạn mềm bậc B hiện hành: bậc B đặt min −44° cho **cả q3 và q4** (rộng hơn bậc D là −35°), nên cho phép q4 tới −44° khi q3 ≈ 42–44°, tức khoảng 2–3,5° **nằm trong** dải spindle đâm hub khuỷu (q4 ∈ [−138°, −42°], `GIOI_HAN_GOC_KHOP.md` mục 4.4), và lề ở q3 ∈ [−44°, −35°] chỉ còn ~2–6° (suy luận từ số của tài liệu, **chưa chạy lại mesh**); `q3 + q4` và `z_min` chỉ kiểm ở PC, PLC không kiểm. Chưa đổi giá trị nào (quy tắc 5); hướng cân nhắc: q3, q4 min = −35° như bậc D + kiểm q3 + q4 ở PLC. **Đừng** nâng `q34_min_deg` dương (loại mất home).
-- `KET_NOI_PLC_THAT.md` nằm ở **gốc dự án** (không phải `Robot_Operation/`). Mục 2 và 3 đã được đổi sang `ptp_list.py --joints ...` (trước đó khuyên `plc_job.py --demo ptp --real`, vượt giới hạn mềm bậc B; xem [docs/04](docs/04_FAULT_THUONG_GAP.md) 6.4).
+- Nói rõ **loại việc**: "chỉ viết tài liệu", "sửa code (được phép)", "chạy giả lập", "chuẩn bị chạy thật". Mặc định: **chỉ đọc + tài liệu**.
+- Khi báo sự cố, dán: `D210, D212..D215, D324, D325, M100/M103/M104/M139`, mã AL driver, lệnh đã chạy.
+- Việc lớn: liệt kê tài liệu bị ảnh hưởng trước, sau khi xong cập nhật `docs/00_MUC_LUC.md` và mục 2 file này.
+- Thử logic PLC mới trong `il_test.py` trước; chỉ sau đó mới nói chuyện nạp PLC thật.
+- Có quyết định mới thì ghi vào tài liệu gốc **và** mục 4 file này / [docs/10](docs/10_CAM_BAY_DA_BIET.md).
 
-## 7. Cách làm việc hiệu quả với Claude trên dự án này
+## 7. Thư mục
 
-- Nói rõ **loại việc**: "chỉ viết tài liệu", "sửa code (được phép)", "chạy giả lập", "chuẩn bị chạy thật". Mặc định là **chỉ đọc + tài liệu**.
-- Cho Claude biết **bậc hiện hành** và thay đổi phần cứng mới (đã gán chân? đã homing? đã xác nhận phanh?) để cập nhật mục 2 của file này.
-- Khi báo sự cố, dán: `D210, D212..D215, D324, D325, M100/M103/M104/M139`, mã AL driver, lệnh đã chạy, ảnh cửa sổ lỗi. Claude đối chiếu với [docs/04](docs/04_FAULT_THUONG_GAP.md).
-- Việc lớn: nhờ Claude **liệt kê tài liệu bị ảnh hưởng** trước, rồi mới sửa; sau khi xong yêu cầu cập nhật `docs/00_MUC_LUC.md` và mục 2 file này.
-- Thử logic mới trong PLC giả (`il_test.py`) **trước**; chỉ sau đó mới nói chuyện nạp PLC thật.
-- Khi có quyết định mới (ví dụ chốt PA05), ghi vào tài liệu gốc **và** mục 6 của file này.
-
-## 8. Bản đồ thư mục (rút gọn)
-
-```
-ThuanMan_RobotCNC/
-  CLAUDE.md          <- file này
-  README.md  Safety.md  Task_Mustdonext.txt
-  docs/              <- 00 mục lục, 01..09 (tổng quan, lưu đồ PLC/PC, fault, cách chạy, I/O, bật/tắt máy, từ điển, cập nhật)
-  PC_Code/           robot/ gui/ plc_link/ tools/ docs/(lý thuyết) config.ini run.bat main.py
-  Mitsubishi_Code/   st/ (DÙNG) ladder/ (tham khảo) gen_plc.py  *.gxw  CAU_TRUC_CODE_PLC.md  QD75D4_Cau_Hinh.md
-  PLC_Simulation/    fake_plc il_sim st_sim qd75_sim il_test
-  Shared/            qd75_defs.py (nguồn duy nhất thiết bị PLC)
-  Hardware/          driver, truyền động, part, sơ đồ, ảnh cấu hình
-  Robot_Operation/   PLANNING.md  Quy_Trinh_De_Xuat.md
-  Matlab_Simulation/ Simscape (kiểm chứng động học)
-  CAD_Design/        SolidWorks + STEP (ROBOT_2.STEP dùng trong mô phỏng)
-  _trash/            tài liệu/code cũ, KHÔNG dùng
-```
+`docs/` (00–15) · `PC_Code/` (robot, gui, plc_link, tools, docs, config.ini) · `Mitsubishi_Code/` (st/ dùng, ladder/ tham khảo, gen_plc.py) · `PLC_Simulation/` · `Shared/` · `Hardware/` · `Robot_Operation/` · `Matlab_Simulation/` · `CAD_Design/` · `_trash/` (KHÔNG dùng) · `_backup/`

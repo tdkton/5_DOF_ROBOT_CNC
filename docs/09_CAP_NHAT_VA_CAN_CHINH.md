@@ -67,7 +67,7 @@ Mỗi dòng: **đo gì → cập nhật ở đâu**. Đánh dấu ☑ khi xong v
 | 5 | Tỉ số truyền thật (sai số < 1 %) | Quay JOG vài độ, đo góc khớp | `gear_ratio` | ☐ |
 | 6 | Tỉ số "xx" của Harmonic SHF-20 (J2/J3), hộp số J1/J4 | Nhãn, catalog | `config.ini`, `robot_part.md` | ☐ |
 | 7 | **Home thật**: offset giữa gốc xung và tư thế cơ khí | Đưa tay về tư thế gốc, đo góc | `[joint_zero] home_offset_deg` (cẩn thận), ghi vào tài liệu | ☐ |
-| 8 | Độ trễ bám (*Droop pulses*) từng trục, từng bậc | MR Configurator2 | PC01 = 2,5 × đo; `Safety.md` 8.5.2 | ☐ |
+| 8 | Độ trễ bám (*Droop pulses*) từng trục, từng bậc | MR Configurator2 | AL.52 = 2,5 × đo (PC43 với MR-JE, PC01 với MR-J3); `Safety.md` 8.5.2 | ☐ |
 | 9 | Tần số rung riêng (chuyển động J4, đầu spindle) | Gia tốc kế/quan sát; chạy S-curve | `[planning] f_min_hz`, `[motion_limits]` | ☐ |
 | 10 | Mô-men giới hạn thật (PA11/PA12) để tay giữ tư thế | Tăng mỗi lần 5 % | `Safety.md` 8.5.1 | ☐ |
 | 11 | Giới hạn hành trình mềm/ cứng thật của J2/J3; FLS/RLS | Chạy tay chậm tới sát | `[soft_limits]`, Pr.12/13 | ☐ |

@@ -44,7 +44,6 @@ def main():
     ap.add_argument('--auto-random', type=int, metavar='N', help='mo san: chay N diem PTP ngau nhien qua PLC gia lap roi tu phat')
     ap.add_argument('--auto-seq', metavar='CHUOI', help='mo san: chay chuoi J / P / L / H qua PLC gia lap roi tu phat, vd. "H 142,220,80" (trai tim)')
     ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--variant', choices=['st', 'il'], default='st', help='chuong trinh PLC chay trong gia lap')
     ap.add_argument('--line', action='store_true', help='--auto-random: cac diem noi nhau bang duong thang')
     ap.add_argument('--ovr', type=int, default=40, help='%% toc do (mac dinh 40)')
     args = ap.parse_args()
@@ -73,7 +72,6 @@ def auto_random(win, args):
     ps = win.pulse
     ps.b_plc.parentWidget().setChecked(True)                      # mo khung neu dang thu gon
     ps.cb_kind.setCurrentIndex(ps.cb_kind.findData('seq' if args.auto_seq else 'rand'))
-    ps.cb_var.setCurrentIndex(ps.cb_var.findData(args.variant))
     if args.auto_seq:
         ps.ed_pts.setText(args.auto_seq)
     else:

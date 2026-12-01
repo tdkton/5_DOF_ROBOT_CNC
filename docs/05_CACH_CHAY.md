@@ -47,7 +47,7 @@ Tự chạy sẵn rồi phát (qua PLC **giả**):
 ```powershell
 .\.venv\Scripts\python.exe main.py --auto-random 6 --seed 1 --ovr 40          # 6 điểm PTP ngẫu nhiên
 .\.venv\Scripts\python.exe main.py --auto-seq "H 180,180,140,340" --ovr 25    # vẽ trái tim
-# thêm --line: các điểm nối bằng đường thẳng;  --variant st|il: chọn chương trình PLC chạy trong giả lập (mặc định st)
+# thêm --line: các điểm nối bằng đường thẳng (GUI chỉ chạy bản ST; bản List/ladder chỉ còn để tham khảo, không chọn trên GUI)
 ```
 
 ### B2. Danh sách điểm qua PLC giả (dòng lệnh)
@@ -132,7 +132,7 @@ Xem trạng thái trong [CAU_TRUC_CODE_PLC.md](../Mitsubishi_Code/CAU_TRUC_CODE_
 
 | # | Việc | Nơi làm | Tài liệu |
 |---|---|---|---|
-| 1 | Driver: PA05 = 10 000 (xung/vòng), PA13/PA14, PA11/PA12 (giới hạn mô-men), PC01 (AL.52), PB03; tắt/bật nguồn rồi đọc lại | MR Configurator2 | [driver_para_set.md](../Hardware/driver_para_set.md), [Safety.md](../Safety.md) 8.5 |
+| 1 | Driver: PA05 = 10 000 (xung/vòng), PA13/PA14, PA11/PA12 (giới hạn mô-men), AL.52 (PC43 cho MR-JE-40A, PC01 cho MR-J3), PB03; tắt/bật nguồn rồi đọc lại | MR Configurator2 | [driver_para_set.md](../Hardware/driver_para_set.md), [Safety.md](../Safety.md) 8.5 |
 | 2 | QD75: **Pr.20 = 1**, **Pr.3 = Pr.2 = 10000**, Pr.8 / Pr.12-13 / Pr.31 / Pr.25-28 / Pr.34 theo bậc; ghi xuống module | GX Works2 | [QD75D4_Cau_Hinh.md](../Mitsubishi_Code/QD75D4_Cau_Hinh.md), [Truyen_Dong_QD75_Driver_HopSo.md](../Hardware/Truyen_Dong_QD75_Driver_HopSo.md) |
 | 3 | Xoá QD75MH4 thừa khỏi I/O assignment; QD75D4 ở `0A0` | GX Works2 | |
 | 4 | Ethernet PLC: IP `192.168.250.52`, TCP, MC protocol, port hex `1392`, **Binary**, bật *Enable online change* | GX Works2 | [PLC_Python_Communication_Guide.md](../PC_Code/plc_link/PLC_Python_Communication_Guide.md) |
@@ -166,6 +166,14 @@ cd D:\Desktop\ThuanMan_RobotCNC\PC_Code\plc_link
 ..\.venv\Scripts\python.exe ptp_list.py --joints "20,0,0,0" --override 0.25 --real --confirm-home
 ```
 `--real` tự: chạy thử toàn bộ qua PLC giả trước (lỗi → **không gửi**), hỏi `XAC NHAN`, nối PLC thật, LOAD → RUN → so xung cuối cho từng chuyển động, `Ctrl+C`/lỗi → gửi STOP.
+
+**Xem trước quỹ đạo trước khi gõ XAC NHAN (thêm 2026-11-27, tab "XEM TRƯỚC" trong GUI).** Mở GUI (`main.py`) trước, rồi chạy lệnh `--real --confirm-home` như trên. Ngay sau bước chạy thử giả lập và **trước** câu hỏi `XAC NHAN`, `ptp_list.py` ghi quỹ đạo kế hoạch ra file tạm (`%TEMP%\thuanman_robotcnc_preview.npz`) và in dòng `XEM TRUOC: id ...`. GUI tự chuyển sang tab **XEM TRƯỚC**, vẽ cả đường đi của mũi dao trong 3D, cho phát hoặc kéo thanh trượt xem robot đi. Đối chiếu **id** trong GUI với id in ở CLI, rồi mới gõ `XAC NHAN`.
+- Thử không nối PLC: thêm `--preview` (chạy giả lập, ghi file xem trước, không `--real`).
+- Tab chỉ **đọc** file: không kết nối PLC, không điều khiển được robot; việc chạy hay không vẫn do người gõ ở CLI.
+- Thời gian trong tab là của **PLC giả lập** (hình học đáng tin < 1 mm, thời gian có thể lệch vài chục %).
+- Tab hiện giới hạn mềm PC đã dùng, danh sách chuyển động, các điểm bị bỏ qua (cũng không chạy thật) và khung đỏ cảnh báo nếu bậc B mà giới hạn mềm rộng hơn ±45°.
+- **Không có `--confirm-home` thì không có bước xác nhận**: `--real` nối PLC và chạy ngay, không kịp xem; CLI in cảnh báo này.
+- Tab chưa thử với `--real` thật; đã thử bằng `--preview` (giả lập) và cửa sổ GUI thật.
 
 Chuỗi bài đã chạy đạt ở bậc B (override 0,25, mỗi lệnh thêm `--real --confirm-home`):
 
