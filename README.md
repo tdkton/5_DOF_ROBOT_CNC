@@ -1,24 +1,82 @@
-# ThuanMan_RobotCNC
+# Robot khoan CNC 4 bậc tự do (PC Python + PLC Mitsubishi Q10UDEH + QD75D4)
 
-Robot khoan 4 bậc tự do: PC (Python) lập quỹ đạo, PLC Q10UDEH + QD75D4 chạy. Bốn thư mục code tách riêng:
+*English summary: a 4-DOF drilling robot. A Python PC program plans trajectories, runs a 3D simulation and GUI, and streams pulse segments over MC protocol to a Mitsubishi Q10UDEH PLC, which drives four servos through a QD75D4 positioning module. PLC logic is verified on a software PLC simulator (29/29 tests) and the real machine was run at low speed (override ≤ 25%).*
 
-| Thư mục | Nội dung | Phụ thuộc |
-|---|---|---|
-| [PC_Code/](PC_Code/) | Mô phỏng 3D, động học, lập quỹ đạo (`robot/`, `gui/`, `tools/`, `docs/`) và giao tiếp PLC (`plc_link/`: `plc_job.py`, `qd75_trajectory.py`, `plc_comm.py`, `plc_cli.py`) | `Shared/`; `PLC_Simulation/` chỉ khi chạy thử không có PLC |
-| [Mitsubishi_Code/](Mitsubishi_Code/) | Chương trình PLC V2: `st/` (dùng trong GX Works2), `ladder/` (tham khảo), `gen_plc.py` (bộ sinh), project `.gxw`, tài liệu PLC | `Shared/`; `PLC_Simulation/` (lint) |
-| [PLC_Simulation/](PLC_Simulation/) | PLC giả lập: `fake_plc.py`, `il_sim.py`, `st_sim.py`, `qd75_sim.py`, kiểm thử `il_test.py` | `Shared/`; đọc `Mitsubishi_Code/` và `PC_Code/` để kiểm thử tích hợp |
-| [Shared/](Shared/) | `qd75_defs.py`: bảng thiết bị D / M / X / Y, mã lệnh, mã lỗi (nguồn duy nhất) | không |
+Đồ án thiết kế, mô phỏng và điều khiển một robot khoan 4 bậc tự do (J1..J4). Mũi khoan (spindle) chạy riêng, không phải khớp.
 
-Chạy nhanh (dùng `PC_Code/.venv`):
-- Mô phỏng robot: `PC_Code/run.bat`
-- Chạy thử PTP bằng PLC giả lập: `cd PC_Code/plc_link && python plc_job.py --demo ptp --override 0.2`
-- Sinh lại chương trình PLC: `cd Mitsubishi_Code && python gen_plc.py`
-- Kiểm thử logic PLC (29 kiểm tra): `cd PLC_Simulation && python il_test.py`
+## Hệ thống
 
-Nối PLC thật: [KET_NOI_PLC_THAT.md](KET_NOI_PLC_THAT.md) (danh sách việc và điểm chưa chắc), [docs/05_CACH_CHAY.md](docs/05_CACH_CHAY.md) mục C (từng bước), [PC_Code/plc_link/LENH_CHAY_THAT.md](PC_Code/plc_link/LENH_CHAY_THAT.md) (lệnh đã chạy đạt), [PC_Code/plc_link/PLC_Python_Communication_Guide.md](PC_Code/plc_link/PLC_Python_Communication_Guide.md) (cài mạng MC protocol). Lỗi hay gặp: [docs/04_FAULT_THUONG_GAP.md](docs/04_FAULT_THUONG_GAP.md).
+```
+PC (Python)                     PLC Q10UDEH                QD75D4              Servo + hộp số
+lập quỹ đạo, chia đoạn  ──MC──▶  7 chương trình ST  ──▶  định vị 4 trục  ──▶  J1–J3: MR-JE-40A
+~50 ms/đoạn, ≤ 590 đoạn         (Ethernet)                                      J4: MR-J3-10A
+mô phỏng 3D + GUI                                                               giảm tốc 1:120/100/100/20
+```
 
-Dành cho Claude Code: đọc [CLAUDE.md](CLAUDE.md) trước.
+Chu kỳ khoan: PTP tới vị trí trên lỗ → hạ → ăn dao từng nhát → rút. Quỹ đạo PTP dùng profile bậc 7 (septic), ăn dao dùng S-curve.
 
-**Mục lục toàn bộ tài liệu, lưu đồ hệ thống, fault thường gặp, cách chạy: [docs/00_MUC_LUC.md](docs/00_MUC_LUC.md).**
+## Những gì đã làm
 
-Tài liệu: [Safety.md](Safety.md), [Hardware/](Hardware/), [Robot_Operation/](Robot_Operation/), [Mitsubishi_Code/CAU_TRUC_CODE_PLC.md](Mitsubishi_Code/CAU_TRUC_CODE_PLC.md).
+| Hạng mục | Mức độ kiểm chứng |
+|---|---|
+| Động học thuận / nghịch 4 khớp | Chạy ngoại tuyến (mô phỏng PC) |
+| Lập quỹ đạo PTP septic, S-curve ăn dao, chia đoạn theo xung | Chạy ngoại tuyến |
+| Mô phỏng 3D + GUI (7 bảng màu, tab XEM TRƯỚC quỹ đạo, tab VẬN HÀNH) | Chạy ngoại tuyến |
+| Kiểm giới hạn: soft limit, vùng làm việc, khoảng cách mesh ≥ 20 mm, độ với | Đã kiểm trên mô phỏng PC |
+| 7 chương trình PLC viết bằng ST, sinh tự động từ `gen_plc.py` | **29/29 test đạt trên PLC giả lập** |
+| Cấu hình QD75D4 và servo (giới hạn mềm, tốc độ, hướng quay, ánh xạ khớp–trục) | Đã cấu hình, có ảnh GX Works2 |
+| Chạy thật trên máy | **Đạt ở tốc độ thấp (override ≤ 0,25), soft limit ±44°** |
+| Mô phỏng thay dao tự động với 2 camera kiểm tra | Chạy giả lập |
+| Thiết kế cơ khí 3D (SolidWorks, STEP) | Có file CAD |
+| Bộ tài liệu kỹ thuật (quy trình bật/tắt máy, lỗi thường gặp, bảng gán chân) | Có |
+
+## Chưa làm / chưa kiểm (nói rõ để tránh hiểu nhầm)
+
+- Chạy thật ở bậc tốc độ cao hơn (bậc D): tham số đã đặt, **chưa kiểm hành vi trên máy**.
+- Chân an toàn thật, servo-on, đèn tháp, điều khiển spindle, homing tự động, phanh J2/J3.
+- Camera thật và xử lý ảnh: hiện chỉ có mô phỏng.
+- Biên dịch chương trình ST trong GX Works2 mới thử một phần.
+
+## Cấu trúc thư mục
+
+| Thư mục | Nội dung |
+|---|---|
+| [PC_Code/](PC_Code/) | Mô phỏng 3D, động học, lập quỹ đạo (`robot/`, `gui/`), giao tiếp PLC (`plc_link/`), cấu hình `config.ini` |
+| [Mitsubishi_Code/](Mitsubishi_Code/) | Chương trình PLC (`st/`, `ladder/`), bộ sinh `gen_plc.py` |
+| [PLC_Simulation/](PLC_Simulation/) | PLC giả lập và bộ kiểm thử `il_test.py` |
+| [Shared/](Shared/) | `qd75_defs.py`: bảng thiết bị, mã lệnh, mã lỗi dùng chung |
+| [Hardware/](Hardware/) | Cấu hình driver, QD75D4, ảnh chụp tham số |
+| [CAD_Design/](CAD_Design/) | Mô hình cơ khí SolidWorks / STEP |
+| [Matlab_Simulation/](Matlab_Simulation/) | Kiểm động học bằng MATLAB / Simscape |
+| [docs/](docs/00_MUC_LUC.md) | Tài liệu kỹ thuật (mục lục ở `00_MUC_LUC.md`) |
+
+## Chạy thử (không cần phần cứng)
+
+Cần Python 3 và các gói trong `PC_Code/requirements.txt`.
+
+```powershell
+cd PC_Code
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+run.bat                                   # mô phỏng 3D + GUI
+
+cd plc_link
+..\.venv\Scripts\python plc_job.py --demo ptp --override 0.2   # chạy thử PTP với PLC giả lập
+
+cd ..\..\PLC_Simulation
+..\PC_Code\.venv\Scripts\python il_test.py                      # kiểm thử logic PLC (29 kiểm tra)
+```
+
+Các lệnh trên chỉ chạy giả lập. Chạy máy thật cần thiết bị và quy trình an toàn riêng ([docs/05_CACH_CHAY.md](docs/05_CACH_CHAY.md), [docs/07_QUY_TRINH_BAT_TAT_MAY.md](docs/07_QUY_TRINH_BAT_TAT_MAY.md)).
+
+## Tài liệu nên đọc trước
+
+- Tổng quan hệ thống: [docs/01_TONG_QUAN_HE_THONG.md](docs/01_TONG_QUAN_HE_THONG.md)
+- Lưu đồ PLC và PC: [docs/02](docs/02_LUU_DO_PLC_ST.md), [docs/03](docs/03_LUU_DO_PC.md)
+- Giới hạn và bậc an toàn: [docs/11_limit.md](docs/11_limit.md)
+- Vùng làm việc: [docs/vung_lam_viec.md](docs/vung_lam_viec.md)
+- Lý thuyết động học và quỹ đạo: [PC_Code/docs/](PC_Code/docs/)
+
+## Công nghệ
+
+Python (NumPy, GUI 3D), PLC Mitsubishi Q-series lập trình ST (GX Works2), QD75D4, servo MR-JE-40A / MR-J3-10A, MC protocol, SolidWorks, MATLAB / Simscape, Git.
