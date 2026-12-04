@@ -18,10 +18,11 @@ CELL = 6.0        # o luoi 2D (mm)
 VOXEL = 10.0      # voxel 3D (mm)
 
 
-def planar(cfg, qmin, qmax, q34_min=None, step=np.radians(1.0), floor=None, z_min=-np.inf, rho_min=None):
+def planar(cfg, qmin, qmax, q34_min=None, step=np.radians(1.0), floor=None, z_min=-np.inf, rho_min=None, pitch=None):
     """-> (anh 2D bool [rho, z], goc luoi (rho0, z0)). qmin, qmax: goc thuc (rad).
     floor (robot.floor.FloorCheck): bo tu the co part nao cua robot thap hon z_min.
-    rho_min (mm): khuyu J3, co tay J4 va mui dao khong duoc co huong kinh rho < rho_min (= -back_margin, [reach_limit])."""
+    rho_min (mm): khuyu J3, co tay J4 va mui dao khong duoc co huong kinh rho < rho_min (= -back_margin, [reach_limit]).
+    pitch (rad, goc DH t2 + t3 + t4): neu co thi q4 bi rang buoc theo q2, q3 (vi du -pi/2 = mui thang dung xuong), chi quet (q2, q3)."""
     P, s, off = cfg.params, cfg.direction, cfg.home_offset
     L = P['a1'] + P['a2'] + P['a3'] + P['d_tool'] + 2 * CELL
     rho0, z0 = -L, P['d1'] - L
@@ -30,10 +31,26 @@ def planar(cfg, qmin, qmax, q34_min=None, step=np.radians(1.0), floor=None, z_mi
     g2, g3, g4 = (np.arange(qmin[j], qmax[j] + 1e-9, step) for j in (1, 2, 3))
     Q3, Q4 = np.meshgrid(g3, g4, indexing='ij')
     keep = np.ones(Q3.shape, bool) if q34_min is None else Q3 + Q4 >= q34_min - 1e-9
+    if q34_min is not None and cfg.q4_floor_q3 is not None:     # q3 am sau: q4 >= can duoi theo bang (spindle khong cham LINK2)
+        fl = np.array([cfg.q4_floor_at(x) for x in g3])
+        keep &= Q4 >= fl[:, None] - 1e-9
     t3 = s[2] * Q3[keep] + off[2]
     t34 = t3 + s[3] * Q4[keep] + off[3]
+    if pitch is not None:
+        fl3 = None if (q34_min is None or cfg.q4_floor_q3 is None) else np.array([cfg.q4_floor_at(x) for x in g3])
     for q2 in g2:
         t2 = s[1] * q2 + off[1]
+        if pitch is not None:                                    # q4 theo q2, q3: t2 + t3 + t4 = pitch
+            t3 = s[2] * g3 + off[2]
+            t4 = pitch - t2 - t3
+            q4 = (t4 - off[3]) / s[3]
+            q4 = (q4 + np.pi) % (2 * np.pi) - np.pi
+            ok = (q4 >= qmin[3] - 1e-9) & (q4 <= qmax[3] + 1e-9)
+            if q34_min is not None:
+                ok &= g3 + q4 >= q34_min - 1e-9
+            if fl3 is not None:
+                ok &= q4 >= fl3 - 1e-9
+            t3, t34 = t3[ok], (t3 + t4)[ok]
         rho = P['a1'] + P['a2'] * np.cos(t2) + P['a3'] * np.cos(t2 + t3) + P['d_tool'] * np.cos(t2 + t34)
         z = P['d1'] + P['a2'] * np.sin(t2) + P['a3'] * np.sin(t2 + t3) + P['d_tool'] * np.sin(t2 + t34)
         if floor is not None:
@@ -82,7 +99,7 @@ def surface(V, origin):
     return img.contour([0.5], scalars='v').compute_normals(auto_orient_normals=True)
 
 
-def build(cfg, limited, zones=(), margin=10.0, floor=None, generation=False):
+def build(cfg, limited, zones=(), margin=10.0, floor=None, generation=False, pitch=None):
     """Mat bao workspace. limited=False: gioi han [joint_limits];
     True: gioi han mem + q3 + q4 + mat phang z >= z_min (ca robot, can floor) + vung cam.
     generation=True (voi limited=True): them rang buoc sinh quy dao: [generation_limits] (q2, q3, q4 toi da)
@@ -90,6 +107,7 @@ def build(cfg, limited, zones=(), margin=10.0, floor=None, generation=False):
 
     zones: hop bao (xmin, xmax, ymin, ymax, zmin, zmax) cua part co dinh (de, ban). Part dat tren san nen
     vung cam keo tu mat tren xuong duoi cung (chi xet mui dung cu).
+    pitch (rad) khac None: chi tinh cac diem toi duoc VOI goc nghieng dung cu = pitch (vd -pi/2 = mui thang dung).
     """
     if limited:
         lo, hi, q34 = cfg.soft_min, cfg.soft_max, cfg.q34_min
@@ -98,9 +116,9 @@ def build(cfg, limited, zones=(), margin=10.0, floor=None, generation=False):
             hi = cfg.upper_limits()
             rho_min = -cfg.back_margin if cfg.reach_enabled else None
         zs = [(b[0] - margin, b[1] + margin, b[2] - margin, b[3] + margin, -np.inf, b[5] + margin) for b in zones]
-        occ, origin = planar(cfg, lo, hi, q34, floor=floor, z_min=cfg.z_min, rho_min=rho_min)
+        occ, origin = planar(cfg, lo, hi, q34, floor=floor, z_min=cfg.z_min, rho_min=rho_min, pitch=pitch)
     else:
         lo, hi, zs = cfg.q_min, cfg.q_max, []
-        occ, origin = planar(cfg, lo, hi)
+        occ, origin = planar(cfg, lo, hi, pitch=pitch)
     V, org = volume(cfg, occ, origin, lo[0], hi[0], zs)
     return surface(V, org)

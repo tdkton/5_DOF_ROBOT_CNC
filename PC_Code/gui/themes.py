@@ -11,7 +11,7 @@ import numpy as np
 import pyvista as pv
 
 DEFAULT_THEME = 'steel'
-PART_KEY = {'HTNC 800W-1500W': 'spindle', 'bottom': 'table'}      # ten part CAD -> khoa mau (con lai: khoa = ten part)
+PART_KEY = {'HTNC 800W-1500W': 'spindle', 'bottom': 'table', 'Motor_100w_separate': 'motor'}    # ten part CAD -> khoa mau (con lai: khoa = ten part)
 
 # part -> {nhom: {so o luoi cua cac thanh phan}}.
 SPLIT_RULES = {
@@ -22,7 +22,7 @@ SPLIT_RULES = {
     'LINK2': {'motor': {6002},                      # J3: dong co
               'gear': {24748}},                     # J3: hop so Harmonic (dia 56 x 95 x 95)
     'LINK3': {'motor': {10396},                     # J4: dong co + hop so vuong goc (97 x 75 x 75)
-              'gear': {12470}},                     # J4: hop so o cong co tay (dia 72)
+              'gear': {12468}},                     # J4: hop so o cong co tay (dia 72), ROBOT_3
 }
 
 

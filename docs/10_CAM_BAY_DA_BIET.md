@@ -1,7 +1,7 @@
 # 10 – Cạm bẫy đã biết và ghi chú lệnh kiểm tra nhanh
 
 Tách ra từ `CLAUDE.md` (mục 5 và 6 cũ) ngày 2026-11-27 để `CLAUDE.md` gọn hơn. Nội dung giữ nguyên, **trừ hai ghi chú cập nhật cùng ngày**:
-- `z_min_mm` giờ là **50** (trước là 0), `back_margin_mm` là **125,3** (trước 30), `[generation_limits] max_deg` là `none, 30, 80, 80` (trước `none, 0, 80, 80`); các nhận định "lề 0" bên dưới là về giá trị cũ. Tổng hợp ở [11_limit.md](11_limit.md).
+- `z_min_mm` giờ là **50** (trước là 0), `back_margin_mm` là **125,3** (trước 30), `[generation_limits] max_deg` là `none, 30, 80, 120` (q4 80 → 120 đổi 2026-12-01; q2 30 từ 0 đổi 2026-11-27), và `[soft_limits]` q3 min là −60 (đổi 2026-12-01, QD75 Pr.12 J3 còn −35 → chặn); các nhận định "lề 0" bên dưới là về giá trị cũ. Tổng hợp ở [11_limit.md](11_limit.md).
 - `config.ini` thực tế dùng **LF** (đã kiểm: không có ký tự CR), không phải CRLF như bản gốc ghi; vẫn không BOM.
 
 ## A. Lệnh kiểm tra nhanh (chỉ đọc, an toàn)

@@ -73,6 +73,21 @@ class Config:
     reach_enabled: bool = False   # han che vuon canh tay ra SAU truc de (chong gay canh tay), xem [reach_limit]
     back_margin: float = 30.0     # mm: khuyu J3, co tay J4, mui dao khong duoc o sau truc J1 qua so nay
     gen_max: np.ndarray = None    # goc khop thuc TOI DA khi sinh quy dao (rad, +inf = khong han che), xem [generation_limits]
+    q4_floor_q3: np.ndarray = None   # bang q3 (rad, tang dan) cua can duoi q4 chong spindle cham LINK2 khi q3 am sau, xem [soft_limits]
+    q4_floor_val: np.ndarray = None  # q4 toi thieu (rad) tuong ung
+
+    def q4_floor_at(self, q3):
+        """Can duoi cua q4 (rad) theo q3, thieu bang -> -inf. q3 duoi o bang: +inf (chan); q3 tren cuoi bang: giu gia tri cuoi.
+        Giua hai moi bang lay gia tri LON hon (than trong)."""
+        if self.q4_floor_q3 is None:
+            return -np.inf
+        t, v = self.q4_floor_q3, self.q4_floor_val
+        if q3 >= t[-1] - 1e-9:                 # tren hoac dung moi cuoi (sai so lam tron): giu gia tri cuoi
+            return float(v[-1])
+        if q3 < t[0] - 1e-9:
+            return np.inf
+        i = int(np.searchsorted(t, q3))
+        return float(v[i]) if abs(t[i] - q3) < 1e-9 else float(max(v[i - 1], v[i]))
 
     def upper_limits(self):
         """Can tren hieu dung khi sinh quy dao: min(gioi han mem, rang buoc sinh quy dao)."""
@@ -105,6 +120,8 @@ class Config:
         lo, hi = (self.soft_min, self.soft_max) if soft else (self.q_min, self.q_max)
         ok = np.all(q_joint >= lo - 1e-9) and np.all(q_joint <= hi + 1e-9)
         ok = bool(ok and (not soft or q_joint[2] + q_joint[3] >= self.q34_min - 1e-9))
+        if ok and soft and q_joint[3] < self.q4_floor_at(q_joint[2]) - 1e-9:
+            ok = False
         if ok and soft and self.gen_max is not None:
             ok = bool(np.all(np.asarray(q_joint) <= self.gen_max + 1e-9))
         if ok and soft and self.reach_enabled:
@@ -119,6 +136,9 @@ class Config:
             return 'ngoai gioi han mem'
         if q_joint[2] + q_joint[3] < self.q34_min - 1e-9:
             return 'q3 + q4 qua nho'
+        if q_joint[3] < self.q4_floor_at(q_joint[2]) - 1e-9:
+            return (f'q4 = {np.degrees(q_joint[3]):.1f} < {np.degrees(self.q4_floor_at(q_joint[2])):.1f} do '
+                    f'(spindle cham LINK2 khi q3 = {np.degrees(q_joint[2]):.1f} do)')
         if self.gen_max is not None:
             over = [f'q{i + 1} = {np.degrees(q_joint[i]):.1f} > {np.degrees(self.gen_max[i]):g}'
                     for i in range(N_JOINTS) if q_joint[i] > self.gen_max[i] + 1e-9]
@@ -168,7 +188,20 @@ def load(path=CONFIG_FILE):
                   table=table,
                   reach_enabled=cfg.has_section('reach_limit') and cfg['reach_limit'].getboolean('enabled', fallback=False),
                   back_margin=cfg['reach_limit'].getfloat('back_margin_mm', fallback=30.0) if cfg.has_section('reach_limit') else 30.0,
-                  gen_max=_gen_max(cfg))
+                  gen_max=_gen_max(cfg),
+                  **_q4_floor(sl))
+
+
+def _q4_floor(sl):
+    """[soft_limits] q4_floor_q3_deg / q4_floor_deg (hai day cung do dai, q3 tang dan) -> kwargs cua Config."""
+    a, b = sl.get('q4_floor_q3_deg', fallback='').strip(), sl.get('q4_floor_deg', fallback='').strip()
+    if not a and not b:
+        return {}
+    t = np.radians([float(x) for x in a.split(',')])
+    v = np.radians([float(x) for x in b.split(',')])
+    if len(t) != len(v) or len(t) < 2 or np.any(np.diff(t) <= 0):
+        raise SystemExit('config.ini [soft_limits] q4_floor_q3_deg / q4_floor_deg: cung so phan tu (>= 2), q3 tang dan')
+    return {'q4_floor_q3': t, 'q4_floor_val': v}
 
 
 def _gen_max(cfg):

@@ -1,16 +1,15 @@
-"""Camera kiem tra mui khoan: mo hinh 3D cay chu L, tu the kiem (mui khoan NAM NGANG), IK, khe ho robot - camera. GIA LAP, khong noi PLC.
+"""Camera kiem tra mui khoan (quy trinh MOI 2026-12-01): camera gan tren cot thap canh ga dao, nghieng xuong, nhin ve phia ga.
+GIA LAP, khong noi PLC, chua co anh / thu vien thi giac that: "kiem tra" o day la so sanh trang thai MONG DOI voi trang thai
+"quan sat" cua mo phong (co the chen loi gia lap de thu), kem kiem tra mui khoan co nam trong tam nhin gia dinh hay khong.
 
 Toa do THUC (mm), cung he voi tool_rack.py (mat ban z = 0, truc J1 o goc). Y nguoc voi CAD: dung cfg.from_world.
-    - vung nhin cua camera: hinh chu nhat 4 goc (300,-200) (500,-400) (400,-500) (200,-300); tam anh = cham den (350,-350)
-    - cay chu L: chan o (450,-450) (trong vung do), cot thang len 500 mm, doan tim nam ngang cua vao tren cham den,
-      dau camera huong xuong. KICH THUOC TIET DIEN / DAU CAMERA la gia dinh de ve va kiem va cham, phai do lai tren may that.
-    - tu the kiem: mui khoan nam ngang (pitch 0, song song mat ban) tai tip_xy (mac dinh (430,-350)), z_tip 450 mm, cot cao 676 mm, chan coc (275,-480).
-      (Chan coc o (450,-450) nam ngay tren duong xuyen tam -> mui tai r 610 doc tia goc se cham coc; da quet chon diem khac.)
-
-LUU Y GIOI HAN: voi gioi han hien tai (config.ini) mui nam ngang KHONG toi duoc: no doi q4 ~ 140..175 do, trong khi
-[generation_limits] max_deg q4 = 80. Module nay IK voi gioi han mem (soft) + q3+q4 + vuon ra sau, NHUNG BO rang buoc
-[generation_limits] (nguoi dung chon 2026-11-29, chi cho thao tac kiem nay, khong sua config.ini). Qua do cung phai
-bao dong: neu QD75 con bac B thi may that chi toi +-45 do (thiet bi duoc bao da bac D 2026-11-30, chua kiem Pr.12/13/15). Xem docs/ga_dao.md muc 6f.
+    - tam camera: (600, 0), cao 350 mm, nghieng 50 do so voi phuong ngang (nhin xuong), huong ve tam ga dao (mac dinh -x)
+    - cot nhom 20 x 20 dung thang, than camera nam tren dinh cot (khong con tru nhua nam ngang 150 mm nhu ban cu)
+    - KICH THUOC than camera la so do thuc (77 x 48,7 x 45); THU TU canh (rong / cao / sau) la GIA DINH; FOV (fov_h / fov_v) la GIA DINH,
+      chua co thong so Rapoo C260 trong du an -> phai do / tra lai. Ket qua "trong tam nhin" chi tin cay khi da chinh hai so nay.
+    - mui khoan luon THANG DUNG, dung tai diem cho phia tren lo (z = mieng lo + h_cho). Khong con tu the mui nam ngang (cu: q4 ~ 151 do,
+      phai bo [generation_limits]) nen quy dao dung gioi han mem + [generation_limits] binh thuong cua PC.
+Ban cu (cay chu L, mui ngang tai (430,-350,450), vung nhin hinh chu nhat tren ban) da bo; tools/tool_camera_preview.py thuoc ban cu va da bi khoa.
 """
 import configparser
 from dataclasses import dataclass
@@ -20,218 +19,237 @@ import pyvista as pv
 import trimesh
 
 from . import config as robot_config
+from . import tool_rack
 
 N_PTS = 3000                       # diem lay mau / part robot khi do khe ho
+TOOL_LEN = 30.0                    # mm, chieu dai hinh tru dao dung de kiem tra tam nhin (cung gia dinh voi gui/operate.py)
 
 
 @dataclass
 class CamCfg:
     enabled: bool = True
-    foot_x: float = None           # mm; None -> tinh de TAM CAMERA trung tam vung nhin (xem snap_foot); config [camera] foot_x_mm / foot_y_mm thi dung nhu da cho
-    foot_y: float = None
-    yaw_deg: float = float(np.degrees(np.arctan2(130.0, 75.0)))   # huong tru nhua tren mat ban (giu nhu khao sat cu: chan (275,-480) -> tam anh)
-    height: float = 676.0          # mm, cot thang
-    pole: float = 20.0             # mm, tiet dien vuong cua cot nhom (do thuc te 2026-11-30: 20x20)
-    arm: float = 20.0              # mm, tiet dien vuong tru nhua nam ngang (do thuc te: 20x20)
-    arm_len: float = 150.0         # mm, chieu dai tru nhua tinh tu mat ben cot nhom (do thuc te: 15 cm)
-    head: tuple = (77.0, 48.7, 45.0)  # mm, webcam Rapoo C260: (doc tru nhua, ngang, cao); than may tieu chuan 77 x 48.7 x 45
-    head_off: float = 35.0         # mm, tam camera lech NGANG (vuong goc tru nhua, nam ngang) so voi truc tru nhua, ve phia +n (2026-11-30, theo mui ten do nguoi dung ve); z khong dang ke
-    head_along: float = 65.0       # mm, tam camera doc tru nhua tinh tu tam tru nhua (+ = xa cot); pole/2 + arm_len/2 + 65 = 150 mm tu truc cot nhom toi tam camera (2026-11-30)
-    corners: tuple = ((300.0, -200.0), (500.0, -400.0), (400.0, -500.0), (200.0, -300.0))
-    tip_r: float = 610.0           # mm tu truc J1 doc duong thang goc -> tam vung nhin (chi dung khi tip_xy = None)
-    tip_xy: tuple = (430.0, -350.0)  # mm THUC, diem mui khi chup (khao sat 2026-11-29: z 450, khe ho lon nhat, q4 151 do)
-    tip_z: float = 450.0           # mm, do cao mui khi chup
+    cam_x: float = 600.0           # mm THUC, tam than camera (nguoi dung dat 2026-12-01: x = 600, y = 0)
+    cam_y: float = 0.0
+    cam_z: float = 350.0           # mm, do cao tam camera (cot cao ~ 35 cm, camera nam tren dinh cot)
+    pitch_deg: float = 50.0        # do, nghieng XUONG so voi phuong ngang (nguoi dung dat 30 do 2026-12-01, doi 50 do cung ngay de thay mui khoan o diem cho)
+    yaw_deg: float = None          # huong ngang; None -> huong ve tam ga dao (tool_rack.load_cfg)
+    pole: float = 20.0             # mm, tiet dien vuong cot nhom (do thuc te 2026-11-30)
+    pole_gap: float = 25.0         # mm, dinh cot thap hon tam camera bay nhieu (than camera ngoi tren dinh cot) - GIA DINH
+    head: tuple = (77.0, 48.7, 45.0)   # mm, webcam Rapoo C260: (rong ngang, cao, sau doc truc quang) - THU TU la GIA DINH
+    fov_h_deg: float = 60.0        # do, goc nhin ngang - GIA DINH, chua co thong so C260 trong du an
+    fov_v_deg: float = 45.0        # do, goc nhin dung - GIA DINH
     dwell: float = 1.0             # s dung chup
 
 
-def load_cfg(path=robot_config.CONFIG_FILE):
-    """Doc muc [camera] tuy chon trong config.ini (khong co thi dung mac dinh; config.ini KHONG duoc sua o day)."""
+def load_cfg(path=robot_config.CONFIG_FILE, section='camera'):
+    """Doc muc [camera] (camera gia dao, tuy chon; khong co muc -> mac dinh cu (600, 0, cao 350, nghieng 50, nhin ve gia dao))."""
     cc = CamCfg()
     cp = configparser.ConfigParser(inline_comment_prefixes=(';',))
     try:
         cp.read(path, encoding='utf-8')
-        if cp.has_section('camera'):
-            s = cp['camera']
+        if cp.has_section(section):
+            s = cp[section]
             cc.enabled = s.getboolean('enabled', fallback=cc.enabled)
-            cc.foot_x = s.getfloat('foot_x_mm', fallback=cc.foot_x)
-            cc.foot_y = s.getfloat('foot_y_mm', fallback=cc.foot_y)
-            cc.height = s.getfloat('height_mm', fallback=cc.height)
-            cc.tip_r = s.getfloat('tip_r_mm', fallback=cc.tip_r)
-            if s.has_option('tip_x_mm') and s.has_option('tip_y_mm'):
-                cc.tip_xy = (s.getfloat('tip_x_mm'), s.getfloat('tip_y_mm'))
-            cc.tip_z = s.getfloat('tip_z_mm', fallback=cc.tip_z)
+            cc.cam_x = s.getfloat('cam_x_mm', fallback=cc.cam_x)
+            cc.cam_y = s.getfloat('cam_y_mm', fallback=cc.cam_y)
+            cc.cam_z = s.getfloat('cam_z_mm', fallback=cc.cam_z)
+            cc.pitch_deg = s.getfloat('pitch_deg', fallback=cc.pitch_deg)
+            if s.get('yaw_deg', fallback='').strip():
+                cc.yaw_deg = s.getfloat('yaw_deg')
+            cc.fov_h_deg = s.getfloat('fov_h_deg', fallback=cc.fov_h_deg)
+            cc.fov_v_deg = s.getfloat('fov_v_deg', fallback=cc.fov_v_deg)
     except Exception:                                       # noqa: BLE001
         pass
-    if cc.foot_x is None or cc.foot_y is None:
-        snap_foot(cc)
     return cc
 
 
-def snap_foot(cc):
-    """Dat chan cot sao cho tam camera nam dung tai tam vung nhin (hinh chu nhat xanh)."""
-    u, _ = arm_dir(cc)
-    n = np.array([-u[1], u[0]])
-    f = view_center(cc) - u * (cc.pole / 2 + cc.arm_len / 2 + cc.head_along) - n * cc.head_off
-    cc.foot_x, cc.foot_y = float(f[0]), float(f[1])
+def load_work_cfg(path=robot_config.CONFIG_FILE):
+    """Camera THU HAI nhin vao vung khoan: muc [camera_work] (2026-12-01). Khong co muc -> None (chi co camera gia dao)."""
+    cp = configparser.ConfigParser(inline_comment_prefixes=(';',))
+    try:
+        cp.read(path, encoding='utf-8')
+    except Exception:                                       # noqa: BLE001
+        return None
+    if not cp.has_section('camera_work'):
+        return None
+    cc = load_cfg(path, 'camera_work')
+    return cc if cc.enabled else None
 
 
-def view_center(cc):
-    return np.mean(np.asarray(cc.corners, float), axis=0)
+# ------------------------------------------------------------------ hinh hoc ----
+def cam_pos(cc):
+    return np.array([cc.cam_x, cc.cam_y, cc.cam_z])
 
 
-def radial_unit(cc):
-    c = view_center(cc)
-    return c / np.linalg.norm(c)
+def yaw_rad(cc):
+    """Huong ngang cua truc quang (rad, he THUC): theo yaw_deg, mac dinh huong ve tam ga dao."""
+    if cc.yaw_deg is not None:
+        return float(np.radians(cc.yaw_deg))
+    rc = tool_rack.load_cfg()
+    return float(np.arctan2(rc.cy - cc.cam_y, rc.cx - cc.cam_x))
 
 
-def tip_pose(cc, z=None):
-    """Mui khoan khi chup (THUC, mm), nam ngang, huong ra xa truc J1."""
-    if cc.tip_xy is not None:
-        return np.array([cc.tip_xy[0], cc.tip_xy[1], cc.tip_z if z is None else z])
-    u = radial_unit(cc)
-    return np.array([u[0] * cc.tip_r, u[1] * cc.tip_r, cc.tip_z if z is None else z])
+def cam_frame(cc):
+    """R (3x3, he THUC), cac COT la (f truc quang, e_y ngang, e_z len tren anh); f huong xuong pitch_deg so voi ngang."""
+    yaw, pit = yaw_rad(cc), float(np.radians(cc.pitch_deg))
+    f = np.array([np.cos(pit) * np.cos(yaw), np.cos(pit) * np.sin(yaw), -np.sin(pit)])
+    ey = np.array([-np.sin(yaw), np.cos(yaw), 0.0])
+    ez = np.cross(f, ey)
+    return np.stack([f, ey, ez], axis=1)
 
 
-def tip_in_view(cc, p):
-    """True neu (x, y) cua p nam trong hinh chu nhat vung nhin."""
-    c = np.asarray(cc.corners, float)
-    a, b, d = c[0], c[1], c[3]                       # canh a->b va a->d vuong goc
-    e1, e2 = b - a, d - a
-    s, t = (np.asarray(p[:2], float) - a) @ e1 / (e1 @ e1), (np.asarray(p[:2], float) - a) @ e2 / (e2 @ e2)
-    return bool(0 <= s <= 1 and 0 <= t <= 1)
+def lens_point(cc):
+    """Tam mat kinh (THUC): mat truoc than camera doc truc quang."""
+    return cam_pos(cc) + cam_frame(cc)[:, 0] * (cc.head[2] / 2)
 
 
-# ------------------------------------------------------------------ hinh hoc camera ----
+def look_at(cc, p):
+    """Goc lech cua diem p (THUC) so voi truc quang: (lech ngang do, lech dung do, trong_tam_nhin bool). Diem sau mat kinh -> ngoai."""
+    R = cam_frame(cc)
+    v = (np.asarray(p, float) - lens_point(cc)) @ R
+    if v[0] <= 1e-6:
+        return 180.0, 180.0, False
+    ah, av = float(np.degrees(np.arctan2(v[1], v[0]))), float(np.degrees(np.arctan2(v[2], v[0])))
+    return ah, av, bool(abs(ah) <= cc.fov_h_deg / 2 and abs(av) <= cc.fov_v_deg / 2)
+
+
+def tool_visibility(cc, tip):
+    """Kiem tra mui khoan thang dung tai tip (THUC) va dau tren hinh tru dao (tip + TOOL_LEN): -> (tat ca trong tam nhin, lech ngang toi da, lech dung toi da)."""
+    tip = np.asarray(tip, float)
+    rs = [look_at(cc, tip), look_at(cc, tip + np.array([0.0, 0.0, TOOL_LEN]))]
+    return all(r[2] for r in rs), max(abs(r[0]) for r in rs), max(abs(r[1]) for r in rs)
+
+
 def obbs_world(cc):
-    """Cac khoi (hop co huong quanh z) cua cay chu L: [(ten, tam(3), nua canh(3), yaw rad)], toa do THUC."""
-    foot = np.array([cc.foot_x, cc.foot_y])
-    u, yaw = arm_dir(cc)
-    h = cc.height
-    out = [('cam_base', np.array([*foot, 5.0]), np.array([60.0, 60.0, 5.0]), 0.0),
-           ('cam_pole', np.array([*foot, h / 2]), np.array([cc.pole / 2, cc.pole / 2, h / 2]), 0.0)]
-    mid = foot + u * (cc.pole / 2 + cc.arm_len / 2)          # tru nhua bat dau tu mat ben cot nhom
-    out.append(('cam_arm', np.array([*mid, h - cc.arm / 2]), np.array([cc.arm_len / 2, cc.arm / 2, cc.arm / 2]), yaw))
-    hx, hy, hz = cc.head
-    cam = camera_center_xy(cc)
-    out.append(('cam_head', np.array([*cam, h - cc.arm / 2]), np.array([hx / 2, hy / 2, hz / 2]), yaw))  # tam cao = tam tru nhua
-    # doan noi ngang: tu truc tru nhua toi tam camera (dai head_off), cung tiet dien tru nhua
-    n = np.array([-u[1], u[0]])
-    ctr = mid + u * cc.head_along + n * (cc.head_off / 2)
-    out.append(('cam_link', np.array([*ctr, h - cc.arm / 2]), np.array([cc.arm / 2, cc.head_off / 2, cc.arm / 2]), yaw))
-    return out
+    """Cac khoi (hop co huong day du) cua cot + camera: [(ten, tam(3), nua canh(3), R 3x3)], toa do THUC."""
+    foot = np.array([cc.cam_x, cc.cam_y])
+    ztop = cc.cam_z - cc.pole_gap
+    w, h, d = cc.head
+    I3 = np.eye(3)
+    return [('cam_base', np.array([*foot, 5.0]), np.array([60.0, 60.0, 5.0]), I3),
+            ('cam_pole', np.array([*foot, ztop / 2]), np.array([cc.pole / 2, cc.pole / 2, ztop / 2]), I3),
+            ('cam_head', cam_pos(cc), np.array([d / 2, w / 2, h / 2]), cam_frame(cc))]
 
 
 def dim_segments(cc):
-    """Cac doan do hien thi tuy chon (he THUC, mm): [(ma, p0, p1, mau, nhan)].
-    Do dai tinh theo khoang cach 3D giua 2 dau. Tam tru nhom / tru nhua lay o CUNG do cao voi tam camera.
-    'cam_to_pole' di tu tam tru nhom toi diem tren truc tru nhua gan camera nhat (doc tru nhua), ghep voi 'cam_to_arm' (ngang) tao chu L."""
-    u, _ = arm_dir(cc)
-    h = cc.height
-    zc = h - cc.arm / 2                                     # do cao tam tru nhua = tam camera
-    foot = np.array([cc.foot_x, cc.foot_y])
-    cam = camera_center_xy(cc)
-    arm_c = foot + u * (cc.pole / 2 + cc.arm_len / 2 + cc.head_along)   # tam tru nhua (diem gan camera nhat tren truc)
-    c3, a3, p3 = np.array([*cam, zc]), np.array([*arm_c, zc]), np.array([*foot, zc])
-    side = foot - u * (cc.pole / 2 + 25.0)                  # canh cot, phia xa tay: do cao khong bi che trong hop cot
-    # (ma, p0, p1, mau, dz): dz > 0 = ve duong kich thuoc doi len cao dz (khong bi che trong than), kem 2 duong dong tro vao 2 dau
-    segs = [('cam_to_arm', c3, a3, '#e11d48', 70.0),
-            ('cam_to_pole', a3, p3, '#0891b2', 40.0),          # theo phuong tru nhua (thanh phan doc), khong phai duong cheo
-            ('pole_h', np.array([*side, 0.0]), np.array([*side, h]), '#65a30d', 0.0),
-            ('cam_down', c3, np.array([*cam, 0.0]), '#f59e0b', 0.0)]
-    out = []
-    for k, p0, p1, col, dz in segs:
-        text = f'{np.linalg.norm(p1 - p0):.1f} mm'
-        if dz > 0:
-            up = np.array([0.0, 0.0, max(dz, h + dz - zc)])   # dua len tren dinh tay (h) it nhat dz
-            q0, q1 = p0 + up, p1 + up
-            out += [(k, q0, q1, col, text), (k + '_e0', p0, q0, col, ''), (k + '_e1', p1, q1, col, '')]
-        else:
-            out.append((k, p0, p1, col, text))
-    return out
-
-
-def arm_dir(cc):
-    """(vector don vi huong tru nhua, yaw rad) theo yaw_deg."""
-    yaw = float(np.radians(cc.yaw_deg))
-    return np.array([np.cos(yaw), np.sin(yaw)]), yaw
-
-
-def camera_center_xy(cc):
-    """Tam than webcam (x, y THUC): tam tru nhua + head_along doc tru + head_off ngang (phia +n = (-u_y, u_x))."""
-    u, _ = arm_dir(cc)
-    n = np.array([-u[1], u[0]])
-    return np.array([cc.foot_x, cc.foot_y]) + u * (cc.pole / 2 + cc.arm_len / 2 + cc.head_along) + n * cc.head_off
+    """Cac doan do hien thi tuy chon (he THUC, mm): [(ma, p0, p1, mau, nhan)]: cao cot, tia xuong ban, tam camera -> tam ga (ngang)."""
+    c = cam_pos(cc)
+    rc = tool_rack.load_cfg()
+    side = np.array([cc.cam_x + cc.pole / 2 + 25.0, cc.cam_y])
+    gx = np.array([rc.cx, rc.cy, cc.cam_z])
+    segs = [('pole_h', np.array([*side, 0.0]), np.array([*side, cc.cam_z - cc.pole_gap]), '#65a30d'),
+            ('cam_down', c, np.array([c[0], c[1], 0.0]), '#f59e0b'),
+            ('cam_to_rack', c, gx, '#e11d48')]
+    return [(k, p0, p1, col, f'{np.linalg.norm(p1 - p0):.1f} mm') for k, p0, p1, col in segs]
 
 
 def obbs_cad(cfg, cc):
-    """Nhu obbs_world nhung trong he CAD (Y lat): yaw doi dau."""
-    return [(n, cfg.from_world(c), h, y * cfg.y_sign) for n, c, h, y in obbs_world(cc)]
+    """Nhu obbs_world nhung trong he CAD (Y lat): R_cad = F R F, F = diag(1, y_sign, 1)."""
+    F = np.diag([1.0, cfg.y_sign, 1.0])
+    return [(n, cfg.from_world(c), h, F @ R @ F) for n, c, h, R in obbs_world(cc)]
 
 
 def box_dist(W, obb):
     """Khoang cach (mm) tu moi diem W (n, 3, he CAD) toi hop obb (>= 0; 0 = trong hop / cham)."""
-    _, c, half, yaw = obb
-    ca, sa = np.cos(-yaw), np.sin(-yaw)
-    d = W - c
-    loc = np.stack([d[:, 0] * ca - d[:, 1] * sa, d[:, 0] * sa + d[:, 1] * ca, d[:, 2]], axis=1)
+    _, c, half, R = obb
+    loc = (W - c) @ R
     return np.linalg.norm(np.maximum(np.abs(loc) - half, 0.0), axis=1)
 
 
-def meshes_cad(cfg, cc):
-    """[(ten, pv mesh, mau)] trong he CAD de ve trong GUI (cot, doan tim, dau camera, ong kinh, khung vung nhin, cham den)."""
+def meshes_cad(cfg, cc, prefix=''):
+    """[(ten, pv mesh, mau)] trong he CAD de ve trong GUI: de, cot, than camera, ong kinh, truc quang, hinh thap tam nhin."""
     out = []
-    colors = {'cam_base': '#374151', 'cam_pole': '#4b5563', 'cam_arm': '#7e22ce', 'cam_head': '#111827', 'cam_link': '#1f2937'}
-    for name, c, half, yaw in obbs_cad(cfg, cc):
-        m = pv.Cube(center=c, x_length=2 * half[0], y_length=2 * half[1], z_length=2 * half[2])
-        m.rotate_z(np.degrees(yaw), point=c, inplace=True)
-        out.append((name, m, colors[name]))
-    cen = view_center(cc)
-    cam = camera_center_xy(cc)
-    lens_c = cfg.from_world(np.array([cam[0], cam[1], cc.height - cc.arm / 2 - cc.head[2] / 2 - 6.0]))
-    out.append(('cam_lens', pv.Cylinder(center=lens_c, direction=(0, 0, 1), radius=14.0, height=12.0), '#38bdf8'))
-    pts = [cfg.from_world(np.array([x, y, 2.0])) for x, y in list(cc.corners) + [cc.corners[0]]]
-    out.append(('cam_fov', pv.lines_from_points(np.array(pts)), '#0ea5e9'))
-    out.append(('cam_dot', pv.Sphere(radius=7.0, center=cfg.from_world(np.array([cen[0], cen[1], 4.0]))), '#111111'))
+    colors = {'cam_base': '#374151', 'cam_pole': '#4b5563', 'cam_head': '#111827'}
+    for name, c, half, R in obbs_cad(cfg, cc):
+        m = pv.Cube(center=(0, 0, 0), x_length=2 * half[0], y_length=2 * half[1], z_length=2 * half[2])
+        M = np.eye(4)
+        M[:3, :3], M[:3, 3] = R, c
+        m.transform(M, inplace=True)
+        out.append((prefix + name, m, colors[name]))
+    Rw = cam_frame(cc)
+    f, ey, ez = Rw[:, 0], Rw[:, 1], Rw[:, 2]
+    O = lens_point(cc)
+    out.append((prefix + 'cam_lens', pv.Cylinder(center=cfg.from_world(O), direction=cfg.from_world(f), radius=14.0, height=6.0), '#38bdf8'))
+    L = 450.0                                              # chieu dai ve hinh thap / truc quang (chi de nhin)
+    th, tv = np.tan(np.radians(cc.fov_h_deg / 2)), np.tan(np.radians(cc.fov_v_deg / 2))
+    cs = [O + L * (f + sh * th * ey + sv * tv * ez) for sh, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    pts = np.array([cfg.from_world(p) for p in [O, *cs]])
+    cells = [2, 0, 1, 2, 0, 2, 2, 0, 3, 2, 0, 4, 2, 1, 2, 2, 2, 3, 2, 3, 4, 2, 4, 1]
+    out.append((prefix + 'cam_fov', pv.PolyData(pts, lines=np.array(cells)), '#0ea5e9'))
+    out.append((prefix + 'cam_axis', pv.lines_from_points(np.array([cfg.from_world(O), cfg.from_world(O + L * f)])), '#ef4444'))
     return out
-
-
-# ------------------------------------------------------------------ IK (bo rang buoc sinh quy dao) ----
-def relaxed_issue(cfg, q):
-    """'' neu q dat gioi han mem + q3+q4 + vuon ra sau (KHONG tinh [generation_limits]); nguoc lai la ly do."""
-    q = np.asarray(q, float)
-    if np.any(q < cfg.soft_min - 1e-9) or np.any(q > cfg.soft_max + 1e-9):
-        return 'ngoai gioi han mem'
-    if q[2] + q[3] < cfg.q34_min - 1e-9:
-        return 'q3 + q4 qua nho'
-    if cfg.reach_enabled and cfg.reach_back(q) < -cfg.back_margin - 1e-9:
-        return 'vuon ra sau qua muc'
-    return ''
-
-
-def check_solutions(cfg, robot, cc, z=None, pitch=0.0, relax_gen=True):
-    """Cac nghiem khop THUC (rad) dua mui ve tu the kiem. Mac dinh BO [generation_limits] (nguoi dung chon lai 2026-11-29); relax_gen=False thi giu."""
-    p = tip_pose(cc, z)
-    sols = []
-    for s in robot.ik_all(cfg.from_world(p), pitch).values():
-        if s is None:
-            continue
-        q = cfg.dh_to_joint(s)
-        if not relaxed_issue(cfg, q) and (relax_gen or not generation_excess(cfg, q)):
-            sols.append(q)
-    return sols
-
-
-def generation_excess(cfg, q):
-    """Cac khop vuot [generation_limits] (de bao dong): [(chi so khop 1..4, goc do, gioi han do)]."""
-    if cfg.gen_max is None:
-        return []
-    return [(i + 1, float(np.degrees(q[i])), float(np.degrees(cfg.gen_max[i]))) for i in range(len(q))
-            if q[i] > cfg.gen_max[i] + 1e-9]
 
 
 def tool_dir(robot, cfg, q):
     """Huong truc dung cu (vector don vi, he CAD) tai khop THUC q, huong ra mui khoan."""
     return robot.frames(cfg.joint_to_dh(q))[-1][:3, 2].copy()
+
+
+# ------------------------------------------------------------------ so sanh trang thai + de xuat ----
+STAGES = {'pre_release': 'trước khi nhả dao', 'post_release': 'sau khi nhả dao',
+          'pre_load': 'trước khi nạp dao', 'post_load': 'sau khi nạp dao', 'single': 'kiểm dao đang gắn'}
+FAULTS = [('none', 'Không (bình thường)'),
+          ('release_fail', 'Không nhả được dao (dao còn trên spindle sau khi nhả)'),
+          ('load_fail', 'Không nạp được dao (spindle trống sau khi nạp)'),
+          ('new_empty', 'Lỗ cần nạp thực tế trống (không có dao)'),
+          ('wrong_tool', 'Nạp nhầm dao (camera thấy dao khác)')]
+
+
+def compare_state(e_held, e_occ, seen_held, seen_occ, k):
+    """So trang thai MONG DOI voi QUAN SAT tai diem dung o lo k. -> [(ma_loi, mo ta)]; rong = khop.
+    ma_loi: spindle_has_tool / spindle_empty / spindle_wrong / slot_empty / slot_full."""
+    bad = []
+    if e_held < 0 and seen_held >= 0:
+        bad.append(('spindle_has_tool', f'mong đợi spindle trống, camera thấy dao G{seen_held + 1} trên spindle'))
+    elif e_held >= 0 and seen_held < 0:
+        bad.append(('spindle_empty', f'mong đợi dao G{e_held + 1} trên spindle, camera thấy spindle trống'))
+    elif e_held >= 0 and seen_held != e_held:
+        bad.append(('spindle_wrong', f'mong đợi dao G{e_held + 1} trên spindle, camera thấy dao khác (G{seen_held + 1})'))
+    if (k in e_occ) and (k not in seen_occ):
+        bad.append(('slot_empty', f'mong đợi lỗ G{k + 1} có dao, camera thấy lỗ trống'))
+    elif (k not in e_occ) and (k in seen_occ):
+        bad.append(('slot_full', f'mong đợi lỗ G{k + 1} trống, camera thấy lỗ có dao'))
+    return bad
+
+
+def propose(stage, codes, k, others, dwell_s):
+    """Danh sach DE XUAT thay doi quy trinh (tu bang co dinh, khong phai ket qua thi giac). others = cac lo con dao (khong tinh lo k)."""
+    s = set(codes)
+    kk = f'G{k + 1}'
+    alt = ', '.join(f'G{j + 1}' for j in sorted(others)) or 'không còn lỗ nào có dao'
+    out = []
+    if 'spindle_has_tool' in s and stage == 'post_release':
+        out += [f'KHÔNG đi tiếp sang nạp dao: spindle còn dao, nạp thêm sẽ va / hỏng dao.',
+                f'Thử nhả lại: hạ vào lỗ {kk}, quay NGƯỢC lâu hơn (đang {dwell_s:g} s → {2 * dwell_s:g} s), rồi rút lên và chụp lại.',
+                f'Nếu lỗ {kk} đã có dao khác hoặc chốt kẹt: đổi sang lỗ trống khác để nhả.',
+                'Sau 2 lần thử vẫn lỗi: về home, dừng chu trình, gọi người kiểm tra collet / lực kẹp.']
+    if 'slot_empty' in s and stage == 'post_release':
+        out += [f'Lỗ {kk} không giữ dao sau khi nhả: kiểm tra dao có rơi ngoài lỗ không, rồi hạ sâu hơn (giảm "Độ cao cắm") khi nhả.']
+    if 'spindle_empty' in s and stage == 'post_load':
+        out += [f'Thử nạp lại: hạ vào lỗ {kk}, quay THUẬN lâu hơn (đang {dwell_s:g} s → {2 * dwell_s:g} s), rút lên và chụp lại.',
+                f'Nếu lỗ {kk} vẫn còn dao sau khi rút: hạ sâu hơn (giảm "Độ cao cắm") rồi nạp lại.',
+                'Sau 2 lần thử vẫn lỗi: về home, dừng chu trình, gọi người kiểm tra.']
+    if 'spindle_wrong' in s and stage == 'post_load':
+        out += ['Camera thấy dao khác dao cần nạp: nhả dao này vào ĐÚNG lỗ trống của nó, kiểm tra thứ tự dao trên gá, rồi nạp lại dao đúng.',
+                'Không chạy khoan với dao sai: dừng chu trình cho tới khi người xác nhận.']
+    if 'slot_full' in s and stage == 'post_load':
+        out += [f'Lỗ {kk} vẫn còn dao sau khi nạp: coi như nạp chưa thành công, thử nạp lại hoặc dùng dao ở lỗ khác.']
+    if 'slot_empty' in s and stage == 'pre_load':
+        out += [f'Lỗ {kk} thực tế trống: BỎ bước hạ xuống lỗ {kk} (hạ vào lỗ trống sẽ không nạp được dao).',
+                f'Đổi sang lỗ còn dao: {alt}.',
+                f'Hoặc cập nhật bảng "dao đang gắn trên gá" cho khớp thực tế rồi lập lại quỹ đạo.',
+                'Không cho phép nạp tiếp cho tới khi người xác nhận.']
+    if 'spindle_has_tool' in s and stage == 'pre_load':
+        out += ['Spindle còn dao trước khi nạp: quay lại bước nhả (xem đề xuất ở điểm "sau khi nhả"), không hạ xuống lỗ nạp.']
+    if 'spindle_empty' in s and stage in ('pre_release', 'single'):
+        out += ['Spindle không có dao như dự kiến: bỏ bước nhả, cập nhật trạng thái "dao đang gắn" = Trống rồi lập lại quỹ đạo (chỉ nạp).']
+    if 'spindle_wrong' in s and stage in ('pre_release', 'single'):
+        out += [f'Dao trên spindle khác dao đã khai báo: sửa lại "dao đang gắn" cho khớp, hoặc nhả đúng lỗ của dao thật.']
+    if 'slot_full' in s and stage == 'pre_release':
+        out += [f'Lỗ {kk} đã có dao khác: không nhả vào lỗ này; chọn lỗ trống khác ({alt} là các lỗ đang có dao).']
+    if not out:
+        out = ['Dừng chu trình, về home, gọi người kiểm tra.']
+    return out
 
 
 # ------------------------------------------------------------------ khe ho ----
@@ -248,7 +266,7 @@ def robot_parts(robot, cfg, n=N_PTS):
 
 
 def move_clearance(robot, cfg, cc, parts, tr, step=20):
-    """Khe ho nho nhat (mm) giua cac part robot va cay camera doc 1 quy dao tr (Trajectory). -> (khe ho, part, t)."""
+    """Khe ho nho nhat (mm) giua cac part robot va cot / than camera doc 1 quy dao tr (Trajectory). -> (khe ho, part, t)."""
     obbs = obbs_cad(cfg, cc)
     idx = np.unique(np.append(np.arange(0, len(tr.t), step), len(tr.t) - 1))
     best = (np.inf, '', 0.0)
@@ -261,69 +279,3 @@ def move_clearance(robot, cfg, cc, parts, tr, step=20):
                 if d < best[0]:
                     best = (d, f'{name} / {ob[0]}', float(tr.t[i] - tr.t[0]))
     return best
-
-
-# ------------------------------------------------------------------ duong thang toi / tu camera ----
-def relaxed_ik(cfg, robot, q_start):
-    """Giong trajectory.ik_solver nhung chi kiem relaxed_issue (BO [generation_limits]); chon nghiem gan nghiem truoc."""
-    state = {'q': np.asarray(q_start, float)}
-
-    def ik(p, pitch):
-        best = None
-        for s in robot.ik_all(cfg.from_world(p), pitch).values():
-            if s is None:
-                continue
-            qj = cfg.dh_to_joint(s)
-            if relaxed_issue(cfg, qj):
-                continue
-            d = np.sum(((qj - state['q'] + np.pi) % (2 * np.pi) - np.pi) ** 2)
-            if best is None or d < best[0]:
-                best = (d, qj)
-        if best is None:
-            return None
-        state['q'] = best[1]
-        return best[1]
-    return ik
-
-
-def relaxed_line(P, q0, p1, pitch1, name, k=1.0, rev=False):
-    """Duong thang Descartes cua mui tu q0 toi p1, pitch doi tu pitch hien tai -> pitch1 theo s**k (k=1: tuyen tinh; rev=True: doi nhanh o dau, 1-(1-s)**k); IK BO [generation_limits].
-    Tra Move (problems chua kiem: goi lai kiem tra o noi dung). ValueError neu IK that bai doc duong."""
-    from dataclasses import replace  # noqa: F401
-    from . import trajectory as tj
-    from .planner import Move, seg_dist
-    cfg, robot, pl = P.cfg, P.robot, P.plan
-    p0 = P.tip(q0)
-    pitch0 = float(robot.fk(cfg.joint_to_dh(q0))[1])
-    p1 = np.asarray(p1, float)
-    L = float(np.linalg.norm(p1 - p0))
-
-    def f(sg):
-        u = sg / L
-        w = 1.0 - (1.0 - u) ** k if rev else u ** k
-        return p0 + (p1 - p0) * u, pitch0 + (pitch1 - pitch0) * w
-    tr = tj.cartesian((L, f), P.lim, relaxed_ik(cfg, robot, q0), pl.profile)
-    v, tip = P.tip_speed(tr)
-    dev = float(seg_dist(tip, p0, p1).max())
-    m = Move(name, 'Thang ' + pl.profile, tr, info=dict(L=float(np.linalg.norm(p1 - p0)), vtip=float(v.max()), p0=p0, p1=p1,
-                                                         k=tj.check(tr, P.lim_full)['k'], straight=dev))
-    m.problems = []
-    if dev > pl.straight_tol:
-        m.problems.append(f'duong di lech duong thang ly tuong {dev:.2f} mm > {pl.straight_tol:g} mm')
-    return m
-
-
-STAGE_LAT = 20.0      # mm: diem cho cach diem chup theo phuong ngang vuong goc truc dao (quet 2026-11-29: khe ho tot nhat)
-
-
-def stage_point(P, cc, qc, lat=STAGE_LAT):
-    """(p_cho THUC, q_cho) cho kieu 'duong thang' toi camera: lech `lat` mm ngang vuong goc truc dao so voi diem chup, cung pitch 0.
-    q_cho chon nghiem gan qc. ValueError neu IK that bai."""
-    cfg, robot = P.cfg, P.robot
-    p1 = tip_pose(cc)
-    d = cfg.to_world(tool_dir(robot, cfg, qc)) - cfg.to_world(np.zeros(3))
-    ps = p1 + lat * np.array([-d[1], d[0], 0.0])
-    q = relaxed_ik(cfg, robot, qc)(ps, 0.0)
-    if q is None:
-        raise ValueError('khong co nghiem IK cho diem cho truoc camera (mui ngang)')
-    return ps, q

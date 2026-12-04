@@ -136,7 +136,7 @@ Thứ tự **trục**: Axis 1 = J2, Axis 2 = J1, Axis 3 = J4, Axis 4 = J3. Giá 
 ### C5. Chuẩn bị phía PC
 
 1. `config.ini`: `name = D`, `override_max = 0.25`, `speed_limit_pps` bậc D (đã đặt), `[soft_limits]` J2 theo C4. Không dùng `--allow-fast`.
-2. **Giới hạn hiện hành của PC cắt bớt tầm D** *(đã đọc [11](11_limit.md); chưa thử từng lệnh)*: `[reach_limit] back_margin_mm = 125.3` và `[generation_limits] max_deg = none, 30, 80, 80` làm q2 thực tế chỉ tới khoảng +30° (phía sau); `z_min_mm = 50`; q3 + q4 ≥ 0. Nghĩa là **J2 +105° của QD75 không với tới được từ `ptp_list.py`**, trừ khi nới các giới hạn này (không nên, chưa kiểm mô-men / cáp). Test J2 phía âm (−112°) và các khớp khác; ghi rõ vùng nào chưa test.
+2. **Giới hạn hiện hành của PC cắt bớt tầm D** *(đã đọc [11](11_limit.md); chưa thử từng lệnh)*: `[reach_limit] back_margin_mm = 125.3` và `[generation_limits] max_deg = none, 30, 80, 120` (q4 đổi 2026-12-01) làm q2 thực tế chỉ tới khoảng +30° (phía sau); `z_min_mm = 50`; q3 + q4 ≥ 0. Nghĩa là **J2 +105° của QD75 không với tới được từ `ptp_list.py`**, trừ khi nới các giới hạn này (không nên, chưa kiểm mô-men / cáp). Test J2 phía âm (−112°) và các khớp khác; ghi rõ vùng nào chưa test.
 3. Mọi quỹ đạo phải qua: mô phỏng giả lập (không `--real`) → tab XEM TRƯỚC (đọc góc lớn nhất tay, vì bậc D không có cảnh báo ±45°) → mới `--real --confirm-home`.
 4. Lệnh thật (theo [05](05_CACH_CHAY.md) C4): `ptp_list.py --joints "..." --override 0.25 --real --confirm-home`. **Không dùng `plc_job.py`.** Đóng GX monitor, `plc_cli`, GUI "PLC thật" (PLC chỉ cho 1 kết nối MC).
 

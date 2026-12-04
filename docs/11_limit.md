@@ -4,6 +4,10 @@ Lập ngày 2026-11-27 bằng cách **đọc** `PC_Code/config.ini`, `PC_Code/ro
 
 > **Cập nhật mới nhất (2026-11-27, theo yêu cầu người vận hành): PC đã đổi sang bậc D để kiểm bằng tab XEM TRƯỚC trước khi chạy thật.** `[safety_tier] name = D`, `[soft_limits]` = `-170,-115,-35,-35` / `170,108,175,175`, `[drive] speed_limit_pps = 210000, 131250, 175000, 18000`. **OVERRIDE LUÔN DÙNG 0,25**: `override_max = 0.25` (không nâng lên 1,0), mô phỏng xung mặc định 25 %. **[Lỗi thời: đến 2026-11-30 ảnh GX Works2 cho thấy Pr.8, Pr.12, Pr.13, Pr.15 trên QD75 đã bậc D, xem mục 3a; PA11/PA12/PC01 chưa kiểm] Thiết bị (Pr.8, Pr.12/13 ±45°, PA11/PA12/PC01) vẫn ở bậc B**, nên quỹ đạo vượt ±45° sẽ bị QD75 chặn; cảnh báo "rộng hơn ±45°" của tab XEM TRƯỚC chỉ hiện khi bậc là B. Các mục "bậc B" bên dưới là giá trị cũ / phía thiết bị. Bản cũ ghi ngay dưới đây đã lỗi thời:
 >
+> **Đổi 2026-12-01:** `[generation_limits] max_deg` q4 80 → **120°** (`none, 30, 80, 120`); `[soft_limits] min_deg` q3 từng đổi −35 → −60 → −27, nay **−36°** (`-170, -115, -36, -35`) theo ràng buộc khoảng cách mesh bên dưới. Không đổi `speed_limit_pps`, `[safety_tier]`.
+>
+> **Ràng buộc khoảng cách mesh ≥ 20 mm (2026-12-01, ngưỡng đổi từ 30 mm theo yêu cầu):** đo trên mesh ROBOT_3 (cặp K2–K4, bước 1°, ngưỡng dùng 21 mm = 20 + 1 mm bù lấy mẫu). Khoảng cách tốt nhất đạt được theo q3: 34,6 mm (≥ −21°), 27,7 (−31°), 22,1 (−36°), 20,9 (−37°), 17,1 (−40°), 10,6 (−45°), 3,3 (−60°). **`[soft_limits] min_deg` q3 = −36°** (ngưỡng 30 mm thì −27°). Bảng `q4_floor_q3_deg / q4_floor_deg` (q3 −36…12°) cho q4 tối thiểu: 43° (q3 = −36), 33° (−30), 20° (−21), 0° (0), −10° (10), −16° (≥ 12); áp ở `Config.within_limits` (IK, planner, ptp_list), thanh trượt GUI, workspace. Chỉ áp cho cặp không kề nhau; cặp kề nhau (đế–K1, K1–K2, K2–K3, K3–K4) luôn chạm ở khớp nên giữ quy tắc không xuyên. Vùng khoan: vành r 345…495, hình chữ nhật **394 × 88 mm = 347 cm²** (tâm (0, 399)), 0 / 189 điểm lỗi, K2–K4 nhỏ nhất 23,5 mm. Chỉ kiểm ở PC, chưa kiểm trên máy; QD75 Pr.12 J3 còn −35° nên chặn q3 từ −36 đến −35°.
+>
 > **Đã trả về bậc B (2026-11-27, đã được thay bằng ghi chú trên):** `[soft_limits] min_deg / max_deg` từng được đặt tạm ở **bậc D** (`-170,-115,-35,-35` / `170,108,175,175`) để xem workspace và khảo sát, rồi đã sửa lại `-44,-44,-44,-44` / `44,44,44,44`. Không còn giá trị tạm nào. Ba thay đổi còn lại cùng ngày (`z_min_mm`, `back_margin_mm`, `[generation_limits]`) là **vĩnh viễn** theo yêu cầu. Bản sao lưu trước các thay đổi: `_backup/config.ini.2026-11-27.truoc_sua_limit.bak`.
 
 Nguồn gốc các số: `config.ini` là nguồn cho phía PC; `Safety.md` 8.4a là bảng khuyến nghị cho QD75 (chưa kiểm chứng trên máy). Khi đổi bậc phải đổi đồng thời nhiều nơi (xem mục 6).
@@ -19,7 +23,7 @@ Nguồn gốc các số: `config.ini` là nguồn cho phía PC; `Safety.md` 8.4a
 | | `q34_min_deg` | `0` | Ràng buộc q3 + q4 ≥ 0: spindle không gập vào LINK2 |
 | | `z_min_mm` | `50` (đổi vĩnh viễn 2026-11-27, trước là `0`) | Mọi khâu và mũi dao phải cao hơn mặt bàn ≥ 50 mm (hệ thế giới, z = 0 là mặt bàn). Hệ quả: mũi dao không xuống tới phôi trên bàn nên chu kỳ khoan thấp hơn 50 mm sẽ bị chặn |
 | `[reach_limit]` | `enabled` / `back_margin_mm` | `true` / `125.3` (đổi vĩnh viễn 2026-11-27, trước là `30`) | Khuỷu J3, cổ tay J4, mũi dao không nằm sau trục J1 quá 125,3 mm (≈ q2 ngả sau ≤ 30°; trước đây ≤ 12,2°) |
-| `[generation_limits]` | `enabled` / `max_deg` | `true` / `none, 30, 80, 80` (đổi vĩnh viễn 2026-11-27, trước là `none, 0, 80, 80`) | Giới hạn thêm khi sinh quỹ đạo, IK, điểm ngẫu nhiên: q2 ≤ 30°, q3 ≤ 80°, q4 ≤ 80° |
+| `[generation_limits]` | `enabled` / `max_deg` | `true` / `none, 30, 80, 120` (q4 max 80 → **120** đổi 2026-12-01 theo yêu cầu để mở vùng làm việc khoan; q2 30 đổi vĩnh viễn 2026-11-27, trước là `none, 0, 80, 80`) | Giới hạn thêm khi sinh quỹ đạo, IK, điểm ngẫu nhiên: q2 ≤ 30°, q3 ≤ 80°, q4 ≤ 120° |
 | `[joint_limits]` | `min_deg` / `max_deg` | ±180° cả 4 khớp | Chế độ "chưa giới hạn", **không phải** giới hạn thật |
 
 ### Các bậc giới hạn mềm (`config.ini` dòng 88–91)
@@ -28,7 +32,7 @@ Nguồn gốc các số: `config.ini` là nguồn cho phía PC; `Safety.md` 8.4a
 |---|---|---|---|
 | A | -14, -14, -14, -14 | 14, 14, 14, 14 | Chạy thử lần đầu (QD75 ±15°) |
 | B (đợt chạy thật trước) | -44, -44, -44, -44 | 44, 44, 44, 44 | Nằm trong giới hạn QD75 ±45° |
-| **D (hiện hành ở PC; thiết bị báo bậc D 2026-11-30, chưa kiểm)** | -170, -115, -35, -35 | 170, 108, 175, 175 | Vận hành, `enabled` true hoặc false. Bậc C chưa có hàng riêng trong `config.ini` |
+| **D (hiện hành ở PC; thiết bị báo bậc D 2026-11-30, chưa kiểm)** | -170, -115, **-60**, -35 (q3 từ -35 đổi 2026-12-01, xem dưới) | 170, 108, 175, 175 | Vận hành, `enabled` true hoặc false. Bậc C chưa có hàng riêng trong `config.ini` |
 
 ### Nơi code áp các giới hạn này (đã đọc)
 

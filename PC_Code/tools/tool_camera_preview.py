@@ -148,6 +148,10 @@ def build(P, a):
 
 
 def main():
+    # KHOA 2026-12-01: cong cu nay thuoc quy trinh camera CU (mui nam ngang tai (430,-350,450), bo [generation_limits]).
+    # camera_check da doi sang camera moi (cot (600,0), nghieng 50 do, kiem tai 4 diem dung tren go). Chua port -> khong chay (ke ca --real).
+    sys.exit("tool_camera_preview.py LOI THOI: camera da doi (cot (600,0), nghieng 50 do, kiem tai diem cho tren lo). "
+             "Dung tab VAN HANH de mo phong; chua co lenh xem truoc moi cho ptp_list / --real. Xem docs/ga_dao.md muc 6g.")
     ap = argparse.ArgumentParser(description="Xem truoc GIA LAP: thay dao -> kiem camera -> ve home (khong noi PLC that)")
     ap.add_argument("--old", type=int, default=0, choices=range(0, 5), help="dao dang gan: 0 = trong (mac dinh), 1..4 = G1..G4")
     ap.add_argument("--new", type=int, default=2, choices=range(1, 5), help="dao can nap: 1..4 (mac dinh 2)")

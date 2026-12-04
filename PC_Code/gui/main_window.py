@@ -220,7 +220,8 @@ class MainWindow(QtWidgets.QMainWindow):
         shared = [a for a, _ in self.link_actors] + [self.target, self.trail_actor]
         shared += self._add_tool_rack(pl)
         shared += self._add_camera(pl)
-        self._add_camera_dims(pl)                        # do dai camera (tuy chon, mac dinh an)
+        shared += self._add_work_area(pl)
+        self._add_camera_dims(pl)                       # do dai camera (tuy chon, mac dinh an)
 
         for idx, title in views:
             pl.subplot(idx)
@@ -265,17 +266,53 @@ class MainWindow(QtWidgets.QMainWindow):
             print(f'[tool_rack] bo qua: {e}')
             return []
 
+    def _add_work_area(self, pl):
+        """Vung lam viec khoan: gia hinh binh hanh + khoi lam viec phia tren + 4 nhan goc. Loi -> bo qua."""
+        self.work_area_actors = []
+        try:
+            from robot import work_area
+            wc = work_area.load_cfg()
+            if not wc.enabled:
+                return []
+            for name, m, color, op, is_line in work_area.meshes_cad(self.cfg, wc):
+                kw = dict(line_width=3, lighting=False) if is_line else dict(opacity=op, smooth_shading=False)
+                self.work_area_actors.append(pl.add_mesh(m, color=color, name=name, pickable=False, **kw))
+            top = work_area.corners(wc)
+            lab = self.cfg.from_world(np.column_stack([top, np.full(4, wc.fixture_h + wc.volume_h + 12.0)]))
+            self.work_area_actors.append(pl.add_point_labels(
+                lab, [f'V{k + 1}' for k in range(4)], text_color='#1b6f1b', font_size=12, bold=True, shape_color='white',
+                shape_opacity=0.7, show_points=False, always_visible=True, name='wa_labels', pickable=False, render=False))
+            return list(self.work_area_actors)
+        except Exception as e:                                     # noqa: BLE001
+            print(f'[work_area] bo qua: {e}')
+            return []
+
+    def set_work_area(self, on):
+        for a in getattr(self, 'work_area_actors', []):
+            a.SetVisibility(bool(on))
+        self.plotter.render()
+
     def _add_camera(self, pl):
         """Camera kiem tra mui khoan (cay chu L, khung vung nhin xanh nuoc, cham den tam anh). Loi -> bo qua, khong lam hong GUI."""
         try:
             from robot import camera_check
             cc = camera_check.load_cfg()
-            if not cc.enabled:
+            ccw = camera_check.load_work_cfg()
+            cams = ([(cc, '')] if cc.enabled else []) + ([(ccw, 'w_')] if ccw is not None else [])
+            if not cams:
                 return []
             actors = []
-            for name, m, color in camera_check.meshes_cad(self.cfg, cc):
-                kw = dict(line_width=3) if m.n_lines else dict(smooth_shading=True, specular=0.2)
-                actors.append(pl.add_mesh(m, color=color, name=name, pickable=False, **kw))
+            if not hasattr(self, 'cam_fov_actors'):
+                self.cam_fov_actors = []
+            for c, pre in cams:                                     # camera gia dao + camera vung khoan (2 camera cung luc)
+                for name, m, color in camera_check.meshes_cad(self.cfg, c, pre):
+                    kw = dict(line_width=3) if m.n_lines else dict(smooth_shading=True, specular=0.2)
+                    a = pl.add_mesh(m, color=color, name=name, pickable=False, **kw)
+                    if name in (pre + 'cam_fov', pre + 'cam_axis'):    # tam nhin: tuy chon, mac dinh an
+                        a.SetVisibility(bool(getattr(self, 'cam_fov_on', False)))
+                        self.cam_fov_actors.append(a)
+                    else:
+                        actors.append(a)
             return actors
         except Exception as e:                                     # noqa: BLE001
             print(f'[camera] bo qua: {e}')
@@ -313,6 +350,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 a.SetVisibility(False)
         except Exception as e:                                     # noqa: BLE001
             print(f'[camera dims] bo qua: {e}')
+
+    def set_cam_fov(self, on):
+        self.cam_fov_on = bool(on)
+        for a in getattr(self, 'cam_fov_actors', []):
+            a.SetVisibility(self.cam_fov_on)
+        self.plotter.render()
 
     def set_cam_dims(self, on):
         for a in getattr(self, 'cam_dim_actors', []):
@@ -961,7 +1004,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ws_box = QtWidgets.QComboBox()
         self.ws_box.addItems(['Workspace: ẩn', 'Workspace: chưa giới hạn ([joint_limits])',
                               'Workspace: giới hạn mềm + vùng cấm đế / bàn',
-                              'Workspace: + ràng buộc sinh quỹ đạo (q2, q3, q4 tối đa; không vươn ra sau)'])
+                              'Workspace: + ràng buộc sinh quỹ đạo (q2, q3, q4 tối đa; không vươn ra sau)',
+                              'Workspace: mũi thẳng đứng (pitch −90°), giới hạn mềm + vùng cấm',
+                              'Workspace: mũi thẳng đứng (pitch −90°), chưa giới hạn ([joint_limits])'])
         self.ws_box.setToolTip('Mặt bao các điểm mũi dụng cụ tới được (tính 1 lần ~1-3 s, sau đó chỉ bật / tắt).\n'
                                'Vùng cấm chỉ xét mũi dụng cụ: không vào đế, không xuống dưới mặt bàn\n'
                                '(trừ khi ra ngoài mép bàn).\n'
@@ -1075,6 +1120,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.soft and qj[2] + qj[3] < self.cfg.q34_min:          # day q4 len bien q3 + q4 >= q34_min
             qj[3] = min(self.cfg.q34_min - qj[2], self.cfg.soft_max[3])
             self.fk_rows[3].set(np.degrees(qj[3]))
+        fl = self.cfg.q4_floor_at(qj[2]) if self.soft else -np.inf
+        if np.isfinite(fl) and qj[3] < fl:                          # q3 am sau: day q4 len can duoi chong cham LINK2
+            qj[3] = min(fl, self.cfg.soft_max[3])
+            self.fk_rows[3].set(np.degrees(qj[3]))
         q = self.cfg.joint_to_dh(qj)
         if self.soft and self.floor.lowest_q(q) < self.cfg.z_min and self.valid(self.q):
             for r, v in zip(self.fk_rows, np.degrees(self.cfg.dh_to_joint(self.q))):   # khong cho xuong
@@ -1098,7 +1147,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def show_workspace(self, mode):
         """0: an; 1: chua gioi han; 2: gioi han mem + vung cam; 3: nhu 2 + rang buoc sinh quy dao
-        ([generation_limits], [reach_limit]). Moi che do tinh 1 lan roi chi bat / tat."""
+        ([generation_limits], [reach_limit]); 4: nhu 2 nhung chi diem toi duoc voi pitch -90 (mui thang dung); 5: nhu 1 voi pitch -90. Moi che do tinh 1 lan roi chi bat / tat."""
         if mode and mode not in self.ws_actors:
             from robot import workspace
             self.status.showMessage('Dang tinh workspace ...')
@@ -1106,14 +1155,14 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QApplication.processEvents()
             t0 = time.perf_counter()
             try:
-                mesh = workspace.build(self.cfg, mode >= 2, [b for _, b in self.zones], floor=self.floor,
-                                       generation=(mode == 3))
+                mesh = workspace.build(self.cfg, mode in (2, 3, 4), [b for _, b in self.zones], floor=self.floor,
+                                       generation=(mode == 3), pitch=(np.radians(-90.0) if mode >= 4 else None))
                 mesh = mesh.decimate_pro(0.8, preserve_topology=True)      # ~50k tam giac: ve nhe
             finally:
                 QtWidgets.QApplication.restoreOverrideCursor()
             pl = self.plotter
             pl.subplot(0)
-            a = pl.add_mesh(mesh, color=('#6366f1', '#14b8a6', '#f43f5e')[mode - 1], opacity=0.18, smooth_shading=True,
+            a = pl.add_mesh(mesh, color=('#6366f1', '#14b8a6', '#f43f5e', '#f59e0b', '#a855f7')[mode - 1], opacity=0.18, smooth_shading=True,
                             name=f'workspace{mode}', pickable=False, reset_camera=False)
             for idx in (1, 2, 3):
                 pl.subplot(idx)

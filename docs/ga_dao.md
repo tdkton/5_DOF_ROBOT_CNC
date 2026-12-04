@@ -179,7 +179,9 @@ Tab thứ 4 của GUI (`PC_Code/gui/operate.py`, gắn trong `main_window.py`). 
 - **Spindle quay thuận / ngược chưa triển khai**: chỉ có một dòng trạng thái "Spindle: dừng / quay NGƯỢC / quay THUẬN" ngay trong vùng "Thay Khoan Sim" (nhãn màu, dưới dòng "Dao trên spindle"), đổi theo bước mô phỏng; không điều khiển gì.
 - **[chạy]** PTP G1→G3: 9 bước ≈ 62,2 s; thẳng toàn bộ ≈ 104,4 s; Trống→G4 chạy được. Cảnh báo đỏ khi góc khớp > ±45° (như mục 6b). Chưa thử bằng tay trên GUI thật (chỉ chạy kịch bản tự động và chụp ảnh); thời gian quay nhả/nạp 2 s là giả định hiển thị. Không kiểm va chạm trong tab (xem 6d).
 
-### 6f. Camera kiểm tra mũi khoan (2026-11-29)
+### 6f. Camera kiểm tra mũi khoan (2026-11-29) – **BỐ TRÍ CŨ, ĐÃ THAY bằng 6g (2026-12-01)**
+
+> Mục này mô tả cây chữ L, mũi nằm ngang tại (430, −350, 450), khe hở 134 mm: **không còn khớp code** (`camera_check.py` đã viết lại). Giữ làm lịch sử khảo sát.
 
 Mô hình 3D + quỹ đạo kiểm tra mũi khoan bằng camera, ghép vào tab VẬN HÀNH. Chỉ mô phỏng, không nối PLC. Vùng xanh lá (giả định là vùng làm việc) chưa xét.
 
@@ -245,3 +247,21 @@ Script đo nằm trong `PC_Code/tools/` (chạy trong `PC_Code`, dùng `.venv`; 
 | `gadao_collision.py` | khe hở mesh toàn robot – gá dọc quỹ đạo (6d) | `gadao_collision.py [--line]` |
 
 Lưu ý: `gadao_reach.py` đánh số lỗ ngược G1..G4 (lỗ 1 = G4, lỗ 4 = G1). `gadao_holes.py`, `gadao_profile.py`, `gadao_render.py` ghi cứng tâm gá trong hệ STEP, chỉ đúng với `Assem_Ga_Dao_4c.STEP` hiện tại.
+
+### 6g. Camera mới: cột thấp cạnh gá, nghiêng 50°, kiểm tại 4 điểm dừng (2026-12-01)
+
+Theo yêu cầu người dùng 2026-12-01. Sửa `PC_Code/robot/camera_check.py` (viết lại), `PC_Code/gui/operate.py` (tab VẬN HÀNH), khoá `PC_Code/tools/tool_camera_preview.py`. `config.ini` **không đổi** (mặc định nằm trong `CamCfg`; `[camera]` tuỳ chọn có `cam_x_mm`, `cam_y_mm`, `cam_z_mm`, `pitch_deg`, `fov_h_deg`, `fov_v_deg` nhưng chưa thêm vào `config.ini`).
+
+**Bố trí (toạ độ THỰC, mm):** tâm camera **(600, 0), cao 350**, nghiêng **50° xuống** so với phương ngang (người dùng đặt 30°, rồi đổi 50° cùng ngày vì 30° không thấy mũi), hướng về tâm gá (450, 0) tức hướng −x. Cột nhôm 20×20 cao ≈ 325 (đỉnh cột thấp hơn tâm camera 25 mm, giả định), thân camera 77 × 48,7 × 45 nằm trên đỉnh cột, **không còn trụ nhựa 150 mm**. Người dùng chọn 3 điều này khi được hỏi: tâm camera tại (600,0); camera gắn thẳng trên đỉnh cột; dừng ngay tại điểm chờ trên lỗ; sai thì dừng, báo, đề xuất.
+
+**Quy trình (mũi khoan luôn thẳng đứng, không còn tư thế nằm ngang):** home → chờ Gx → **[camera: trước khi nhả]** → xuống, nhả → lên → **[camera: sau khi nhả]** → chờ Gy → **[camera: trước khi nạp]** → xuống, nạp → lên → **[camera: sau khi nạp]** → home. Robot dừng yên `Thời gian camera chụp` (mặc định 1 s) tại mỗi điểm. Nếu dao đang gắn = Trống thì chỉ còn hai điểm của Gy. Chỉ kiểm không thay: dừng một điểm tại chờ trên lỗ của dao đang gắn.
+Hệ quả: **không còn bỏ `[generation_limits]`** (tư thế q4 = 151° bỏ đi), quỹ đạo theo giới hạn bình thường của PC. Các ô cũ "Kiểu đi tới camera" và "Độ cao mũi khi chụp" bị bỏ.
+
+**"Kiểm tra" là mô phỏng, không phải thị giác máy:** camera thật chưa nối, chưa có xử lý ảnh. Code so sánh trạng thái **mong đợi** (theo khai báo dao) với trạng thái **quan sát** (trạng thái thật của mô phỏng, có thể chèn lỗ giả). Ô "Giả lập lỗi": không nhả được / không nạp được / lỗ cần nạp trống / nạp nhầm dao. Sai → mô phỏng **dừng tại điểm đó**, hiện mong đợi so với quan sát và danh sách **đề xuất đổi quy trình** (bảng cố định `camera_check.propose`: nhả / nạp lại với thời gian quay gấp đôi, hạ sâu hơn, đổi sang lỗ khác, bỏ bước hạ vào lỗ trống, về home gọi người). Lỗi chỉ có tác dụng khi bật camera và thay khoan.
+
+**Số đã chạy 2026-12-01 (kịch bản tự động, không mở GUI thật):** G1→G3 PTP 13 bước ≈ 66,2 s, thẳng toàn bộ ≈ 108,4 s; Trống→G3 7 bước ≈ 46,6 s; chỉ kiểm G2 3 bước ≈ 36,3 s. Cả 4 lỗi giả đều dừng đúng điểm (sau nhả / sau nạp / trước nạp / sau nạp). **Khe hở robot–camera nhỏ nhất ≈ 70,6–74,3 mm** (khâu `partlink4` – thân camera, mô hình hộp xấp xỉ, đo trên cả chu trình), trên ngưỡng cảnh báo 50 mm. Planner / `ptp_list.py` **không biết cột camera ở (600, 0)** (chỉ tab VẬN HÀNH báo khe hở).
+
+**Tầm nhìn [chạy, nghiêng 50°]:** cả 4 điểm chờ (z = 160,5) **nằm trong tầm nhìn** FOV giả định 60° × 45°: lệch trục đứng ≈ 3,6°, lệch ngang 7° (G2, G3) / 21° (G1, G4). Với 30° trước đó, mũi lệch ≈ 24° đứng nên nằm ngoài. **FOV C260 vẫn chưa có trong dự án (60° × 45° là giả định)** và thứ tự ba cạnh thân camera cũng là giả định, nên kết luận "thấy mũi" chỉ đúng với giả định này; cần đo / tra FOV thật. Khe hở robot–camera nhỏ nhất sau khi đổi 50°: ≈ 68,3 mm (PTP), 69,5 mm (thẳng). Số 66,2 s / 70,6 mm ở trên là của bản 30°.
+
+**Chưa làm / chưa kiểm:** nhận dạng ảnh thật, vẽ GUI chưa nhìn bằng mắt (hình thân camera nghiêng, hình tháp tầm nhìn, ô giả lập lỗi), va chạm mesh dao – camera, `tool_camera_preview.py` (thuộc camera cũ, đã khoá bằng `sys.exit`, chưa có lệnh xem trước mới cho `--real`).
+

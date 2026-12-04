@@ -1,11 +1,16 @@
 """Tab "VAN HANH": mo phong chu trinh THAY DAO (Thay Khoan Sim) tai cum 4 ga dao G1..G4. Chi mo phong, KHONG noi PLC.
 
 Chon: kieu di chuyen (PTP hay duong thang toan bo), dao dang gan (Gx) va dao can nap (Gy), roi lap quy dao va chay mo phong:
-    home -> cho tren Gx -> xuong Gx, spindle quay NGUOC (nha dao) -> len -> cho tren Gy -> xuong Gy, quay THUAN (nap dao) -> len -> home
+    home -> cho tren Gx -> [CAMERA] -> xuong Gx, spindle quay NGUOC (nha dao) -> len -> [CAMERA] -> cho tren Gy -> [CAMERA]
+    -> xuong Gy, quay THUAN (nap dao) -> len -> [CAMERA] -> home
+Camera (cot thap tai (600, 0), nghieng 50 do, xem robot/camera_check.py) KIEM NGAY tai 4 diem dung (truoc / sau nha, truoc / sau nap):
+so sanh trang thai mong doi voi trang thai quan sat cua mo phong (co the chen loi gia lap); sai -> DUNG, bao va de xuat doi quy trinh.
+Chua co camera / thi giac that: day KHONG phai nhan dang anh.
 Kieu "PTP": home->cho, cho->cho, ve home la PTP; xuong / len lo luon la duong thang dung.
 Kieu "Duong thang": MOI doan (ke ca home->cho va ve home) la duong thang Descartes.
-Quy dao do robot/planner.py + robot/tool_change.py lap (override co dinh 0.25, gioi han mem cua PC). Thoi gian cho quay (dwell)
-la gia dinh de hien thi; spindle chua dieu khien duoc tu PLC (xem CLAUDE.md muc 2). Khong kiem va cham mesh o day (xem docs/ga_dao.md 6d).
+Quy dao do robot/planner.py + robot/tool_change.py lap (override co dinh 0.25, gioi han mem cua PC; mui khoan luon thang dung,
+khong con tu the mui nam ngang). Thoi gian cho quay (dwell) la gia dinh de hien thi; spindle chua dieu khien duoc tu PLC (xem CLAUDE.md muc 2).
+Khong kiem va cham mesh o day (xem docs/ga_dao.md 6d); planner / ptp_list KHONG biet cot camera o (600, 0).
 """
 import time
 
@@ -28,6 +33,10 @@ SPIN_TXT = {0: ('Spindle: dừng', '#64748b'), -1: ('Spindle: quay NGƯỢC (nh�
             1: ('Spindle: quay THUẬN (nạp dao)', '#15803d')}      # chi hien thi trang thai, chua dieu khien quay that
 TOOL_H, TOOL_R = 30.0, 4.0      # mm, hinh tru ve dao (chi de minh hoa)
 TOOL_DZ = 5.0                   # tam hinh tru = mieng lo + 5 mm (day dao ~ 10 mm duoi mieng lo, dinh ~ cao cam)
+
+
+class _Stop(Exception):
+    """Camera bao sai tai mot diem dung: dung chu trinh (args[0] = dict thong tin diem kiem)."""
 
 
 class Operate(QtCore.QObject):
@@ -86,17 +95,29 @@ class Operate(QtCore.QObject):
         self.chk_change = QtWidgets.QCheckBox('Thay khoan (nhả dao cũ, nạp dao mới)')
         self.chk_change.setChecked(True)
         self.chk_change.toggled.connect(lambda on: self.cb_new.setEnabled(on))
-        self.chk_cam = QtWidgets.QCheckBox('Kiểm tra mũi khoan bằng camera (mũi nằm ngang)')
+        self.chk_cam = QtWidgets.QCheckBox('Camera kiểm tra mũi khoan tại mỗi điểm dừng (trước / sau nhả, trước / sau nạp)')
         self.chk_cam.setChecked(True)
-        self.chk_dims = QtWidgets.QCheckBox('Hiển thị kích thước camera (cột, trụ tím, tia xuống bàn)')
-        self.chk_dims.setToolTip('Tùy chọn (mặc định tắt): tâm camera → trụ tím (ngang), trụ nhôm → trụ tím (dọc thanh tím), '
-                                 'chiều cao cột nhôm, tia thẳng từ tâm camera xuống mặt bàn. Chỉ ở khung 3D.')
+        self.chk_dims = QtWidgets.QCheckBox('Hiển thị kích thước camera (cột, tia xuống bàn, tới gá)')
+        self.chk_dims.setToolTip('Tùy chọn (mặc định tắt): chiều cao cột, tia thẳng từ tâm camera xuống mặt bàn, '
+                                 'khoảng cách ngang từ tâm camera tới tâm gá dao. Chỉ ở khung 3D.')
         self.chk_dims.setStyleSheet(small)
         self.chk_dims.toggled.connect(self.win.set_cam_dims)
-        self.cb_cmode = QtWidgets.QComboBox()
-        self.cb_cmode.addItem('PTP (khớp)')
-        self.cb_cmode.addItem('Đường thẳng (thẳng tới điểm trước, tịnh tiến vào)')
-        self.sp_ctz = spin(cam.load_cfg().tip_z, 325.0, 450.0)
+        self.chk_fov = QtWidgets.QCheckBox('Hiển thị tầm nhìn camera (hình chóp + trục quang)')
+        self.chk_fov.setToolTip('Tùy chọn (mặc định tắt): chóp tầm nhìn 60° x 45° (giả định, chưa đo FOV C260 thật) và trục quang. '
+                                'Chỉ ở khung 3D.')
+        self.chk_fov.setStyleSheet(small)
+        self.chk_fov.toggled.connect(self.win.set_cam_fov)
+        self.chk_wa = QtWidgets.QCheckBox('Hiển thị vùng làm việc khoan (gá hình bình hành + khối làm việc)')
+        self.chk_wa.setToolTip('Đề xuất, đặt ở [work_area] trong config.ini (phía y dương, gá cao 100 mm). Chỉ để vẽ; '
+                               'planner không đọc mục này.')
+        self.chk_wa.setChecked(True)
+        self.chk_wa.setStyleSheet(small)
+        self.chk_wa.toggled.connect(self.win.set_work_area)
+        self.cb_fault = QtWidgets.QComboBox()
+        for code, txt in cam.FAULTS:
+            self.cb_fault.addItem(txt, code)
+        self.cb_fault.setToolTip('Chỉ để thử: chèn một lỗi giả để xem camera báo và đề xuất đổi quy trình. Chỉ có tác dụng khi bật camera '
+                                 'và thay khoan; camera thật chưa nối.')
         self.sp_cdw = spin(cam.load_cfg().dwell, 0.0, 10.0, 0.5, 1, ' s')
         for x in (self.chk_change, self.chk_cam):
             x.setStyleSheet(small)
@@ -115,13 +136,17 @@ class Operate(QtCore.QObject):
         for text, w in (('Kiểu di chuyển', self.cb_mode), ('Dao đang gắn (dao đem kiểm nếu không thay)', self.cb_old), ('Dao cần nạp', self.cb_new),
                         ('Độ cao chờ trên mặt gá', self.sp_cho), ('Độ cao cắm (gap)', self.sp_gap),
                         ('Thời gian quay nhả / nạp', self.sp_dwell),
-                        ('Kiểu đi tới camera', self.cb_cmode), ('Độ cao mũi khi chụp (camera)', self.sp_ctz), ('Thời gian chụp', self.sp_cdw)):
+                        ('Thời gian camera chụp mỗi điểm', self.sp_cdw), ('Giả lập lỗi (thử camera)', self.cb_fault)):
             g.addWidget(lab(text), r, 0)
             g.addWidget(w, r, 1)
             r += 1
         g.addWidget(self.chk_change, r, 0, 1, 2)
         r += 1
         g.addWidget(self.chk_cam, r, 0, 1, 2)
+        r += 1
+        g.addWidget(self.chk_wa, r, 0, 1, 2)
+        r += 1
+        g.addWidget(self.chk_fov, r, 0, 1, 2)
         r += 1
         g.addWidget(self.chk_dims, r, 0, 1, 2)
         r += 1
@@ -188,6 +213,9 @@ class Operate(QtCore.QObject):
         if not change and not camchk:
             self._fail('Chọn ít nhất một việc: thay khoan và / hoặc kiểm tra mũi khoan bằng camera.')
             return
+        if not change and old < 0:
+            self._fail('Chỉ kiểm camera mà không thay khoan: cần chọn "Dao đang gắn" là G1..G4 (spindle trống thì không có gì để kiểm).')
+            return
         if change and old == new:
             self._fail('Dao đang gắn và dao cần nạp trùng nhau: chọn hai ô khác nhau.')
             return
@@ -241,14 +269,22 @@ class Operate(QtCore.QObject):
         cho, cam_in = tc.standby_insert(rc, cc)
         mouths = tool_rack.hole_mouths(rc)
         camc = cam.load_cfg()
-        camc.tip_z, camc.dwell = self.sp_ctz.value(), self.sp_cdw.value()
+        camc.dwell = self.sp_cdw.value()
+        fault = self.cb_fault.currentData() if camchk else 'none'
+        fault_note = ''
+        if fault != 'none' and (not change or (fault == 'release_fail' and old < 0)):
+            fault_note = f'Lỗi giả lập "{self.cb_fault.currentText()}" không áp dụng cho việc đã chọn (bỏ qua). '
+            fault = 'none'
         home_q = np.zeros(4)
         home_tip = P.tip(home_q)
-        occ = {0, 1, 2, 3} - ({old} if old >= 0 else set())            # lo dang co dao
+        occ = {0, 1, 2, 3} - ({old} if old >= 0 else set())            # lo dang CO dao (THUC TE)
+        if fault == 'new_empty':
+            occ = occ - {new}                                           # thuc te: lo can nap khong co dao
         held = old
+        e_held, e_occ = old, {0, 1, 2, 3} - ({old} if old >= 0 else set())    # trang thai MONG DOI (theo khai bao)
         q = home_q.copy()
         cols = {k: [] for k in ('t', 'q', 'step', 'spin', 'held', 'occ')}
-        steps, moves, cam_moves = [], [], []
+        steps, moves, checks = [], [], []
         t_off = 0.0
 
         def push(tt, qq, spin, held_, occ_, step_i):
@@ -284,126 +320,111 @@ class Operate(QtCore.QObject):
             cols['occ'][-1][-1] = sum(1 << k for k in occ_after)
             t_off = cols['t'][-1][-1]
 
-        mv = 'line' if line else 'ptp'
-        if change:
-            if old >= 0:
-                go(mv, cho[old], f'Home → chờ G{old + 1}')
-                go('line', cam_in[old], f'Xuống lỗ G{old + 1}')
-                occ_after = occ | {old}
-                dwell(f'Quay NGƯỢC nhả dao vào G{old + 1}', -1, old, -1, occ, occ_after)
-                held, occ = -1, occ_after
-                go('line', cho[old], f'Lên khỏi G{old + 1}')
-                go(mv, cho[new], f'Chờ G{old + 1} → chờ G{new + 1}')
-            else:
-                go(mv, cho[new], f'Home → chờ G{new + 1}')
-            go('line', cam_in[new], f'Xuống lỗ G{new + 1}')
-            occ_after = occ - {new}
-            dwell(f'Quay THUẬN nạp dao G{new + 1}', 1, -1, new, occ, occ_after)
-            held, occ = new, occ_after
-            go('line', cho[new], f'Lên khỏi G{new + 1}')
+        def checkpoint(stage, k):
+            """Camera kiem NGAY tai diem dung (robot dung yen o diem cho tren lo k): so trang thai mong doi voi quan sat; sai -> _Stop."""
+            title = f'{cam.STAGES[stage]} G{k + 1}'
+            dwell(f'Camera kiểm tra: {title}', 0, held, held, occ, occ, dt=camc.dwell, camflag=True)
+            seen = (new + 1) % 4 if (fault == 'wrong_tool' and stage == 'post_load') else held
+            bad = cam.compare_state(e_held, e_occ, seen, occ, k)
+            ok_view, ah, av = cam.tool_visibility(camc, cho[k])
+            chk = dict(stage=stage, k=k, title=title, step=len(steps) - 1, bad=bad, in_view=ok_view, off_h=ah, off_v=av)
+            checks.append(chk)
+            if bad:
+                chk['proposals'] = cam.propose(stage, [c for c, _ in bad], k, (set(e_occ) | occ) - {k}, max(cc.dwell, 0.5))
+                raise _Stop(chk)
 
-        cam_warn, cam_txt = '', []
+        mv = 'line' if line else 'ptp'
+        stop = None
+        try:
+            if change:
+                if old >= 0:
+                    go(mv, cho[old], f'Home → chờ G{old + 1}')
+                    if camchk:
+                        checkpoint('pre_release', old)
+                    go('line', cam_in[old], f'Xuống lỗ G{old + 1}')
+                    if fault == 'release_fail':                          # nha khong ra: dao con tren spindle, lo van trong
+                        dwell(f'Quay NGƯỢC nhả dao vào G{old + 1}', -1, old, old, occ, occ)
+                    else:
+                        occ_after = occ | {old}
+                        dwell(f'Quay NGƯỢC nhả dao vào G{old + 1}', -1, old, -1, occ, occ_after)
+                        held, occ = -1, occ_after
+                    go('line', cho[old], f'Lên khỏi G{old + 1}')
+                    e_held, e_occ = -1, e_occ | {old}
+                    if camchk:
+                        checkpoint('post_release', old)
+                    go(mv, cho[new], f'Chờ G{old + 1} → chờ G{new + 1}')
+                else:
+                    go(mv, cho[new], f'Home → chờ G{new + 1}')
+                if camchk:
+                    checkpoint('pre_load', new)
+                go('line', cam_in[new], f'Xuống lỗ G{new + 1}')
+                if fault == 'load_fail':                                 # nap khong vao: spindle van trong, lo van co dao
+                    dwell(f'Quay THUẬN nạp dao G{new + 1}', 1, -1, -1, occ, occ)
+                else:
+                    occ_after = occ - {new}
+                    dwell(f'Quay THUẬN nạp dao G{new + 1}', 1, -1, new, occ, occ_after)
+                    held, occ = new, occ_after
+                go('line', cho[new], f'Lên khỏi G{new + 1}')
+                e_held, e_occ = new, e_occ - {new}
+                if camchk:
+                    checkpoint('post_load', new)
+            else:                                                        # chi kiem camera: dung o diem cho tren lo cua dao dang gan
+                go(mv, cho[old], f'Home → chờ G{old + 1}')
+                checkpoint('single', old)
+            if self.chk_home.isChecked():
+                if line:
+                    add_move(P.line(q, home_tip, 'Về home (thẳng)'))
+                else:
+                    add_move(P.ptp_q(q, home_q, 'Về home (PTP)', vibration=False))
+        except _Stop as s_:
+            stop = s_.args[0]
+
+        cam_warn = fault_note
+        cam_txt = []
         if camchk:
-            # nghiem khop tu the kiem (mui nam ngang, bo [generation_limits]); chon nghiem PTP nhanh nhat tu vi tri hien tai
-            sols = cam.check_solutions(cfg, P.robot, camc)
-            if not sols:
-                raise ValueError('mũi khoan nằm ngang không tới được điểm chụp (ngoài giới hạn mềm); thử tăng độ cao mũi khi chụp')
-            if np.abs(q).max() > 1e-6:                 # vua thay dao xong: ve home (vi tri ly tuong) roi moi di kiem tra
-                add_move(P.line(q, home_tip, 'Về home trước khi kiểm camera (thẳng)') if line
-                         else P.ptp_q(q, home_q, 'Về home trước khi kiểm camera (PTP)', vibration=False))
-            cand = [P.ptp_q(q, s, 'cam', vibration=True) for s in sols]
-            k_best = int(np.argmin([m.T for m in cand]))
-            qc, m = sols[k_best], cand[k_best]
-            if self.cb_cmode.currentIndex() == 1:
-                # kieu thang: PTP toi diem cho (lech STAGE_LAT mm), thang vao diem chup; chup; thang ra diem cho; PTP ve home
-                ps, qs = cam.stage_point(P, camc, qc)
-                # tu home khong di thang duoc (q3 + q4 >= 0 chan ngay sau khi roi home): PTP toi diem truoc camera
-                ms = [P.ptp_q(q, qs, 'Tới điểm trước camera (PTP)', vibration=True)]
-                for m in ms:
-                    self._relax_check(m)
-                    add_move(m, True)
-                    cam_moves.append(m)
-                m = cam.relaxed_line(P, qs, cam.tip_pose(camc), 0.0, 'Tịnh tiến vào điểm chụp (thẳng)')
-                self._relax_check(m)
-                add_move(m, True)
-                cam_moves.append(m)
-                dwell('Camera chụp kiểm tra mũi khoan', 0, held, held, occ, occ, dt=camc.dwell, camflag=True)
-                m = cam.relaxed_line(P, qc, ps, 0.0, 'Ra điểm trước camera (thẳng)')
-                self._relax_check(m)
-                add_move(m, True)
-                cam_moves.append(m)
-                m = P.ptp_q(q, home_q, 'Camera → home (PTP)', vibration=False)
-                self._relax_check(m)
-                add_move(m, True)
-                cam_moves.append(m)
-            else:
-                m.name = 'Tới camera (PTP, mũi nằm ngang)'
-                for m in (m,):
-                    self._relax_check(m)
-                    add_move(m, True)
-                    cam_moves.append(m)
-                dwell('Camera chụp kiểm tra mũi khoan', 0, held, held, occ, occ, dt=camc.dwell, camflag=True)
-                m = P.ptp_q(q, home_q, 'Camera → home (PTP)', vibration=False)
-                self._relax_check(m)
-                add_move(m, True)
-                cam_moves.append(m)
-            ex = cam.generation_excess(cfg, qc)
-            if ex:
-                cam_warn += ('Mũi nằm ngang cần ' + ', '.join(f'q{j} = {a:.0f}° > [generation_limits] {b:g}°' for j, a, b in ex)
-                            + ' – đã BỎ ràng buộc này có chủ ý (chỉ khi kiểm camera, không sửa config.ini): máy thật sẽ chặn. ')
             parts = self._part_points()
             worst = (np.inf, '', 0.0, '')
-            for m in cam_moves:
+            for m in moves:
                 c, who, tt = cam.move_clearance(P.robot, cfg, camc, parts, m.tr)
                 if c < worst[0]:
                     worst = (c, who, tt, m.name)
-            rk = min(tc.path_clearance(P, [m], rc, cc)[0] for m in cam_moves)
-            cam_txt = [f'Camera: mũi ngang tại {np.round(cam.tip_pose(camc, camc.tip_z), 0)} mm, q = {np.round(np.degrees(qc), 1)}°',
-                       f'Khe hở robot–camera nhỏ nhất ≈ {worst[0]:.1f} mm ({worst[1]}, {worst[3]}, t = {worst[2]:.1f} s)',
-                       'Khe hở spindle–gá dao trên 2 đoạn camera (thô): '
-                       + ('không xét (xa gá)' if not np.isfinite(rk) else f'{rk:.0f} mm')]
+            cp_ = cam.cam_pos(camc)
+            cam_txt = [f'Camera: tâm {np.round(cp_, 0)} mm, nghiêng {camc.pitch_deg:g}° xuống, hướng {np.degrees(cam.yaw_rad(camc)):.0f}° '
+                       f'(FOV giả định {camc.fov_h_deg:g}° x {camc.fov_v_deg:g}°, chưa có thông số C260)',
+                       f'Khe hở robot–camera nhỏ nhất trên cả chu trình ≈ {worst[0]:.1f} mm ({worst[1]}, {worst[3]}, t = {worst[2]:.1f} s)']
             if worst[0] < CLEAR_WARN:
                 cam_warn += f'Khe hở robot–camera chỉ {worst[0]:.1f} mm (< {CLEAR_WARN:g} mm): sát camera. '
-        elif self.chk_home.isChecked():
-            if line:
-                add_move(P.line(q, home_tip, 'Về home (thẳng)'))
-            else:
-                add_move(P.ptp_q(q, home_q, 'Về home (PTP)', vibration=False))
+            for c in checks:
+                cam_txt.append(f'  Điểm dừng {c["title"]}: ' + ('khớp' if not c['bad'] else 'SAI – ' + '; '.join(t for _, t in c['bad']))
+                               + f' · trong tầm nhìn: {"có" if c["in_view"] else "KHÔNG"} (lệch ngang {c["off_h"]:.0f}°, đứng {c["off_v"]:.0f}°)')
+            out_ = [c['title'] for c in checks if not c['in_view']]
+            if out_:
+                cam_warn += ('Mũi khoan nằm NGOÀI tầm nhìn giả định tại: ' + '; '.join(out_)
+                             + ' (FOV là giả định; cần đo / chỉnh góc camera hoặc điểm dừng trước khi tin kết quả). ')
+            if stop:
+                cam_warn = (f'CAMERA BÁO SAI tại "{stop["title"]}": ' + '; '.join(t for _, t in stop['bad'])
+                            + '. Mô phỏng DỪNG tại đây. Đề xuất: ' + ' | '.join(f'{i + 1}) {x}' for i, x in enumerate(stop['proposals'])) + ' ' + cam_warn)
+                cam_txt += ['', 'CAMERA BÁO SAI – DỪNG QUY TRÌNH. Đề xuất thay đổi quy trình:'] + [f'  {i + 1}) {x}' for i, x in enumerate(stop['proposals'])]
 
         t = np.concatenate(cols['t'])
         qa = np.vstack(cols['q'])
         D = dict(t=t, q=qa, step=np.concatenate(cols['step']), spin=np.concatenate(cols['spin']),
                  held=np.concatenate(cols['held']), occ=np.concatenate(cols['occ']), steps=steps, T=float(t[-1]),
                  mouths=mouths, problems=[f'{m.name}: {", ".join(m.problems)}' for m in moves if m.problems], line=line,
-                 cam_warn=cam_warn)
+                 cam_warn=cam_warn, fault=stop, checks=checks)
         D['tip'] = P.tip_path(qa[::5])
-        what = ' + '.join(x for x, on in (('thay khoan', change), ('kiểm camera', camchk)) if on)
-        lines = [f'Việc: {what} · kiểu: {"đường thẳng toàn bộ" if line else "PTP, xuống/lên thẳng"}'
-                 + ((' (camera: thẳng tới điểm trước, tịnh tiến vào)' if self.cb_cmode.currentIndex() == 1 else ' (camera: PTP)') if camchk else '') + f' · override {OVERRIDE:g} · '
+        what = ' + '.join(x for x, on in (('thay khoan', change), ('camera kiểm tra từng điểm dừng', camchk)) if on)
+        lines = [f'Việc: {what} · kiểu: {"đường thẳng toàn bộ" if line else "PTP, xuống/lên thẳng"} · override {OVERRIDE:g} · '
                  f'chờ +{cc.h_cho:g} mm, cắm +{cc.gap:g} mm trên mặt gá',
                  f'Dao đang gắn: {"trống" if old < 0 else f"G{old + 1}"}' + (f' → nạp: G{new + 1}' if change else '')
-                 + f' · tổng ~{D["T"]:.1f} s', *cam_txt, '']
+                 + f' · tổng ~{D["T"]:.1f} s' + (f' · lỗi giả lập: {self.cb_fault.currentText()}' if fault != 'none' else '')
+                 + (' · DỪNG do camera báo sai' if stop else ''), *cam_txt, '']
         tt = 0.0
         for i, (nm, sp, T, _) in enumerate(steps):
-            lines.append(f'{i + 1:2d}. {nm:34s} {T:6.2f} s  (t = {tt:6.1f})')
+            lines.append(f'{i + 1:2d}. {nm:44s} {T:6.2f} s  (t = {tt:6.1f})')
             tt += T
         D['text'] = '\n'.join(lines)
         return D
-
-    def _relax_check(self, m):
-        """Thay m.problems cua doan camera bang kiem tra BO [generation_limits]: gioi han mem, q3+q4, vuon ra sau, z mui >= z_min."""
-        P, cfg = self.planner, self.win.cfg
-        probs = []
-        idx = np.unique(np.append(np.arange(0, len(m.tr.t), 8), len(m.tr.t) - 1))
-        for i in idx:
-            why = cam.relaxed_issue(cfg, m.tr.q[i])
-            if why:
-                probs.append(f't = {m.tr.t[i]:.2f} s: {why} ({np.round(np.degrees(m.tr.q[i]), 1)} do)')
-                break
-        z = min(P.tip(m.tr.q[i])[2] for i in idx[::5])
-        if z < cfg.z_min - 1e-6:
-            probs.append(f'mui dao xuong z = {z:.1f} mm < z_min {cfg.z_min:g} mm')
-        m.problems = probs
 
     # ------------------------------------------------------------------ 3D ----
     def _clear_actors(self):
@@ -476,7 +497,9 @@ class Operate(QtCore.QObject):
         self._apply_state(held, occ)
         self._spin_status(sp)
         stp = D['steps'][int(D['step'][j])]
-        self._cam_status(bool(stp[3]), stp[0].startswith('Camera chụp'))
+        j_step = int(D['step'][j])
+        self._cam_status(bool(stp[3]), stp[0].startswith('Camera kiểm tra'),
+                         fault=bool(D.get('fault')) and j_step == len(D['steps']) - 1 and bool(stp[3]))
         nm = D['steps'][int(D['step'][j])][0]
         self.lbl_step.setText(f'Bước {int(D["step"][j]) + 1}/{len(D["steps"])}: {nm}')
         self.lbl_t.setText(f't = {D["t"][j]:.2f} / {D["T"]:.2f} s (xấp xỉ)')
@@ -489,12 +512,12 @@ class Operate(QtCore.QObject):
         self.lbl_spin.setStyleSheet(f'font-size: 13px; font-weight: bold; color: white; background: {col}; '
                                     'border-radius: 3px; padding: 3px')
 
-    def _cam_status(self, active, shooting=False):
+    def _cam_status(self, active, shooting=False, fault=False):
         """Dong trang thai camera: chi la nhan hien thi (camera that chua noi)."""
-        if shooting:
-            txt, col = 'Camera: ĐANG CHỤP kiểm tra mũi khoan', '#7e22ce'
-        elif active:
-            txt, col = 'Camera: robot đang đi vào / ra vị trí chụp', '#a78bfa'
+        if fault:
+            txt, col = 'Camera: BÁO SAI – DỪNG QUY TRÌNH (xem đề xuất bên dưới)', '#b91c1c'
+        elif shooting:
+            txt, col = 'Camera: ĐANG KIỂM TRA mũi khoan', '#7e22ce'
         else:
             txt, col = 'Camera: chờ', '#64748b'
         self.lbl_cam.setText(txt)

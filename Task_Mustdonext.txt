@@ -1,4 +1,3 @@
-1. Sửa lại chất liệu trong mô phỏng (solid,simulink, python), gắn động cơ cuối
 2. Quy hoạch quỹ đạo + Vận tốc profile
 3. Quy hoạch rõ quy trình làm việc của robot
 4. Quy hoạch rõ luồng dữ liệu các điểm và các dữ liệu liên quan
@@ -26,3 +25,4 @@ done:
 7. thêm hiển thị vị trí cho từng điểm click vào hoặc đơn vị cho trục mô phỏng
 10. xác nhận chạy xung chuẩn không ? 10000 xung ?
 12. quy hoạch vận tốc -> quản lý jerk
+1. Sửa lại chất liệu trong mô phỏng (solid,simulink, python), gắn động cơ cuối

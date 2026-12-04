@@ -13,3 +13,8 @@ _backup/
 # Rac he dieu hanh
 Thumbs.db
 desktop.ini
+
+# Ket qua toi uu tam, CAD/cache lon chua dung
+*.pkl
+CAD_Design/ROBOT_3.*
+PC_Code/assets/cache/ROBOT_3.glb

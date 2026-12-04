@@ -125,7 +125,9 @@ Giới hạn *(đã đọc code, chưa thử trên máy thật)*:
 
 Code: `plc_job.py` (`Cancelled`, `Link.cancel`, `Link.settle`, `Link.go_home`) và `ptp_list.py` (`start_cancel_watch`, nhánh `except pj.Cancelled`).
 
-## 6. Xem trước giả lập: thay dao → kiểm camera → về home (thêm 2026-11-30)
+## 6. Xem trước giả lập: thay dao → kiểm camera → về home (thêm 2026-11-30) – **LỖI THỜI từ 2026-12-01, script đã bị khoá**
+
+> 2026-12-01 camera đổi (cột (600, 0), nghiêng 50°, kiểm tại điểm chờ trên lỗ, mũi thẳng đứng, xem [ga_dao.md](ga_dao.md) 6g). `tool_camera_preview.py` thuộc camera cũ (mũi nằm ngang, bỏ `[generation_limits]`) và **`sys.exit` ngay khi chạy**, kể cả `--real`. Mục 6–8 dưới đây (lệnh, số 134 mm, chạy thật) chỉ còn là lịch sử, **đừng dùng**. Chưa có lệnh xem trước / chạy thật mới; mô phỏng dùng tab VẬN HÀNH.
 
 Script: `PC_Code/tools/tool_camera_preview.py`. **Mặc định chỉ giả lập** (PLC giả `FakeLink`, không nối `192.168.250.52`). Từ 2026-11-30 (theo yêu cầu) có thêm **`--real --confirm-home`** (mục 8); chưa chạy thật lần nào. `ptp_list.py` không đi tới tư thế camera vì `[generation_limits]` (q4 ≤ 80°) chặn: q4 camera = 151,2°. Script bỏ ràng buộc này **chỉ ở các đoạn camera** (người dùng chọn 2026-11-29, giống tab VẬN HÀNH; `config.ini` không đổi). Giới hạn mềm, q3 + q4, vươn ra sau, `z_min` vẫn được kiểm.
 
