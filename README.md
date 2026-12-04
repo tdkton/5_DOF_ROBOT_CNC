@@ -1,8 +1,8 @@
-# Robot khoan CNC 4 bậc tự do (PC Python + PLC Mitsubishi Q10UDEH + QD75D4)
+# Robot khoan CNC 5-DOF (PC Python + PLC Mitsubishi Q10UDEH + QD75D4)
 
-*English summary: a 4-DOF drilling robot. A Python PC program plans trajectories, runs a 3D simulation and GUI, and streams pulse segments over MC protocol to a Mitsubishi Q10UDEH PLC, which drives four servos through a QD75D4 positioning module. PLC logic is verified on a software PLC simulator (29/29 tests) and the real machine was run at low speed (override ≤ 25%).*
+*English summary: a 5-DOF drilling robot (the 4-DOF design is the earlier version). A Python PC program plans trajectories, runs a 3D simulation and GUI, and streams pulse segments over MC protocol to a Mitsubishi Q10UDEH PLC, which drives four servos through a QD75D4 positioning module. PLC logic is verified on a software PLC simulator (29/29 tests) and the real machine was run at low speed (override ≤ 25%).*
 
-Đồ án thiết kế, mô phỏng và điều khiển một robot khoan 4 bậc tự do (J1..J4). Mũi khoan (spindle) chạy riêng, không phải khớp.
+Đồ án thiết kế, mô phỏng và điều khiển một robot khoan 5 bậc tự do (5-DOF; thiết kế 4-DOF là bản cũ). Phần điều khiển và mô phỏng trong repo hiện làm việc với 4 khớp J1..J4; mũi khoan (spindle) chạy riêng, không phải khớp.
 
 ## Hệ thống
 
@@ -18,6 +18,10 @@ Chu kỳ khoan: PTP tới vị trí trên lỗ → hạ → ăn dao từng nhát
 ## Demo
 
 **Video chạy thử:** [Video_Demo.mp4](Video_Demo.mp4) (bấm để xem trên GitHub, khoảng 49 MB).
+
+**Robot thật chạy song song với mô phỏng 3D trên PC:**
+
+![Robot thật và màn hình mô phỏng](demo_img.png)
 
 **Tủ điện** (PLC Mitsubishi, module định vị, driver servo):
 
