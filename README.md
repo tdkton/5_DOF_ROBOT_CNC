@@ -15,6 +15,14 @@ mô phỏng 3D + GUI                                                            
 
 Chu kỳ khoan: PTP tới vị trí trên lỗ → hạ → ăn dao từng nhát → rút. Quỹ đạo PTP dùng profile bậc 7 (septic), ăn dao dùng S-curve.
 
+## Demo
+
+**Video chạy thử:** [Video_Demo.mp4](Video_Demo.mp4) (bấm để xem trên GitHub, khoảng 49 MB).
+
+**Tủ điện** (PLC Mitsubishi, module định vị, driver servo):
+
+![Tủ điện điều khiển](Cabinet.jpg)
+
 ## Những gì đã làm
 
 | Hạng mục | Mức độ kiểm chứng |
