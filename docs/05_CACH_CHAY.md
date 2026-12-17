@@ -1,5 +1,7 @@
 # 05 – Cách chạy code: mô phỏng và chạy thật
 
+> **Lưu ý 2026-12-16:** lệnh dùng toạ độ x, y, z (ví dụ B4 hình vuông, x = 142) viết theo `d2` = −141,89, `d_tool` = 250,10 của model cũ. Nay `d2` = −125,77, `d_tool` = 217,27 ([19_DOI_MODEL_ROBOT2.md](19_DOI_MODEL_ROBOT2.md)); tính lại toạ độ, chạy `--preview` trước. Lệnh `--joints` không bị ảnh hưởng.
+
 Mọi lệnh viết cho **PowerShell trên Windows**, gốc dự án `D:\Desktop\ThuanMan_RobotCNC`. Dùng Python của `PC_Code\.venv`.
 
 **Trạng thái kiểm chứng khi viết tài liệu này** (để biết lệnh nào đã thử):
@@ -82,6 +84,18 @@ Tham số khoan: `--ztop` (mặt trên phôi, mm, mặc định 50), `--depth` (
 
 Lưu ý: `--demo ptp` đi tới J1 = 60° (vượt giới hạn mềm bậc B ±44°); với PLC giả vẫn chạy, nhưng đừng bê nguyên sang `--real` (xem [04_FAULT_THUONG_GAP.md](04_FAULT_THUONG_GAP.md) mục 6.4).
 
+### B3b. Nạp / nhả mũi, spindle, jog (2026-12-17; chỉ PLC giả)
+
+```powershell
+cd D:\Desktop\ThuanMan_RobotCNC\PC_Code
+.\.venv\Scripts\python.exe tools\demo_tool_cycle.py --plan-only              # chỉ lập + kiểm chu kỳ nạp -> khoan -> nhả
+.\.venv\Scripts\python.exe tools\demo_tool_cycle.py --slot 1 --dia 2.5 --override 0.25   # chạy cả chu kỳ trên PLC giả (~1 phút)
+.\.venv\Scripts\python.exe tools\test_jog.py                                    # 8 kiểm tra jog
+cd ..\PLC_Simulation
+..\PC_Code\.venv\Scripts\python.exe sp_test.py                                  # 23 kiểm tra PLC spindle
+```
+Thông số chỉnh trong `PC_Code\config.yaml` ([23](23_QUY_TRINH_THAY_KHOAN_JOG_CONFIG_YAML.md)). Không có `--real`: **luôn là PLC giả**.
+
 ### B4. Kiểm chứng offline (không GUI)
 
 ```powershell
@@ -122,9 +136,9 @@ cd ..\PLC_Simulation; ..\PC_Code\.venv\Scripts\python.exe il_test.py     # bắt
 
 ## C. CHẠY THẬT (PLC Q10UDEH + QD75D4 + robot)
 
-> **Rủi ro cao.** Một người đứng cạnh **E-stop cứng**. Chuỗi E-stop cắt EMG của 4 driver phải hoạt động độc lập với PLC. Chưa gán chân an toàn vào PLC nên mọi tín hiệu an toàn trong PLC hiện là **giả (ép tay)**. Lên bậc tốc độ A → B → C → D theo [Safety.md](../Safety.md) mục 8, **mỗi bậc chạy sạch mới lên bậc sau**. Bậc hiện hành: **B** (override tối đa 0,25), nằm ở `[safety_tier]` trong `config.ini`.
+> **Rủi ro cao.** Một người đứng cạnh **E-stop cứng**. Chuỗi E-stop cắt EMG của 4 driver phải hoạt động độc lập với PLC. Chưa gán chân an toàn vào PLC nên mọi tín hiệu an toàn trong PLC hiện là **giả (ép tay)**. Lên bậc tốc độ A → B → C → D theo [Safety.md](Safety.md) mục 8, **mỗi bậc chạy sạch mới lên bậc sau**. Bậc hiện hành: **B** (override tối đa 0,25), nằm ở `[safety_tier]` trong `config.ini`.
 
-Tài liệu bổ trợ cho mục C: [KET_NOI_PLC_THAT.md](../KET_NOI_PLC_THAT.md) (gốc dự án) – danh sách việc phía PLC/PC, trình tự thử, điểm chưa chắc. Mục 2 và 3 của nó dùng `ptp_list.py` như mục C4 bên dưới (lý do: [04](04_FAULT_THUONG_GAP.md) 6.4).
+Tài liệu bổ trợ cho mục C: [KET_NOI_PLC_THAT.md](KET_NOI_PLC_THAT.md) (gốc dự án) – danh sách việc phía PLC/PC, trình tự thử, điểm chưa chắc. Mục 2 và 3 của nó dùng `ptp_list.py` như mục C4 bên dưới (lý do: [04](04_FAULT_THUONG_GAP.md) 6.4).
 
 ### C0. Điều kiện cần (một lần, đã/ chưa làm — kiểm lại)
 
@@ -132,9 +146,9 @@ Xem trạng thái trong [CAU_TRUC_CODE_PLC.md](../Mitsubishi_Code/CAU_TRUC_CODE_
 
 | # | Việc | Nơi làm | Tài liệu |
 |---|---|---|---|
-| 1 | Driver: PA05 = 10 000 (xung/vòng), PA13/PA14, PA11/PA12 (giới hạn mô-men), AL.52 (PC43 cho MR-JE-40A, PC01 cho MR-J3), PB03; tắt/bật nguồn rồi đọc lại | MR Configurator2 | [driver_para_set.md](../Hardware/driver_para_set.md), [Safety.md](../Safety.md) 8.5 |
+| 1 | Driver: PA05 = 10 000 (xung/vòng), PA13/PA14, PA11/PA12 (giới hạn mô-men), AL.52 (PC43 cho MR-JE-40A, PC01 cho MR-J3), PB03; tắt/bật nguồn rồi đọc lại | MR Configurator2 | [driver_para_set.md](../Hardware/driver_para_set.md), [Safety.md](Safety.md) 8.5 |
 | 2 | QD75: **Pr.20 = 1**, **Pr.3 = Pr.2 = 10000**, Pr.8 / Pr.12-13 / Pr.31 / Pr.25-28 / Pr.34 theo bậc; ghi xuống module | GX Works2 | [QD75D4_Cau_Hinh.md](../Mitsubishi_Code/QD75D4_Cau_Hinh.md), [Truyen_Dong_QD75_Driver_HopSo.md](../Hardware/Truyen_Dong_QD75_Driver_HopSo.md) |
-| 3 | Xoá QD75MH4 thừa khỏi I/O assignment; QD75D4 ở `0A0` | GX Works2 | |
+| 3 | **Giữ** QD75MH4 ở `020` (spindle, docs/22); QD75D4 ở `0A0` | GX Works2 | |
 | 4 | Ethernet PLC: IP `192.168.250.52`, TCP, MC protocol, port hex `1392`, **Binary**, bật *Enable online change* | GX Works2 | [PLC_Python_Communication_Guide.md](../PC_Code/plc_link/PLC_Python_Communication_Guide.md) |
 | 5 | PC: IP `192.168.250.x`, `ping 192.168.250.52` thông | Windows | |
 | 6 | Tạo 7 POU ST (Program), dán 7 file `Mitsubishi_Code/st/*.st`, khai báo Program Setting đúng thứ tự, **gỡ MAIN cũ**, Rebuild All, Write Parameter + Program, RUN | GX Works2 | [CAU_TRUC_CODE_PLC.md](../Mitsubishi_Code/CAU_TRUC_CODE_PLC.md) mục 6 |

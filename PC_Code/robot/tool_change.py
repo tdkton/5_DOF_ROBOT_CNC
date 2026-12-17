@@ -21,7 +21,7 @@ SPINDLE_R = 32.5            # mm, ban kinh spindle HTNC (D65) trong mo hinh CAD 
 
 @dataclass
 class ChangeCfg:
-    h_cho: float = 40.0     # mm tren mat ga: do cao cho (cung do cao cho ca 4 lo)
+    h_cho: float = 79.5     # mm tren mat ga: do cao cho (cung do cao cho ca 4 lo). 2026-12-14: 79,5 (cu 40) de diem cho o z = 200 mm (mieng lo 120,5)
     gap: float = 20.0       # mm tren mat ga: do cao mui khi lap / thao dao (GIA DINH, phai do lai tren may that)
     dwell: float = 0.0      # s dung o do cao cam (cho tay / co cau kep dao); 0 = khong dung
 

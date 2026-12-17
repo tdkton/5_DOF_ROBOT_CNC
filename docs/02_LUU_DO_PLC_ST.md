@@ -1,14 +1,15 @@
 # 02 – Lưu đồ và cách đọc code PLC (Structured Text)
 
-Phạm vi: 7 file trong [Mitsubishi_Code/st/](../Mitsubishi_Code/st/). Mỗi file là một POU kiểu **Program**, chạy theo thứ tự cố định mỗi chu kỳ quét:
+Phạm vi: 8 file trong [Mitsubishi_Code/st/](../Mitsubishi_Code/st/) (7 chương trình robot + `08_P_SPINDLE` cho spindle servo, xem [22](22_SPINDLE_SERVO_MRJ3_QD75MH.md)). Mỗi file là một POU kiểu **Program**, chạy theo thứ tự cố định mỗi chu kỳ quét:
 
 ```
- P_IN ─► P_SAFE ─► P_CMD ─► P_TRAJ ─► P_MANUAL ─► P_FAULT ─► P_OUT
- (đọc)   (an toàn)  (lệnh)   (quỹ đạo)  (chạy tay)  (chốt lỗi)  (ra Y)
+ P_IN ─► P_SAFE ─► P_CMD ─► P_TRAJ ─► P_MANUAL ─► P_FAULT ─► P_OUT ─► P_SPINDLE
+ (đọc)   (an toàn)  (lệnh)   (quỹ đạo)  (chạy tay)  (chốt lỗi)  (ra Y)   (servo spindle,
+                                                                       QD75MH4 U02)
 ```
 
 Thứ tự này quan trọng: khối sau dùng kết quả khối trước **trong cùng chu kỳ** (ví dụ `P_CMD` dùng `M100` do `P_SAFE` vừa tính; `P_OUT` đọc `M26` do `P_TRAJ` vừa đặt).
-Muốn chạy bình thường, 7 POU phải có trong **Program Setting** đúng thứ tự trên với Exec Type = Scan, và chương trình `MAIN` cũ phải bị gỡ (nó ghi chung Y start/stop và M20..).
+Muốn chạy bình thường, 8 POU phải có (bản List chỉ có 7, không có spindle) trong **Program Setting** đúng thứ tự trên với Exec Type = Scan, và chương trình `MAIN` cũ phải bị gỡ (nó ghi chung Y start/stop và M20..).
 
 ## Quy ước đọc code (đọc trước, đỡ bối rối)
 
@@ -234,7 +235,7 @@ Nghĩa là: **RESET không xoá được lỗi nếu nguyên nhân còn** (E-sto
  (Axis 2: Y0B1/Y0A5, M46/M41/X0B1/X0A9/X0AD; Axis 3: Y0B2/Y0A6; Axis 4: Y0B3/Y0A7)
 ```
 
-Chưa làm (cần bảng gán chân thật, xem [06_BANG_GAN_CHAN_XY.md](06_BANG_GAN_CHAN_XY.md)): servo-on, đèn tháp, spindle BS52.
+Chưa làm (cần bảng gán chân thật, xem [06_BANG_GAN_CHAN_XY.md](06_BANG_GAN_CHAN_XY.md)): servo-on **robot J1..J4**, đèn tháp. (Spindle: chương trình 08_P_SPINDLE gồm Servo ON spindle, xem [docs/22](22_SPINDLE_SERVO_MRJ3_QD75MH.md); chạy PLC giả, chưa nạp máy thật.)
 
 ---
 

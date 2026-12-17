@@ -354,7 +354,8 @@ def st_cmd():
                       (3, f"M{d.M_HBLOST}", "mat heartbeat PC"), (12, f"M{d.M_LOADING}", "dang nap quy dao"),
                       (8, f"{St} <> 1", "chua nap quy dao"), (9, f"NOT {HOMED}", "chua xac nhan goc"),
                       (11, f"NOT M{d.M_POSOK}", "vi tri hien tai lech vi tri mong doi"),
-                      (5, f"M{d.M_ANYBUSY}", "QD75 dang BUSY"), (10, f"M{d.M_ANYERR}", "co loi truc QD75")]))
+                      (5, f"M{d.M_ANYBUSY}", "QD75 dang BUSY"), (10, f"M{d.M_ANYERR}", "co loi truc QD75"),
+                      (14, f"(D{d.SP_D_RACKREQ} = 1) AND (NOT M{d.M_SP_ALIGNED})", "che do cum ga: spindle chua dung / chua can goc")]))
     b.s(chain("CONFIRM", [(1, f"NOT {SAFE}", "mat an toan phan cung"), (4, f"{St} = 2", "quy dao dang chay"),
                           (11, f"NOT M{d.M_POSOK}", "vi tri hien tai lech vi tri mong doi")]))
     b.s(chain("RESET", [(4, f"{St} = 2", "khong RESET khi dang chay (STOP truoc)")]))
@@ -566,12 +567,151 @@ def st_out():
     return b
 
 
+def st_spindle():
+    b = StBlk("08_P_SPINDLE", "spindle: servo MR-J3-10B qua QD75MH4 (U02): quay JOG, dung, CAN GOC (INC chi chieu thuan), xoay N vong, khoa lien dong cum ga")
+    SP, BF = d.sp_sig(), d.sp_buf()
+    G2 = d.spG
+    UPR = d.SP_UPR
+    A, P = f"M{d.M_SP_ACC}", f"M{d.M_SP_PEND}"
+    W, ST, ER, AN = f"D{d.SP_D_WHY}", f"D{d.SP_D_STATE}", f"D{d.SP_D_ERRU}", f"D{d.SP_D_ANGLE}"
+    OFF, PER, TOL, RK = f"D{d.SP_D_OFFSET}", f"D{d.SP_D_PERIOD}", f"D{d.SP_D_TOL}", f"D{d.SP_D_RACKREQ}"
+    SPD, DST, PSP = f"D{d.SP_D_SPEED}", f"D{d.SP_D_DIST}", f"D{d.SP_D_POSSPD}"
+    LP, TMP, A0, REM = (f"D{x}" for x in (d.SP_D_LOOP, d.SP_D_TMP, d.SP_D_ANG0, d.SP_D_REM))
+    HM, LM = f"D{d.SP_D_HM}", f"D{d.SP_D_LM}"
+    n_loop, r65536 = 32768 // UPR + 1, 65536 % UPR
+
+    def mod_upr(hi, lo, out):
+        """out := (hi * 65536 + lo khong dau) mod UPR; hi / lo = word cao / thap CO DAU cua mot so 32 bit. Chi dung phep 16 bit:
+        h = hi mod UPR (cong / tru UPR), nhan doi 16 lan mod UPR (= h * 65536 mod UPR), l = lo khong dau mod UPR (lo am: lo + 65536 = lo + %d mod UPR),
+        out = (h + l) mod UPR. Moi gia tri trung gian < 2 * UPR <= 32767 nen khong tran 16 bit tren Q CPU that.""" % r65536
+        return (f"{HM} := {hi};\n"
+                f"FOR {LP} := 1 TO {n_loop} DO\n    IF {HM} < 0 THEN {HM} := {HM} + {UPR}; END_IF;\nEND_FOR;\n"
+                f"FOR {LP} := 1 TO {n_loop} DO\n    IF {HM} >= {UPR} THEN {HM} := {HM} - {UPR}; END_IF;\nEND_FOR;\n"
+                f"FOR {LP} := 1 TO 16 DO\n    {HM} := {HM} * 2;\n    IF {HM} >= {UPR} THEN {HM} := {HM} - {UPR}; END_IF;\nEND_FOR;\n"
+                f"{LM} := {lo};\nIF {LM} < 0 THEN {LM} := {LM} + {r65536}; END_IF;\n"
+                f"FOR {LP} := 1 TO {n_loop} DO\n    IF {LM} < 0 THEN {LM} := {LM} + {UPR}; END_IF;\nEND_FOR;\n"
+                f"FOR {LP} := 1 TO {n_loop} DO\n    IF {LM} >= {UPR} THEN {LM} := {LM} - {UPR}; END_IF;\nEND_FOR;\n"
+                f"{out} := {HM} + {LM};\nIF {out} >= {UPR} THEN {out} := {out} - {UPR}; END_IF;")
+    BUSY, ERR, RDY = SP["busy"], SP["err"], SP["ready"]
+    MD26 = G2(BF['md26_status'])
+    SVOK = f"(({MD26} <> 21) AND ({MD26} <> 20))"     # servo da ON (Md.26: 21 = Servo OFF, 20 = servo chua noi / mat nguon)
+    M = lambda k: f"M{k}"
+    ALIGNING, TURNING, REQ, STOPL = M(d.M_SP_ALIGNING), M(d.M_SP_TURNING), M(d.M_SP_REQ), M(d.M_SP_STOPL)
+    ALIGNED, RSTP, TMO, BPREV = M(d.M_SP_ALIGNED), M(d.M_SP_RSTPEND), M(d.M_SP_TMO), M(d.M_SP_BUSYPREV)
+    NEEDAL = M(d.M_SP_NEEDAL)
+    C = {k: M(m) for k, m in zip(("RUN_F", "RUN_R", "STOP", "ALIGN", "TURNS", "RESET"), range(d.M_SP_CRF, d.M_SP_CRS + 1))}
+    a0 = d.data_addr(1, d.SP_DATA_NO)
+    ident = d.identifier(d.CTRL_INC1, d.PAT_END, acc=0, dec=0)
+    b.c("Truc spindle = Axis 1 cua QD75MH4 (U02). KHONG phai khop robot. Don vi lenh: 1 vong = %d don vi (Pr.2/Pr.3 phai dat de dung nhu vay)" % UPR)
+    b.c("D500 lenh, D501 so thu tu (PC ghi CUNG MOT lenh MC), D502 ack, D503 ket qua, D504 ly do tu choi, D505 trang thai, D506 sai so can, D507 goc")
+    b.c("Lenh: 1 RUN_F (JOG thuan) 2 RUN_R (JOG nguoc) 3 STOP 4 ALIGN (ve goc luc giac, chi chieu thuan) 5 TURNS (xoay D512 don vi, boi nguyen cua 1 vong) 6 RESET")
+    b.c("Goc = Md.20 (32 bit = word cao, word thap) rut gon mod %d bang phep 16 bit tu CA HAI word (D%d, D%d la bien tam). %d khong phai luy thua 2: 2^32 mod %d = %d nen khi Md.20 TRAN 32 bit goc nhay %d don vi (phat hien duoc sau TURNS: trang thai 9; khi JOG thi KHONG phat hien - xem docs/27 muc 1A.4)" % (UPR, d.SP_D_HM, d.SP_D_LM, UPR, UPR, 2 ** 32 % UPR, 2 ** 32 % UPR))
+    b.s(f"IF SM402 THEN D{d.SP_D_ACK} := D{d.SP_D_SEQ}; END_IF;\n")
+    b.c("Chep Md.26 (trang thai hoat dong truc: 21 = Servo OFF) sang D%d cho PC doc" % d.SP_D_SVST)
+    b.s(f"D{d.SP_D_SVST} := {MD26};\n")
+    b.c("--- Goc hien tai D507 (0..%d), sai so co dau D506 = (goc mod chu ky) - goc luc giac, trong [-chu ky/2, chu ky/2] ---" % (UPR - 1))
+    b.s(mod_upr(G2(BF['md20_pos'] + 1), G2(BF['md20_pos']), TMP) + f"\n{AN} := {TMP};")
+    b.s(f"{A0} := {TMP};\nFOR {LP} := 1 TO 7 DO\n    IF ({A0} >= {PER}) AND ({PER} > 0) THEN {A0} := {A0} - {PER}; END_IF;\nEND_FOR;")
+    b.s(f"{ER} := {A0} - {OFF};\nIF {ER} * 2 > {PER} THEN {ER} := {ER} - {PER}; END_IF;\nIF {ER} * 2 < -{PER} THEN {ER} := {ER} + {PER}; END_IF;\n")
+    b.c("M463 = dang dung + can goc trong dung sai + servo ON (Md.26 khac 21 / 20; phanh luon nha nen servo OFF = truc khong duoc giu) + KHONG can ALIGN lai (M466 = 0): nhieu khoi khac (P_CMD) dung de khoa lien dong khi vao cum ga (D520 = 1)")
+    b.s(f"{ALIGNED} := ({ST} = 0) AND (NOT {BUSY}) AND {RDY} AND ({PER} >= {d.SP_MIN_PERIOD}) AND ({ER} <= {TOL}) AND ({ER} >= -{TOL}) AND {SVOK} AND (NOT {NEEDAL});\n")
+    b.c("Lenh moi = so thu tu khac ack")
+    b.s(f"{P} := D{d.SP_D_SEQ} <> D{d.SP_D_ACK};")
+    b.s(f"IF {P} THEN {W} := 0; END_IF;")
+    for k, code in d.SP_CMD.items():
+        b.s(f"{C[k]} := {P} AND (D{d.SP_D_CMD} = {code});    (* {k} = {code} *)")
+    b.s(f"IF {P} AND ((D{d.SP_D_CMD} > {max(d.SP_CMD.values())}) OR (D{d.SP_D_CMD} < 1)) THEN {W} := 12; END_IF;    (* ma lenh la *)\n")
+    SAFE, FLT, HBL = M(d.M_SAFE), M(d.M_F_ANY), M(d.M_HBLOST)
+    moving = f"(({ST} = 3) OR ({ST} = 4))"
+    base = [(1, f"NOT {SAFE}", "mat an toan"), (2, FLT, "co loi chot"), (3, HBL, "mat heartbeat PC"),
+            (4, f"NOT {RDY}", "QD75MH4 chua READY"), (5, f"{ERR} OR ({ST} = 9)", "loi truc spindle"),
+            (15, f"NOT {SVOK}", "servo chua ON")]
+
+    def sp_chain(cmd, cases):
+        out = [f"IF {C[cmd]} THEN"]
+        for k, (why, cond, note) in enumerate(cases):
+            out.append(f"    {'IF' if k == 0 else 'ELSIF'} {cond} THEN {W} := {why};    (* {note} *)")
+        return "\n".join(out + ["    END_IF;", "END_IF;", ""])
+
+    b.c("Tu choi co ly do (thu tu = uu tien). STOP luon chap nhan")
+    for cmd in ("RUN_F", "RUN_R"):
+        other = "2" if cmd == "RUN_F" else "1"
+        b.s(sp_chain(cmd, base + [
+            (6, f"(D{d.SP_D_SPEED + 1} < 0) OR ((D{d.SP_D_SPEED + 1} = 0) AND ({SPD} = 0))", "toc do quay <= 0"),
+            (14, f"{RK} = 1", "che do cum ga: khong quay tu do"), (8, moving, "dang giam toc / can goc / xoay"),
+            (7, f"{ST} = {other}", "doi chieu khi chua dung")]))
+    pos_ok = f"(D{d.SP_D_POSSPD + 1} < 0) OR ((D{d.SP_D_POSSPD + 1} = 0) AND ({PSP} = 0))"
+    b.s(sp_chain("ALIGN", base + [
+        (6, pos_ok, "toc do dinh vi <= 0"),
+        (13, f"(({PER} <> {d.SP_PERIODS[0]}) AND ({PER} <> {d.SP_PERIODS[1]}) AND ({PER} <> {d.SP_PERIODS[2]}) AND ({PER} <> {d.SP_PERIODS[3]})) OR ({OFF} < 0) OR ({OFF} >= {PER})", "chu ky / goc luc giac khong hop le"),
+        (9, f"{d.D_STATUS} = 2", "robot dang chay"), (11, f"({ST} = 1) OR ({ST} = 2)", "dang quay: STOP truoc"), (8, moving, "dang xoay / can")]))
+    tmp_chk = mod_upr(f"D{d.SP_D_DIST + 1}", f"D{d.SP_D_DIST}", TMP) + "\n"
+    b.c("TURNS: quang duong (D512..D513, 32 bit) phai la BOI NGUYEN cua 1 vong => rut gon mod %d (ca hai word) phai bang 0 (nhu vay goc luc giac khong doi)" % UPR)
+    b.s(f"IF {C['TURNS']} THEN\n" + "\n".join("    " + ln for ln in tmp_chk.splitlines()) + "\nEND_IF;")
+    b.s(sp_chain("TURNS", base + [
+        (6, pos_ok, "toc do dinh vi <= 0"),
+        (10, f"((D{d.SP_D_DIST} = 0) AND (D{d.SP_D_DIST + 1} = 0)) OR ({TMP} <> 0)", "quang duong 0 hoac khong phai boi nguyen vong"),
+        (9, f"{d.D_STATUS} = 2", "robot dang chay"), (11, f"({ST} = 1) OR ({ST} = 2)", "dang quay: STOP truoc"), (8, moving, "dang xoay / can")]))
+    b.s(f"{A} := {P} AND ({W} = 0);")
+    b.s(f"IF {A} THEN D{d.SP_D_RES} := {d.RES_OK};\nELSIF {P} THEN D{d.SP_D_RES} := {d.RES_REJECT};    (* tu choi, ly do o D{d.SP_D_WHY} *)\nEND_IF;\n")
+    b.c("RUN: JOG thuan (Y jog_f) / nguoc (Y jog_r), toc do Cd.17 = D510 (phai <= Pr.31). Doi toc do: STOP roi RUN lai (CHUA kiem Cd.17 co doi khi dang JOG)")
+    b.s(f"IF {C['RUN_F']} AND {A} THEN {ST} := 1; END_IF;\nIF {C['RUN_R']} AND {A} THEN {ST} := 2; END_IF;")
+    b.s(f"IF ({ST} = 1) OR ({ST} = 2) THEN\n    {G2(BF['cd17_jog_speed'])} := {SPD};\n    {G2(BF['cd17_jog_speed'] + 1)} := D{d.SP_D_SPEED + 1};\nEND_IF;\n")
+    b.c("Mat heartbeat PC (M103) khi dang quay JOG -> giam toc dung (PC treo thi mui khoan khong quay mai)")
+    b.s(f"IF {HBL} AND (({ST} = 1) OR ({ST} = 2)) THEN {ST} := 3; END_IF;\n")
+    b.c("Ghi positioning data No.%d (INC 1 truc, ket thuc) roi yeu cau start. Moi lan can goc / xoay deu qua day" % d.SP_DATA_NO)
+    wr = (f"    {G2(a0 + d.OFF_IDENT)} := 16#{ident:04X};\n    {G2(a0 + d.OFF_SPEED)} := {PSP};\n    {G2(a0 + d.OFF_SPEED + 1)} := D{d.SP_D_POSSPD + 1};\n"
+          "    %s := %s;\n    %s := %s;\n" )
+    b.c("ALIGN: chi di CHIEU THUAN. e = sai so co dau: |e| <= dung sai thi coi nhu da can (khong di chuyen); e > dung sai: di (chu ky - e); e < -dung sai: di -e")
+    b.s(f"IF {C['ALIGN']} AND {A} AND (({ER} > {TOL}) OR ({ER} < -{TOL})) THEN\n"
+        f"    IF {ER} > {TOL} THEN {REM} := {PER} - {ER}; ELSE {REM} := 0 - {ER}; END_IF;\n"
+        + wr % (G2(a0 + d.OFF_ADDR), REM, G2(a0 + d.OFF_ADDR + 1), "0")
+        + f"    {G2(BF['cd3_start_no'])} := {d.SP_DATA_NO};\n    {REQ} := TRUE;\n    {ALIGNING} := TRUE;\n    {ST} := 4;\n    D{d.SP_D_TICK} := 0;\nEND_IF;")
+    b.s(f"IF {C['TURNS']} AND {A} THEN\n"
+        + wr % (G2(a0 + d.OFF_ADDR), DST, G2(a0 + d.OFF_ADDR + 1), f"D{d.SP_D_DIST + 1}")
+        + f"    {G2(BF['cd3_start_no'])} := {d.SP_DATA_NO};\n    {REQ} := TRUE;\n    {TURNING} := TRUE;\n    {ST} := 4;\n    D{d.SP_D_TICK} := 0;\nEND_IF;\n")
+    b.c("STOP: JOG tat (giam toc theo Pr), dang INC thi chot Y stop. Xong khi BUSY tat -> trang thai 0")
+    b.s(f"IF {C['STOP']} AND {A} THEN\n    IF {ST} = 4 THEN {STOPL} := TRUE; END_IF;\n"
+        f"    IF ({ST} = 1) OR ({ST} = 2) OR ({ST} = 4) THEN {ST} := 3; END_IF;\n    {ALIGNING} := FALSE;\n    {TURNING} := FALSE;\n    {REQ} := FALSE;\nEND_IF;")
+    b.s(f"IF ({ST} = 3) AND (NOT {BUSY}) AND (NOT {REQ}) THEN {ST} := 0; END_IF;\nIF {STOPL} AND (NOT {BUSY}) AND (NOT {C['STOP']}) THEN {STOPL} := FALSE; END_IF;\n")
+    b.c("M466 = can ALIGN lai: bat khi servo OFF / chua ON (goc Md.20 co the khong con dang tin: truc khong duoc giu, phanh luon nha); chi tat khi mot lenh ALIGN da xong co servo ON (dang trong dung sai thi tat ngay luc chap nhan lenh)")
+    b.s(f"IF {C['ALIGN']} AND {A} AND {SVOK} AND ({ER} <= {TOL}) AND ({ER} >= -{TOL}) THEN {NEEDAL} := FALSE; END_IF;\n"
+        f"IF ({ST} = 4) AND {BPREV} AND (NOT {BUSY}) AND (NOT {REQ}) AND {ALIGNING} AND {SVOK} AND ({ER} <= {TOL}) AND ({ER} >= -{TOL}) THEN {NEEDAL} := FALSE; END_IF;\n"
+        f"IF NOT {SVOK} THEN {NEEDAL} := TRUE; END_IF;\n")
+    b.c("Hoan thanh can goc / xoay: BUSY roi xuong. Kiem lai goc: ngoai dung sai -> trang thai 9 (mat dong bo / truot)")
+    b.s(f"IF ({ST} = 4) AND {BPREV} AND (NOT {BUSY}) AND (NOT {REQ}) THEN\n    {ALIGNING} := FALSE;\n    {TURNING} := FALSE;\n"
+        f"    IF ({ER} > {TOL}) OR ({ER} < -{TOL}) THEN {ST} := 9; ELSE {ST} := 0; END_IF;\nEND_IF;\n")
+    b.c("Qua thoi gian (D521 x 0,1 s), mat an toan, mat servo khi dang quay / can: dung ngay + trang thai 9 (can RESET)")
+    b.s(f"IF ({ST} = 4) AND (D{d.SP_D_TIMEOUT} > 0) THEN\n    IF {M(d.M_TICK)} AND (D{d.SP_D_TICK} < 32000) THEN D{d.SP_D_TICK} := D{d.SP_D_TICK} + 1; END_IF;\nELSE\n    D{d.SP_D_TICK} := 0;\nEND_IF;")
+    b.s(f"{TMO} := ({ST} = 4) AND (D{d.SP_D_TIMEOUT} > 0) AND (D{d.SP_D_TICK} >= D{d.SP_D_TIMEOUT});")
+    b.s(f"IF ({TMO} OR (NOT {SAFE}) OR ((NOT {SVOK}) AND (({ST} = 1) OR ({ST} = 2) OR ({ST} = 4)))) AND ({ST} <> 0) AND ({ST} <> 9) THEN\n    {ST} := 9;\n    {STOPL} := TRUE;\n    {ALIGNING} := FALSE;\n    {TURNING} := FALSE;\n    {REQ} := FALSE;\nEND_IF;")
+    b.s(f"IF {ERR} AND ({ST} <> 9) THEN {ST} := 9; {ALIGNING} := FALSE; {TURNING} := FALSE; END_IF;")
+    b.s(f"IF {STOPL} AND (NOT {BUSY}) AND (NOT {C['STOP']}) THEN {STOPL} := FALSE; END_IF;\n")
+    b.c("RESET: Cd.5 = 1 den khi X loi tat, roi trang thai 0")
+    b.s(f"IF {C['RESET']} AND {A} THEN {RSTP} := TRUE; END_IF;")
+    b.s(f"IF {RSTP} THEN\n    IF {ERR} THEN\n        {G2(BF['cd5_err_reset'])} := 1;\n    ELSE\n        {G2(BF['cd5_err_reset'])} := 0;\n        {ST} := 0;\n        {RSTP} := FALSE;\n    END_IF;\nEND_IF;\n")
+    b.c("Ack CUOI CUNG: PC thay ack thi D503 / D504 da dung")
+    b.s(f"IF {P} THEN D{d.SP_D_ACK} := D{d.SP_D_SEQ}; END_IF;\n")
+    b.c("Dau ra QD75MH4 (khoi nay so huu moi Y cua U02): PLC READY, Servo ON, start, stop, JOG")
+    b.s(f"{SP['plc_ready']} := SM400;")
+    b.c("Servo ON (so tay QD75MH: Y1 = All axis servo ON; Cd.100 = 0 la Servo ON, 1 la Servo OFF, chi co hieu luc khi Y1 ON). Bat khi an toan + khong loi chot + QD75MH4 READY. Mat an toan / loi chot -> Y1 tat -> servo OFF (dung bang phanh dong). Servo ON chua thu tren may")
+    b.s(f"{G2(BF['cd100_servo_off'])} := 0;")
+    b.s(f"{SP['servo_on']} := {SAFE} AND (NOT {FLT}) AND {RDY};")
+    b.s(f"IF {SP['start_done']} OR {ERR} THEN {REQ} := FALSE; END_IF;\n{SP['start']} := {REQ};")
+    b.s(f"{SP['stop']} := {STOPL} OR ((NOT {SAFE}) AND {BUSY});")
+    for key, code in (("jog_f", 1), ("jog_r", 2)):
+        b.s(f"{SP[key]} := ({ST} = {code}) AND {SAFE} AND {RDY} AND (NOT {ERR}) AND {SVOK};    (* JOG {'thuan' if code == 1 else 'nguoc'} *)")
+    b.s(f"{BPREV} := {BUSY};")
+    return b
+
+
 # ten file + loai cho tung ban. ban "il" = tat ca List (du an Simple); ban "st" = tat ca ST (du an Structured)
 VARIANTS = {
     "il": ("ladder", [(p_in, "01_P_IN", "txt"), (p_safe, "02_P_SAFE", "txt"), (p_cmd, "03_P_CMD", "txt"), (p_traj, "04_P_TRAJ", "txt"),
                       (p_manual, "05_P_MANUAL", "txt"), (p_fault, "06_P_FAULT", "txt"), (p_out, "07_P_OUT", "txt")]),
     "st": ("st", [(st_in, "01_P_IN", "st"), (st_safe, "02_P_SAFE", "st"), (st_cmd, "03_P_CMD", "st"), (st_traj, "04_P_TRAJ", "st"),
-                  (st_manual, "05_P_MANUAL", "st"), (st_fault, "06_P_FAULT", "st"), (st_out, "07_P_OUT", "st")]),
+                  (st_manual, "05_P_MANUAL", "st"), (st_fault, "06_P_FAULT", "st"), (st_out, "07_P_OUT", "st"),
+                  (st_spindle, "08_P_SPINDLE", "st")]),
 }
 BLOCKS = [f for f, *_ in VARIANTS["il"][1]]
 

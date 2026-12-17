@@ -1,0 +1,95 @@
+# config.yaml – THAM SỐ QUY TRÌNH, QUỸ ĐẠO, SPINDLE (tinh chỉnh ở đây, không cần sửa code)
+# Tài liệu: docs/23_QUY_TRINH_THAY_KHOAN_JOG_CONFIG_YAML.md (ý nghĩa từng khóa, cách chỉnh), docs/22 (spindle servo).
+#
+# QUY ƯỚC
+#  - Đơn vị nằm ở hậu tố tên khóa: _mm, _mm_s, _deg, _rpm, _s, _ms, _revs.
+#  - `null` = không ghi đè, dùng giá trị trong config.ini.
+#  - File này KHÔNG chứa giới hạn an toàn. [safety_tier], [soft_limits], [generation_limits], speed_limit_pps
+#    vẫn chỉ nằm ở config.ini (Safety.md mục 8). Mọi đường đi vẫn bị các giới hạn đó chặn ở PC và ở QD75.
+#  - Giá trị sai (ngoài khoảng cho phép, sai kiểu) -> chương trình dừng và nêu rõ khóa nào sai.
+#  - Mọi giá trị dưới đây là KHỞI ĐẦU / GIẢ ĐỊNH, CHƯA KIỂM TRÊN MÁY. Chỉnh từng nấc nhỏ, thử mô phỏng trước.
+version: 1
+
+# ------------------------------------------------------------------ quỹ đạo robot ----
+# Ghi đè TUỲ CHỌN cho [planning] và [motion_limits] của config.ini (đường đi giữa các lỗ, ăn dao, rung).
+trajectory:
+  profile: null            # septic | scurve ... (profile PTP / đường thẳng); null = config.ini
+  ptp_tool_v_mm_s: null    # tốc độ tối đa mũi dao khi PTP, tại override 100 %
+  h_safe_mm: null          # độ cao di chuyển giữa các lỗ, phía trên mặt phôi
+  h_app_mm: null           # độ cao bắt đầu ăn dao, phía trên mặt phôi
+  peck_mm: null            # bước ăn dao mỗi nhát
+  feed_mm_s: null          # tốc độ ăn dao cố định; BỎ QUA nếu drilling.feed_per_rev_mm > 0 (tính theo vòng quay)
+  feed_a_mm_s2: null
+  feed_j_mm_s3: null
+  settle_s: null           # chờ tắt rung trước khi hạ dao
+  straight_tol_mm: null
+  # Giới hạn chuyển động từng khớp (thứ tự khớp J1..J4). Mặc định yaml chỉ được GIẢM so với config.ini
+  # (tức chỉ làm chậm / êm hơn). Muốn tăng cao hơn config.ini: đặt allow_above_ini: true (tự chịu trách nhiệm, kiểm rung trước).
+  allow_above_ini: false
+  v_max_deg_s: null        # ví dụ [60, 45, 60, 30]
+  a_max_deg_s2: null
+  j_max_deg_s3: null
+  tool_v_mm_s: null        # giới hạn mũi dao khi chạy đường thẳng / cung
+  tool_a_mm_s2: null
+  tool_j_mm_s3: null
+
+# ------------------------------------------------------------------ khoan (spindle quay khi cắt) ----
+drilling:
+  default_rpm: 3000
+  # Tốc độ quay theo đường kính mũi (mm -> v/ph). Mũi nhỏ quay nhanh hơn. Gợi ý khởi đầu, phải chỉnh theo vật liệu thật.
+  rpm_by_diameter_mm:
+    2.0: 3000
+    2.5: 2700
+    3.0: 2400
+    3.5: 2100
+  feed_per_rev_mm: 0.03    # lượng ăn dao mỗi vòng quay (mm/vòng). > 0: tốc độ ăn dao = giá trị này x rpm / 60. 0 = dùng feed_mm_s
+  feed_max_mm_s: 4.0       # chặn trên tốc độ ăn dao tính được
+  spin_up_s: 1.2           # chờ spindle đạt tốc độ trước khi hạ xuống ăn dao. PHẢI >= thời gian tăng tốc tới rpm khoan (spindle.accel_ms, JOG limit; PC từ chối nếu thiếu)
+  dwell_bottom_s: 0.2      # dừng ở đáy lỗ trước khi rút (bẻ phoi). CHƯA NỐI vào planner.hole (dự phòng), đổi giá trị chưa có tác dụng
+
+# ------------------------------------------------------------------ servo spindle MR-J3-10B qua QD75MH4 ----
+spindle:
+  units_per_rev: 10000     # đơn vị lệnh QD75MH4 / 1 vòng spindle (đổi từ 16384 ngày 2026-12-17). PHẢI khớp Pr.3 trong GX Works2 (Pr.2 = xung encoder / vòng) và Shared/qd75_defs.py (SP_UPR); PC từ chối chạy nếu lệch. Phải <= 16383 và chia nguyên cho 360 / 180 / 90 / 45 độ
+  gear_ratio: 1.0          # tỉ số truyền motor : spindle (1 = nối thẳng). Cần đo nếu có dây đai / hộp số
+  max_rpm: 3000            # trần v/ph cho mọi lệnh (PC chặn). = tốc độ định mức HF-KP13 trên nhãn (2026-12-17); chưa tra tốc độ tối đa catalog. Phải <= tốc độ motor cho phép và <= Pr.31 (JOG) / Pr.8
+  accel_ms: 1000           # = "Acceleration time 0" (và JOG accel selection 0:1000) đang đặt trong GX Works2 (ảnh 2026-12-17). Phải khớp module
+  decel_ms: 1000           # = "Deceleration time 0" trong GX Works2
+  qd75_speed_limit_units_s: 500000   # = "Speed limit value" (Pr.8) đặt trong GX Works2 = 3000 v/ph x 10000 / 60 (2026-12-17; trước đó 750000). PC từ chối nếu max_rpm vượt
+  qd75_jog_limit_units_s: 500000     # = "JOG speed limit value" đặt trong GX Works2 = 3000 v/ph (2026-12-17; trước đó 600000). GUI/PC không đọc được từ module: sửa module thì sửa cả dòng này
+  # --- căn góc lục giác (xem docs/22 mục 5) ---
+  index_deg: 360           # chu kỳ căn: 360 = về đúng bội số của vòng (theo yêu cầu). Lục giác đều khớp mỗi 60° nhưng 60° không chia nguyên 10000 đơn vị -> chỉ hỗ trợ 360, 180, 90, 45 (chu kỳ 10000 / 5000 / 2500 / 1250 đơn vị; dùng 360 là an toàn nhất)
+  hex_offset_deg: 0.0      # góc encoder (0..index) mà lúc đó cạnh lục giác đầu kẹp khớp lỗ lục giác ở gá. DẠY MỘT LẦN trên máy, xem docs/22 mục 5.3
+  align_tol_deg: 1.0       # sai số cho phép sau khi căn; lớn hơn thì PLC báo chưa căn, PC dừng
+  align_rpm: 20            # tốc độ xoay khi căn góc (chậm)
+  forward_is_positive: true  # chiều "thuận" (nạp ren) = chiều tăng Md.20. Nếu servo quay ngược thì đổi bằng Rotation direction của QD75MH4 / PA14 trên driver, KHÔNG đổi ở đây
+  # Khóa quay-nhanh dùng khi khoan: PC dùng RUN theo rpm ở drilling.*
+
+# ------------------------------------------------------------------ nạp / nhả khoan tại cụm gá ----
+tool_change:
+  # Cụm gá (thay [tool_rack] của config.ini nếu khác null). Tâm cụm 4 gá trên bàn (mm, hệ thế giới) + góc xoay quanh Z.
+  rack_center_x_mm: null
+  rack_center_y_mm: null
+  rack_rotate_deg: null
+  # Dịch điểm chờ từng gá G1..G4 theo (dx, dy) mm so với tâm miệng lỗ: chỉnh khi thấy robot lệch tâm gá.
+  hole_offset_mm: [[0, 0], [0, 0], [0, 0], [0, 0]]
+  approach_mm: 30          # (2) điểm chờ phía trên mặt gá
+  press_mm: 10             # (3) ép xuống thấp hơn mặt gá (lò xo trong gá đẩy mũi khoan khi xoay). Tổng đi xuống = approach + press
+  revs: 5                  # (4) số vòng xoay để nạp (và để nhả)
+  load_direction: forward  # forward = thuận (nạp ren), reverse = nghịch
+  release_revs: null       # null = bằng revs; có thể đặt lớn hơn revs 1 vòng để chắc chắn tháo hết ren (phải là số nguyên vòng)
+  lift_mm: 50              # (5) nâng lên cao hơn mặt gá sau khi nạp / nhả (mũi đã nạp dài hơn nên cao hơn). Tổng đi lên = lift + press
+  rpm: 60                  # tốc độ xoay khi nạp / nhả: CHẬM
+  dwell_after_press_s: 0.3 # chờ sau khi ép, trước khi xoay
+  dwell_after_turn_s: 0.2  # chờ sau khi xoay, trước khi nâng
+  align_before_descent: true   # bắt buộc căn lục giác trước mỗi lần xuống gá (cả nhả lẫn nạp)
+  chuck_len_mm: 30         # phần đầu kẹp (đường kính nhỏ) được phép chui vào lỗ gá; thân spindle phải ở trên mặt gá. GIẢ ĐỊNH, cần đo
+  # Chống va chạm: kiểm khoảng hở giữa thân spindle và gá dọc quỹ đạo; < clearance_min_mm thì lập kế hoạch báo lỗi
+  clearance_min_mm: 2.0
+
+# ------------------------------------------------------------------ tịnh tiến XYZ trên giao diện ----
+jog:
+  steps_mm: [2, 5, 10, 20, 50]   # các bước chọn trong ô bên phải nút (0,2 cm ... 5 cm)
+  default_step_mm: 10
+  override: 0.25                 # hệ số tốc độ khi chạy bước jog (bị chặn bởi [safety_tier] override_max)
+  line: true                     # chỉ hỗ trợ true (nội suy đường thẳng Descartes); false bị từ chối
+  max_total_offset_mm: 200       # tổng dịch tích lũy tối đa so với điểm bắt đầu phiên jog (chống bấm nhầm liên tục)

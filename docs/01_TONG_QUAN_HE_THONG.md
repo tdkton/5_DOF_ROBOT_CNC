@@ -9,7 +9,7 @@ Chi tiết từng khối: [02_LUU_DO_PLC_ST.md](02_LUU_DO_PLC_ST.md) (phía PLC)
 
 ## 1. Bức tranh lớn
 
-Robot khoan 4 bậc tự do (4 servo). **Spindle BS52 chạy riêng**, không phải khớp. Phân công:
+Robot khoan 4 bậc tự do (4 servo). **Spindle** (từ 2026-12-17: servo MR-J3-10B qua QD75MH4, trục riêng do PLC điều khiển, xem [22](22_SPINDLE_SERVO_MRJ3_QD75MH.md); trước đó BS52 chạy riêng) không phải khớp. Phân công:
 
 | Bên | Làm gì | Không làm gì |
 |---|---|---|
@@ -187,7 +187,7 @@ Nguồn đầy đủ: [Shared/qd75_defs.py](../Shared/qd75_defs.py) và [Mitsubi
 | `plc_comm.py` / `plc_cli.py` là giao tiếp chính | Chỉ là **đường cũ 1 trục** (D100/D102, M20, M23, D200/D202). Chạy thật dùng `plc_job.py` / `ptp_list.py` (giao thức D320) |
 | Dùng `tools/qd75_live_compare.py` | File này đang nằm ở `_trash/`, không còn trong `PC_Code/tools/` |
 
-Còn **chưa làm** (không phải lỗi, là phần chưa viết): servo-on, đèn tháp, điều khiển spindle BS52, homing OPR (tạm thay bằng CONFIRM: người vận hành xác nhận robot đang ở gốc).
+Còn **chưa làm** (không phải lỗi, là phần chưa viết): servo-on **robot J1..J4**, đèn tháp, homing OPR (spindle: đã viết `08_P_SPINDLE` gồm Servo ON spindle, chạy PLC giả, chưa nạp, xem [22](22_SPINDLE_SERVO_MRJ3_QD75MH.md)) (tạm thay bằng CONFIRM: người vận hành xác nhận robot đang ở gốc).
 
 ---
 

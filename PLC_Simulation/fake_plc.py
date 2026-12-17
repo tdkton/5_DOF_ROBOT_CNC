@@ -143,6 +143,136 @@ class FakeQD75:
             self._put32(g, d.buf(j + 1)["md20_pos"], np.rint(self.pos[j]))
 
 
+class FakeQD75MH:
+    """QD75MH4 gia lap CHO TRUC SPINDLE (Axis 1, module U02, X/Y 020..). Mo hinh toi thieu: JOG co tang/giam toc,
+    INC 1 truc (hinh thang), dung, Md.20 32 bit co tran, loi gia lap 5xx. KHONG phai QD75MH4 that.
+    Cac gia thuyet chua kiem tren thiet bi: bo cuc X/Y + bo nho dem nhu QD75D4; BUSY bat khi JOG; Md.20 cap nhat khi JOG.
+    settle_err_units: sai so dung INC (don vi) de thu kiem tra dung sai o PLC."""
+
+    def __init__(self, acc_ms=1000.0, settle_err_units=0.0, speed_limit=750000.0, jog_limit=600000.0, servo_delay=0.1):
+        self.servo_delay = float(servo_delay)   # tu luc Y1 (All axis servo ON) bat + Cd.100 = 0 den khi servo ON (s). Gia lap, khong do tren may
+        self.servo_on, self.servo_t = False, 0.0
+        self.acc_s = acc_ms / 1000.0           # = Acceleration / Deceleration time 0 trong GX Works2 (ngay 2026-12-17: 1000 ms)
+        self.speed_limit, self.jog_limit = float(speed_limit), float(jog_limit)   # Pr.8 / JOG speed limit; thoi gian tang toc tinh theo gioi han (gia thiet, chua kiem)
+        self.acc = 1.0e9
+        self.pos = 0.0            # don vi lenh (float, khong gioi han; Md.20 = 32 bit co tran)
+        self.v = 0.0              # don vi / s
+        self.mode = None          # None | 'jog' | 'inc' | 'stop'
+        self.target = 0.0
+        self.vmax = 0.0
+        self.sgn = 1
+        self.prev_start = False
+        self.prev_stop = False
+        self.settle_err = float(settle_err_units)
+        self.log = []
+
+    def _g(self, plc, a):
+        return plc.g.get(d.SP_UNIT_KEY + a, 0)
+
+    def _g32(self, plc, a):
+        return i32(plc.g.get(d.SP_UNIT_KEY + a, 0), plc.g.get(d.SP_UNIT_KEY + a + 1, 0))
+
+    def _err(self, plc, code):
+        plc.bit[d.sp_sig()["err"]] = True
+        plc.g[d.SP_UNIT_KEY + d.sp_buf()["md23_err"]] = code
+        self.log.append(f"loi spindle: {code}")
+        self.mode, self.v = None, 0.0
+
+    def step(self, plc, ms):
+        s, b, bit = d.sp_sig(), d.sp_buf(), plc.bit
+        dt = ms / 1000.0
+        bit[s["ready"]] = bool(bit.get(s["plc_ready"], False))
+        want = bool(bit.get(s["servo_on"], False)) and bit[s["ready"]] and i16(plc.g.get(d.SP_UNIT_KEY + b["cd100_servo_off"], 0)) == 0
+        self.servo_t = min(self.servo_t + dt, self.servo_delay) if want else 0.0
+        was_on, self.servo_on = self.servo_on, bool(want and self.servo_t >= self.servo_delay)
+        if was_on and not self.servo_on:                          # servo OFF: truc quay tu do / phanh dong, dung ngay
+            self.mode, self.v = None, 0.0
+        if i16(plc.g.get(d.SP_UNIT_KEY + b["cd5_err_reset"], 0)) == 1:
+            bit[s["err"]] = False
+            plc.g[d.SP_UNIT_KEY + b["md23_err"]] = 0
+            plc.g[d.SP_UNIT_KEY + b["cd5_err_reset"]] = 0
+        y = bool(bit.get(s["start"], False))
+        if y and not self.prev_start and bit.get(s["ready"]):
+            if bit.get(s["err"]) or self.mode in ("jog", "inc"):
+                self._err(plc, 590)                                   # (ma gia lap, khong phai ma that)
+            elif not self.servo_on:
+                self._err(plc, 108)                                   # "Impossible to start" (so tay): bat dau khi servo OFF
+            else:
+                n = i16(self._g(plc, b["cd3_start_no"]))
+                ba = d.data_addr(1, n)
+                ctrl = (self._g(plc, ba) >> 8) & 0xFF
+                spd = self._g32(plc, ba + d.OFF_SPEED)
+                if ctrl != d.CTRL_INC1:
+                    self._err(plc, 591)
+                elif spd <= 0:
+                    self._err(plc, 592)
+                else:
+                    self.target = self.pos + self._g32(plc, ba + d.OFF_ADDR)
+                    self.vmax, self.mode = float(spd), "inc"
+                    self.acc = self.speed_limit / self.acc_s
+                    self.sgn = 1 if self.target >= self.pos else -1
+        bit[s["start_done"]] = y
+        self.prev_start = y
+        stop = bool(bit.get(s["stop"], False))
+        if stop and self.mode in ("jog", "inc"):
+            self.mode = "stop"
+        self.prev_stop = stop
+        jf, jr = bool(bit.get(s["jog_f"], False)), bool(bit.get(s["jog_r"], False))
+        if (jf or jr) and self.mode is None and not self.servo_on and not bit.get(s["err"]) and not stop:
+            self._err(plc, 108)
+        elif (jf or jr) and self.mode in (None, "jog") and not bit.get(s["err"]) and not stop:
+            self.mode, self.sgn = "jog", (1 if jf and not jr else -1)
+            self.vmax = float(self._g32(plc, b["cd17_jog_speed"]))
+            self.acc = self.jog_limit / self.acc_s
+        elif self.mode == "jog":
+            self.mode = "stop"
+        a = self.acc
+        if self.mode == "jog":
+            self.v = min(self.v + a * dt, self.vmax)
+            self.pos += self.sgn * self.v * dt
+        elif self.mode == "inc":
+            rem = (self.target - self.pos) * self.sgn
+            vstop = (2.0 * a * max(rem, 0.0)) ** 0.5               # van toc con phep dung kip
+            self.v = min(self.v + a * dt, self.vmax, vstop)
+            step = max(self.v * dt, 0.0)
+            if rem <= max(step, 0.5):
+                self.pos = self.target + self.settle_err
+                self.v, self.mode = 0.0, None
+                bit[s["pos_done"]] = True
+            else:
+                self.pos += self.sgn * step
+                bit[s["pos_done"]] = False
+        elif self.mode == "stop":
+            self.v = max(self.v - a * dt, 0.0)
+            self.pos += self.sgn * self.v * dt
+            if self.v <= 0.0:
+                self.mode = None
+        else:
+            bit[s["pos_done"]] = False
+        bit[s["busy"]] = self.mode is not None
+        md26 = -1 if bit.get(s["err"]) else (21 if not self.servo_on else {"jog": 3, "inc": 8, "stop": 3}.get(self.mode, 0))
+        plc.g[d.SP_UNIT_KEY + b["md26_status"]] = md26 & 0xFFFF      # Md.26 (21 = Servo OFF)
+        plc.g[d.SP_UNIT_KEY + b["md108_servo"]] = (1 if bit[s["ready"]] else 0) | (2 if self.servo_on else 0)   # Md.108: b0 READY ON, b1 Servo ON
+        w = int(round(self.pos)) & 0xFFFFFFFF
+        plc.g[d.SP_UNIT_KEY + b["md20_pos"]], plc.g[d.SP_UNIT_KEY + b["md20_pos"] + 1] = w & 0xFFFF, (w >> 16) & 0xFFFF
+
+    @property
+    def angle(self):
+        """goc that (don vi, 0..UPR-1) de doi chieu voi D507 cua PLC"""
+        return int(round(self.pos)) % d.SP_UPR
+
+
+class _Both:
+    """ghep nhieu module gia lap vao 1 PLC (PLC chi goi qd75.step)"""
+
+    def __init__(self, *parts):
+        self.parts = parts
+
+    def step(self, plc, ms):
+        for p in self.parts:
+            p.step(plc, ms)
+
+
 class MC:
     """Giao dien giong pymcprotocol.Type3E (chi phan PC dung): word signed, bit 0/1."""
 
@@ -176,15 +306,16 @@ class MC:
 
 
 class FakeLink:
-    def __init__(self, drive=None, scan_ms=10.0, bench_inputs=True, files=None, variant="il"):
+    def __init__(self, drive=None, scan_ms=10.0, bench_inputs=True, files=None, variant="il", sp_kw=None):
         for _p in (REPO / "PC_Code", REPO / "PC_Code" / "plc_link"):      # chi de lay Drive (load_drive) cua PC
             sys.path.insert(0, str(_p))
         import qd75_trajectory as qt
         self.drive = drive or qt.load_drive()
         pr8_axis = np.asarray(self.drive.vlim_pps, float)[self.drive.axis_order]
         self.qd = FakeQD75(pr8_axis)
+        self.sp = FakeQD75MH(**(sp_kw or {}))                              # spindle: QD75MH4 U02 (chi co tac dung o ban ST co 08_P_SPINDLE)
         progs = [(LADDER / f"{f}.txt").read_text(encoding="utf-8") for f in files] if files else load_programs(variant)
-        self.plc = PLC(progs, scan_ms=scan_ms, qd75=self.qd)
+        self.plc = PLC(progs, scan_ms=scan_ms, qd75=_Both(self.qd, self.sp))
         self.scan_ms = scan_ms
         self.plc.bit[d.sig(1)["plc_ready"]] = True                        # Y0A0: chuong trinh co san cua ban
         if bench_inputs:                                                   # ep ON bang Device Test (chi o che do thu tren ban)

@@ -1,14 +1,14 @@
 # 09 – Cập nhật hệ thống, xem xét và cân chỉnh
 
-Tài liệu này trả lời ba câu hỏi: **muốn đổi X thì sửa ở đâu và kiểm gì**, **cần đo gì trên máy thật để cân chỉnh**, và **ghi chép thế nào để không mất dấu**. Dự án **không có git**, nên mục 1 (sao lưu) là bắt buộc.
+Tài liệu này trả lời ba câu hỏi: **muốn đổi X thì sửa ở đâu và kiểm gì**, **cần đo gì trên máy thật để cân chỉnh**, và **ghi chép thế nào để không mất dấu**. Dự án **đã có git** (nhánh `main`; chỉ commit khi người dùng yêu cầu), nhưng git không chứa `_backup/`, `PC_Code/logs/`, `man (1)/`, nên mục 1 (sao lưu) là bắt buộc.
 
 ## 1. Quy tắc cập nhật
 
-1. **Sao lưu trước khi sửa** (hiện không có git): sao chép thư mục `Mitsubishi_Code\st`, `Mitsubishi_Code\ladder`, `PC_Code\config.ini`, `Shared\qd75_defs.py` vào `_backup\YYYY-MM-DD\`. Cân nhắc chạy `git init` trong thư mục dự án để có lịch sử (việc này bạn quyết định; tôi chưa làm).
+1. **Sao lưu trước khi sửa** (git không giữ `_backup/` và các file chưa theo dõi): sao chép thư mục `Mitsubishi_Code\st`, `Mitsubishi_Code\ladder`, `PC_Code\config.ini`, `Shared\qd75_defs.py` vào `_backup\YYYY-MM-DD\`. Cân nhắc chạy `git init` trong thư mục dự án để có lịch sử (việc này bạn quyết định; tôi chưa làm).
 2. **Một nguồn sự thật**: địa chỉ thiết bị/mã lệnh/mã lỗi ở `Shared/qd75_defs.py`; tham số robot ở `PC_Code/config.ini`. Không sửa trùng ở nơi khác.
 3. **Đừng sửa tay `.st` / `ladder/*.txt`** (sinh tự động từ `gen_plc.py`, sinh lại là mất). Muốn đổi logic PLC thì sửa generator.
 4. Mọi thay đổi ảnh hưởng quỹ đạo, PLC hoặc tham số phải **qua kiểm tra ngoại tuyến trước, bàn thử sau, máy thật cuối** (mục 3).
-5. Sau mỗi thay đổi `config.ini [drive]`, `[motion_limits]`, `[soft_limits]`, ladder hoặc tham số driver/QD75: **làm lại quy trình thử từ bước 3 của [Safety.md](../Safety.md) mục 6** (chiều quay, tỉ số, giới hạn mềm).
+5. Sau mỗi thay đổi `config.ini [drive]`, `[motion_limits]`, `[soft_limits]`, ladder hoặc tham số driver/QD75: **làm lại quy trình thử từ bước 3 của [Safety.md](Safety.md) mục 6** (chiều quay, tỉ số, giới hạn mềm).
 6. Cập nhật tài liệu cùng lúc với thay đổi (bảng ở mục 2 chỉ ra tài liệu nào bị ảnh hưởng).
 
 ---
@@ -19,7 +19,7 @@ Tài liệu này trả lời ba câu hỏi: **muốn đổi X thì sửa ở đ�
 |---|---|---|---|
 | Tỉ số hộp số, chiều quay, xung/vòng | `config.ini [drive]` (`gear_ratio`, `dir`, `pulse_per_rev`) | `qd75_verify`, đo thật +10 000 xung = 1 vòng | `Truyen_Dong_QD75_Driver_HopSo.md`, `driver_para_set.md` |
 | Thứ tự trục QD75 ↔ khớp | `config.ini [drive] qd75_axis`; **và** `Shared/qd75_defs.py` (mô tả) | `il_test.py`; **kiểm kỹ vì mọi D theo trục đều đổi** | 01, 08, `PLC_Device_Map.md` |
-| Bậc tốc độ A/B/C/D | `config.ini [safety_tier]`, `[drive] speed_limit_pps`, `[soft_limits]` **và** Pr.8, Pr.12/13 trong GX Works2, PA11/12/PC01 trong driver — cả bốn phải **khớp nhau** | `qd75_verify` + [Safety.md](../Safety.md) 8.7 | `Safety.md` 8.4a, 05 |
+| Bậc tốc độ A/B/C/D | `config.ini [safety_tier]`, `[drive] speed_limit_pps`, `[soft_limits]` **và** Pr.8, Pr.12/13 trong GX Works2, PA11/12/PC01 trong driver — cả bốn phải **khớp nhau** | `qd75_verify` + [Safety.md](Safety.md) 8.7 | `Safety.md` 8.4a, 05 |
 | Giới hạn tốc/gia tốc/jerk khớp | `config.ini [motion_limits]` | `qd75_verify`, đo rung thật | `QUY_DAO_S_CURVE_PLC.md` |
 | Profile (bậc 5/7/S-curve), chống rung | `config.ini [planning]` | `python -m robot.planner ...` | `QUY_HOACH_QUY_DAO_PC_PLC.md` |
 | Tham số khoan (peck, h_safe, feed) | `config.ini [planning]` | `planner --hole`, giả lập | 05 |
@@ -50,7 +50,7 @@ Tài liệu này trả lời ba câu hỏi: **muốn đổi X thì sửa ở đ�
 |---|---|---|
 | 1. Ngoại tuyến | `python -m robot.qd75_verify --demo ptp --override 0.2` (ở PC_Code), `python -m robot.planner --hole 150,350 --override 0.3`, `PLC_Simulation/il_test.py` | Mọi mục xung ĐẠT (riêng demo ptp hiện báo LỖI giới hạn mềm vì J1 = 60°; xem [04](04_FAULT_THUONG_GAP.md) 6.4), il_test 29/29 |
 | 2. Bàn thử | `ptp_list.py` không `--real`; PLC thật với **motor tháo khớp / không nối robot**: so Md.20 với *Cumulative command pulses* | +10 000 xung = 1 vòng, xung cuối đúng, không AL |
-| 3. Máy thật | Bậc A → B → C → D, mỗi bậc chạy sạch mới lên ([Safety.md](../Safety.md) mục 8.7) | Không AL.50/51/52, xung cuối ≤ 2 xung lệch |
+| 3. Máy thật | Bậc A → B → C → D, mỗi bậc chạy sạch mới lên ([Safety.md](Safety.md) mục 8.7) | Không AL.50/51/52, xung cuối ≤ 2 xung lệch |
 
 ---
 
@@ -71,13 +71,13 @@ Mỗi dòng: **đo gì → cập nhật ở đâu**. Đánh dấu ☑ khi xong v
 | 9 | Tần số rung riêng (chuyển động J4, đầu spindle) | Gia tốc kế/quan sát; chạy S-curve | `[planning] f_min_hz`, `[motion_limits]` | ☐ |
 | 10 | Mô-men giới hạn thật (PA11/PA12) để tay giữ tư thế | Tăng mỗi lần 5 % | `Safety.md` 8.5.1 | ☐ |
 | 11 | Giới hạn hành trình mềm/ cứng thật của J2/J3; FLS/RLS | Chạy tay chậm tới sát | `[soft_limits]`, Pr.12/13 | ☐ |
-| 12 | Khối lượng thật part, spindle BS52 | Cân | `Hardware/robot_part.md` mục 4, `export_from_python.py` | ☐ |
-| 13 | `d_tool` thực (spindle BS52 Ø52 thay HTNC Ø65 trong CAD) | Đo từ trục J4 tới mũi | thay part CAD, chạy lại `main.py` | ☐ |
+| 12 | Khối lượng thật part, đầu khoan (BS52 cũ / servo MR-J3-10B mới, 2026-12-17: phải cân lại) | Cân | `Hardware/robot_part.md` mục 4, `export_from_python.py` | ☐ |
+| 13 | `d_tool` thực (đầu khoan mới thay HTNC Ø65 trong CAD; **đo lại sau khi đổi động cơ**) | Đo từ trục J4 tới mũi | thay part CAD, chạy lại `main.py` | ☐ |
 | 14 | Identifier QD75: `G2000` = 0100H, 1A53H/1A50H | Buffer Memory Monitor | `qd75_defs.py` (`CTRL_ABS1`, `CTRL_ABS4`) | ☐ |
 | 15 | Chu kỳ quét PLC, có WDT khi LOAD 590 đoạn không | Monitor quét | `CHUNK` | ☐ |
 | 16 | Độ lệch thời gian chạy thật so với giả lập | So `T` PLC thật và kế hoạch | `margin` (1,3) trong `plc_job.py` nếu cần | ☐ |
 | 17 | Phanh / hộp số tự hãm J2/J3 | Nhãn motor (chữ B), thử tắt servo có đỡ tay | `07_QUY_TRINH_BAT_TAT_MAY.md`, `Safety.md` | ☐ |
-| 18 | Cách điều khiển spindle BS52 (enable, chiều, tốc độ, tín hiệu ready/dòng) | Datasheet, thử | [06](06_BANG_GAN_CHAN_XY.md) mục C | ☐ |
+| 18 | Spindle servo MR-J3-10B: tham số QD75MH4 + servo, dạy `hex_offset_deg`, chiều quay, mô-men nạp ren | Sổ tay MR-J3-B / QD75MH4, thử không tải | [22](22_SPINDLE_SERVO_MRJ3_QD75MH.md) mục 4, 5.3, 10 | ☐ |
 | 19 | Độ lặp lại home (≤ 1 xung) | Homing 10 lần (sau khi có OPR) | | ☐ |
 
 Mỗi khi một mục đổi `config.ini`, chạy lại mục 3 cấp 1 trước khi đụng robot.

@@ -1,7 +1,7 @@
 # 04 – Fault thường gặp khi chạy thật và cách xử lý
 
 Cách dùng: tìm theo **triệu chứng** hoặc **mã** (D324, D210, D325, AL.xx), rồi làm theo cột "Kiểm" và "Fix".
-Nguồn: code ST/Python hiện tại, [Safety.md](../Safety.md), [Hardware/driver_para_set.md](../Hardware/driver_para_set.md), [Hardware/Truyen_Dong_QD75_Driver_HopSo.md](../Hardware/Truyen_Dong_QD75_Driver_HopSo.md), [Mitsubishi_Code/QD75D4_Cau_Hinh.md](../Mitsubishi_Code/QD75D4_Cau_Hinh.md), hướng dẫn giao tiếp trong `PC_Code/plc_link/`.
+Nguồn: code ST/Python hiện tại, [Safety.md](Safety.md), [Hardware/driver_para_set.md](../Hardware/driver_para_set.md), [Hardware/Truyen_Dong_QD75_Driver_HopSo.md](../Hardware/Truyen_Dong_QD75_Driver_HopSo.md), [Mitsubishi_Code/QD75D4_Cau_Hinh.md](../Mitsubishi_Code/QD75D4_Cau_Hinh.md), hướng dẫn giao tiếp trong `PC_Code/plc_link/`.
 
 **Mức tin cậy.** Mục có ghi *(code)* suy ra trực tiếp từ code hiện tại. Mục ghi *(tài liệu)* lấy từ tài liệu dự án nhưng **chưa kiểm trên máy thật** (mã identifier, một số số hiệu Pr.xx / PA/PC của driver). Chưa có bản ghi sự cố thực tế trong dự án; bảng này là danh sách **dự đoán có căn cứ**, hãy bổ sung khi gặp lỗi mới.
 
@@ -72,7 +72,7 @@ D322 không bằng số thứ tự PC gửi trong 2 s. Nguyên nhân thường g
 
 ### 2.3 `X0A0` (QD75 READY) không lên *(code + tài liệu)*
 - `Y0A0` (PLC READY) luôn bật bằng `Y0A0 := SM400` trong `P_OUT`; thiếu `P_OUT` thì QD75 không READY.
-- QD75D4 phải ở đúng I/O **0A0**. Nếu project còn **QD75MH4** (ở 020), xoá khỏi I/O assignment (tài liệu: module thừa).
+- QD75D4 phải ở đúng I/O **0A0**. **QD75MH4 (ở 020) là module THẬT** (điều khiển spindle MR-J3-10B, từ 2026-12-17): giữ trong I/O assignment, đừng xoá. CPU báo lỗi cấu hình I/O nếu 020 không khớp khung thật.
 - Lỗi cấu hình module: xem LED ERR của QD75, mở System Monitor.
 - Nếu QD75 từ chối start vì thiếu tín hiệu *drive unit READY*: nối tín hiệu RD/READY từ driver về QD75 (xem `driver_para_set.md` mục 5).
 
@@ -220,7 +220,7 @@ Khi alarm: driver bật ALM → `M112..M115` → `M100 = 0` → PLC dừng 4 tr�
 ### 7.1 Identifier / cấu hình QD75 sai *(tài liệu, chưa kiểm chứng trên thiết bị)*
 - Giả định: ABS 1 trục = **0100H** (`G2000`), ABS 4 trục continuous path = **1A53H** (giữa) / **1A50H** (cuối). Nếu sai, QD75 báo lỗi dữ liệu positioning hoặc chạy sai kiểu.
 - Kiểm: Buffer Memory Monitor, module 0A0, `G2000` (và `G8000`, `G14000`, `G20000`) sau khi nạp một quỹ đạo. Sai mã → sửa `CTRL_ABS1` / `CTRL_ABS4` trong `Shared/qd75_defs.py`, chạy lại `gen_plc.py`, nạp lại PLC.
-- Đặt Pr.20 = 1 cho **cả 4 trục**; Pr.8, Pr.12/13, Pr.31 theo bậc ([Safety.md](../Safety.md) 8.4a).
+- Đặt Pr.20 = 1 cho **cả 4 trục**; Pr.8, Pr.12/13, Pr.31 theo bậc ([Safety.md](Safety.md) 8.4a).
 
 ### 7.2 QD75 thực hiện khác kế hoạch
 | Dấu hiệu | Nguyên nhân | Fix |
@@ -287,9 +287,9 @@ Nếu sửa `Shared/qd75_defs.py` hoặc `gen_plc.py`, chạy `gen_plc.py` rồi
 | Gán chân thật cho E-stop, cửa, alarm driver (`IO_MAP`) | `M116 = 0` → `M100 = 0`; bắt buộc ép M110/M111/M116 | **Chỉ làm khi không người/cơ khí trên đường chạy**; chuỗi E-stop cứng cắt EMG driver phải có độc lập với PLC |
 | Servo-on (SON) | Motor không giữ nếu driver không tự bật | PD01 tự ON hoặc nối cứng |
 | Homing (OPR) | Phải CONFIRM bằng tay | Người vận hành đưa robot về gốc rồi gõ `XAC NHAN` |
-| Điều khiển spindle BS52 (bật/tắt, tốc độ) | Chạy khoan chưa tự bật mũi | Chạy **không khoan** (spindle tắt, tháo mũi) khi thử |
+| Điều khiển spindle MR-J3-10B qua QD75MH4 (`08_P_SPINDLE`, docs/22) | Đã viết (gồm Servo ON, lý do từ chối 15), chạy PLC giả, **chưa nạp / chưa thử trên máy** | Thử không tải, không mũi theo [docs/28](28_KE_HOACH_TRIEN_KHAI_SPINDLE_VA_RA_SOAT_CODE_CU.md) và docs/22 mục 10 |
 | Đèn tháp, HMI, nút chạy trong GUI | | |
-| Công tắc hành trình cứng, kiểm tra độc lập ở PLC trước khi chép đoạn | Chỉ có giới hạn mềm PC và Pr.12/13 | Xem [Safety.md](../Safety.md) mục 7 |
+| Công tắc hành trình cứng, kiểm tra độc lập ở PLC trước khi chép đoạn | Chỉ có giới hạn mềm PC và Pr.12/13 | Xem [Safety.md](Safety.md) mục 7 |
 
 ---
 

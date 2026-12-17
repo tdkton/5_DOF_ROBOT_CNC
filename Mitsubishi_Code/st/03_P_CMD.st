@@ -33,6 +33,7 @@ IF M202 THEN
     ELSIF NOT M230 THEN D324 := 11;    (* vi tri hien tai lech vi tri mong doi *)
     ELSIF M216 THEN D324 := 5;    (* QD75 dang BUSY *)
     ELSIF M217 THEN D324 := 10;    (* co loi truc QD75 *)
+    ELSIF (D520 = 1) AND (NOT M463) THEN D324 := 14;    (* che do cum ga: spindle chua dung / chua can goc *)
     END_IF;
 END_IF;
 IF M205 THEN

@@ -10,3 +10,5 @@ cascadio
 matplotlib
 sympy
 pymcprotocol          # che do theo doi PLC that (MC protocol)
+opencv-python-headless  # nhan dang anh camera gia lap (robot/vision_*.py); ban headless de khong xung dot PySide6
+pyyaml              # config.yaml (robot/yaml_cfg.py)

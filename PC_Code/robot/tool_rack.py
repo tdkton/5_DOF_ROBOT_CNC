@@ -37,10 +37,20 @@ class RackCfg:
 def load_cfg():
     ini = read_ini()
     if not ini.has_section('tool_rack'):
-        return RackCfg()
-    s = ini['tool_rack']
-    return RackCfg(s.getboolean('enabled', fallback=True), s.getfloat('center_x_mm', fallback=450.0),
-                   s.getfloat('center_y_mm', fallback=0.0), s.getfloat('rotate_deg', fallback=0.0))
+        rc = RackCfg()
+    else:
+        s = ini['tool_rack']
+        rc = RackCfg(s.getboolean('enabled', fallback=True), s.getfloat('center_x_mm', fallback=450.0),
+                     s.getfloat('center_y_mm', fallback=0.0), s.getfloat('rotate_deg', fallback=0.0))
+    from . import yaml_cfg                                   # config.yaml [tool_change] rack_* (null = giu config.ini)
+    y = yaml_cfg.load().tool_change
+    if y.rack_center_x_mm is not None:
+        rc.cx = float(y.rack_center_x_mm)
+    if y.rack_center_y_mm is not None:
+        rc.cy = float(y.rack_center_y_mm)
+    if y.rack_rotate_deg is not None:
+        rc.rot_deg = float(y.rack_rotate_deg)
+    return rc
 
 
 def _place(rc):

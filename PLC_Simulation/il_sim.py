@@ -53,6 +53,9 @@ def i32(lo, hi):
     return struct.unpack("<i", struct.pack("<HH", lo & 0xFFFF, hi & 0xFFFF))[0]
 
 
+G_UNIT_STRIDE = 1_000_000                     # khoang cach dia chi bo nho dem giua cac module (xem PLC._addr)
+
+
 class PLC:
     """Bo nho + may chay List. `qd75` (tuy chon) co ham step(plc, ms) goi truoc moi chu ky quet."""
 
@@ -94,11 +97,13 @@ class PLC:
     def _addr(self, op):
         """-> (kieu, dia chi): kieu 'D' | 'G' | 'Z'"""
         if op.upper().startswith("U"):
-            mm = re.fullmatch(r"U0?[0-9A-F]+\\G(\d+)(Z\d+)?", op.upper())
+            mm = re.fullmatch(r"U0?([0-9A-F]+)\\G(\d+)(Z\d+)?", op.upper())
             if not mm:
                 raise ILError(f"toan hang bo nho dem la: {op}")
             _, k = self._idx(op)
-            return "G", int(mm.group(1)) + k
+            unit = int(mm.group(1), 16)
+            # module khac U0A (QD75D4) -> dia chi cong them unit * 1_000_000 de bo nho dem cua 2 module khong de len nhau
+            return "G", int(mm.group(2)) + k + (0 if unit == 0xA else unit * G_UNIT_STRIDE)
         if re.fullmatch(r"Z\d+", op):
             return "Z", int(op[1:])
         base, k = self._idx(op)

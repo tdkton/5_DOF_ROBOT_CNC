@@ -49,11 +49,12 @@ Sinh bằng `python gen_plc.py` → thư mục [ladder/](ladder/): file dán đ�
 | 5 | `05_P_MANUAL` | Chạy tay từng trục: ABS (data No.600), dừng, reset, JOG | 164 |
 | 6 | `06_P_FAULT` | Chốt lỗi, xóa bằng RESET, trạng thái hệ thống D325 | 70 |
 | 7 | `07_P_OUT` | **Mọi Y start / stop của QD75 ở đây** (mỗi Y chỉ một nơi ghi) | 44 |
+| 8 | `08_P_SPINDLE` | **Chỉ bản ST** (không có bản List). Spindle servo MR-J3-10B qua QD75MH4 `U02` (1 trục riêng, không phải khớp): quay JOG, dừng, căn góc, xoay N vòng, **Servo ON** (Y021 + Cd.100), khóa liên động cụm gá. **Sở hữu mọi Y của `U02`** và D500..D534 / M450..M467. Chưa biên dịch GX Works2. Xem [docs/22](../docs/22_SPINDLE_SERVO_MRJ3_QD75MH.md) | 46 khối |
 
-Thứ tự quét: IN → SAFE → CMD → TRAJ → MANUAL → FAULT → OUT. `P10` nằm sau `FEND` trong `04_P_TRAJ`.
+Thứ tự quét: IN → SAFE → CMD → TRAJ → MANUAL → FAULT → OUT (→ SPINDLE, chỉ bản ST; thứ tự này là đề xuất, chưa kiểm GX Works2). `P10` nằm sau `FEND` trong `04_P_TRAJ`.
 `gen_plc.py` có bước lint: mỗi Y, M, D chỉ được ghi từ một khối (trừ bit yêu cầu start `M26/M46/M56/M66` và Cd.3 / Cd.5, có chủ đích). Hiện **đạt**.
 
-Chưa làm (cần bảng gán chân X/Y thật và thông tin cơ khí): servo-on, đèn tháp, spindle BS52, homing OPR. Bảng gán chân cần điền: [../docs/06_BANG_GAN_CHAN_XY.md](../docs/06_BANG_GAN_CHAN_XY.md).
+Chưa làm (cần bảng gán chân X/Y thật và thông tin cơ khí): servo-on, đèn tháp, homing OPR. (Spindle MR-J3-10B qua QD75MH4: `08_P_SPINDLE.st` đã sinh và chạy trên PLC giả, xem ../docs/22_SPINDLE_SERVO_MRJ3_QD75MH.md.) Bảng gán chân cần điền: [../docs/06_BANG_GAN_CHAN_XY.md](../docs/06_BANG_GAN_CHAN_XY.md).
 
 ### 2a. Hai bản: List (chỉ tham khảo) và ST (dùng)
 
@@ -61,7 +62,7 @@ Chưa làm (cần bảng gán chân X/Y thật và thông tin cơ khí): servo-o
 
 | Bộ | Thư mục | Dự án GX Works2 cần | Cách dán |
 |---|---|---|---|
-| `st` | [st/](st/) (7 file `.st`) | **Structured project** (dự án của bạn) | Tạo POU **Program**, Language = **ST**, dán nguyên file |
+| `st` | [st/](st/) (8 file `.st`, kể cả `08_P_SPINDLE`) | **Structured project** (dự án của bạn) | Tạo POU **Program**, Language = **ST**, dán nguyên file |
 | `il` | [ladder/](ladder/) (7 file `.txt`) | Simple project | Instruction List (View → Instruction List). **Không dán được** vào Structured project |
 
 Dự án của bạn là Structured và không có chế độ List, nên **dùng bộ `st/`**. Thứ tự quét (số trong tên file): IN → SAFE → CMD → TRAJ → MANUAL → FAULT → OUT.
@@ -159,18 +160,19 @@ Kiểm chứng ngoại tuyến (đều chạy được không cần PLC):
 
 Dự án của bạn là **Structured** (không có chế độ Instruction List), nên dùng bộ `st/` (mục 2a). Bộ `ladder/` chỉ để tham khảo. Dán hết một lần thì rất khó tìm lỗi, nên **đừng dán hết một lần**.
 
-**Bước 0 (chuẩn bị).** Làm trên bản sao của `.gxw`. Xóa QD75MH4 khỏi I/O assignment. Kiểm tra QD75D4 đang ở `0A0`.
+**Bước 0 (chuẩn bị).** Làm trên bản sao của `.gxw`. **Giữ QD75MH4 ở 020** (module thật, điều khiển spindle: docs/22). Kiểm tra QD75D4 đang ở `0A0`.
 Đặt **Pr.20 = 1** cho cả 4 trục (và các tham số bậc A trong [QD75D4_Cau_Hinh.md](QD75D4_Cau_Hinh.md) mục 2). Nếu chương trình cũ trục 1 còn, **tắt hoặc xóa** nó:
 nó ghi cùng Y start / stop và M20.. với khối mới.
 
 **Bước 1 (Structured project, bộ nhỏ nhất, chụp ảnh).** Mỗi file `st/*.st` một POU: Data Type = **Program** (không phải Function Block), Language = **ST**, tên `P_IN`, `P_SAFE`, `P_CMD`, `P_TRAJ`, `P_MANUAL`, `P_FAULT`, `P_OUT`. Dán nguyên file (có chú thích `(* ... *)`). Dùng địa chỉ trực tiếp nên **không cần Global Label / Local Label**.
 Chưa dán đủ 7 file thì chỉ dán `P_IN` và `P_SAFE` trước, Rebuild All, chụp kết quả.
+**POU thứ 8 `P_SPINDLE`** (từ `st/08_P_SPINDLE.st`): thêm **sau khi 7 POU robot đã biên dịch được**; Program Setting thêm `P_SPINDLE` ở vị trí 8, Exec Type = Scan. Kế hoạch từng bước và kiểm Servo ON: [docs/28](../docs/28_KE_HOACH_TRIEN_KHAI_SPINDLE_VA_RA_SOAT_CODE_CU.md).
 
 **Khai báo Program Setting.** Navigation → Parameter → **PLC Parameter** → thẻ **Program**. Chọn từng POU ở cột trái, bấm **Insert** sang cột Program Setting theo đúng thứ tự dưới đây, **Exec Type = Scan** cho cả 7:
 
 | Thứ tự | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|
-| Program | P_IN | P_SAFE | P_CMD | P_TRAJ | P_MANUAL | P_FAULT | P_OUT |
+| Program | P_IN | P_SAFE | P_CMD | P_TRAJ | P_MANUAL | P_FAULT | P_OUT | (8) P_SPINDLE |
 
 **Xóa MAIN cũ** khỏi danh sách (nó ghi cùng Y start / stop và M20..). Sau đó Build → Rebuild All, rồi Online → Write to PLC, tick cả **Parameter** và **Program** (danh sách chạy nằm trong parameter), chuyển PLC về RUN hoặc reset CPU. Nếu một POU không chọn được, kiểm tra Data Type của nó là **Program**.
 
@@ -190,15 +192,15 @@ Tình trạng: ✅ xong và kiểm chứng ngoại tuyến · 🟡 viết xong, 
 
 | # | Việc | Ai | Tình trạng |
 |---|---|---|---|
-| A1 | Xóa QD75MH4, ghi tham số PLC | Bạn | ⬜ |
+| A1 | Giữ QD75MH4 (020, spindle), ghi tham số PLC cho cả hai module | Bạn | ⬜ |
 | A2 | Bảng gán chân X/Y thật (E-stop, cửa, alarm, servo-on, spindle), điền `IO_MAP` | Bạn + tôi | ⬜ |
 | A3 | Pr.20 = 1, Pr.3 = 10 000, tham số bậc A, tham số driver | Bạn | ⬜ |
 | A4 | Hiệu chỉnh mã identifier bằng Buffer Memory Monitor | Bạn | ⬜ |
 | A5 | Chuỗi E-stop cứng cắt EMG 4 driver + nguồn spindle, công tắc hành trình cứng | Bạn | ⬜ |
-| A6 | Chốt cách điều khiển driver spindle BS52; xác nhận driver J4 | Bạn | ⬜ |
-| B1 | 7 chương trình ladder V2 | Tôi | 🟡 (logic đạt 29/29 trong giả lập, chưa biên dịch GX Works2) |
+| A6 | Nạp + thử `08_P_SPINDLE` theo docs/22 mục 10; xác nhận driver J4 là 10A hay MR-J3-10B có phải chính servo spindle | Bạn | ⬜ |
+| B1 | 7 chương trình ladder V2 (+ `08_P_SPINDLE` bản ST) | Tôi | 🟡 (logic đạt 29/29 `il_test` và 43/43 `sp_test` trong giả lập, chưa biên dịch GX Works2) |
 | B2 | Homing OPR (cần phương pháp home, DOG, tham số OPR) | Bạn + tôi | ⬜ (tạm dùng CONFIRM: robot đặt tay ở gốc) |
-| B3 | Servo-on, đèn tháp, spindle (`P_OUT` mở rộng) | Tôi | ⬜ (sau A2, A6) |
+| B3 | Servo-on **robot J1..J4**, đèn tháp (`P_OUT` mở rộng) | Tôi | ⬜ (sau A2, A6). Spindle: `08_P_SPINDLE` (gồm **Servo ON spindle** = Y021 + Cd.100, giả lập đạt, chưa nạp) không còn nằm trong B3 |
 | C1 | Planner bậc 7, chống rung, kiểm tra đường, đồng bộ PTP, độ thẳng | Tôi | ✅ |
 | C2 | Chia đoạn theo trục chuẩn (Pr.20 = 1), QD75 giả lập, 8+1 kiểm tra | Tôi | ✅ |
 | C3 | `plc_job.py`: giao thức, chu kỳ khoan, PLC giả lập | Tôi | ✅ giả lập, 🟡 PLC thật |

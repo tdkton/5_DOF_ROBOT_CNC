@@ -20,7 +20,10 @@ import trimesh
 import vtk
 from qtpy import QtCore, QtWidgets
 
-from robot import camera_check as cam, planner as pl, tool_change as tc, tool_rack
+from dataclasses import replace as dc_replace
+
+from robot import camera_check as cam, planner as pl, tool_change as tc, tool_cycle as tcy, tool_rack, work_area, yaml_cfg
+from robot import vision_log as vlog, vision_tool as vtool
 from robot.kinematics import Robot
 
 from .widgets import collapsible
@@ -30,7 +33,11 @@ CLEAR_WARN = 50.0                    # mm, nguong canh bao khe ho robot - camera
 SPEEDS = [0.5, 1, 2, 5, 10]
 COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6']        # G1..G4
 SPIN_TXT = {0: ('Spindle: dừng', '#64748b'), -1: ('Spindle: quay NGƯỢC (nhả dao)', '#b91c1c'),
-            1: ('Spindle: quay THUẬN (nạp dao)', '#15803d')}      # chi hien thi trang thai, chua dieu khien quay that
+            1: ('Spindle: quay THUẬN (nạp dao)', '#15803d'),
+            2: ('Spindle: KHOAN (tốc độ theo đường kính, config.yaml)', '#7c3aed'),
+            3: ('Spindle: CĂN GÓC lục giác (dừng ở bội số 360°)', '#0369a1')}      # chi hien thi trang thai, chua dieu khien quay that
+DRILL_HOLES = [(150.0, 350.0), (-200.0, 340.0)]      # lo khoan thu (cung 2 lo mac dinh cua plc_link/ptp_list / planner CLI)
+DRILL_DEPTH = 8.0
 TOOL_H, TOOL_R = 30.0, 4.0      # mm, hinh tru ve dao (chi de minh hoa)
 TOOL_DZ = 5.0                   # tam hinh tru = mieng lo + 5 mm (day dao ~ 10 mm duoi mieng lo, dinh ~ cao cam)
 
@@ -97,6 +104,10 @@ class Operate(QtCore.QObject):
         self.chk_change.toggled.connect(lambda on: self.cb_new.setEnabled(on))
         self.chk_cam = QtWidgets.QCheckBox('Camera kiểm tra mũi khoan tại mỗi điểm dừng (trước / sau nhả, trước / sau nạp)')
         self.chk_cam.setChecked(True)
+        self.chk_vis = QtWidgets.QCheckBox('Nhận dạng ảnh: camera mô phỏng đo đường kính mũi (2,0 / 2,5 / 3,0 / 3,5 mm) và lỗ có dao')
+        self.chk_vis.setChecked(True)
+        self.chk_vis.setToolTip('Vẽ ảnh camera 1 ở mỗi điểm dừng rồi đo bằng xử lý ảnh (robot/vision_tool.py) thay cho so sánh trạng thái giả. '
+                                'Lưu ảnh + nhật ký vào PC_Code/logs/, hiện ở tab CAMERA. Ảnh là ảnh vẽ, thông số camera là giả định.')
         self.chk_dims = QtWidgets.QCheckBox('Hiển thị kích thước camera (cột, tia xuống bàn, tới gá)')
         self.chk_dims.setToolTip('Tùy chọn (mặc định tắt): chiều cao cột, tia thẳng từ tâm camera xuống mặt bàn, '
                                  'khoảng cách ngang từ tâm camera tới tâm gá dao. Chỉ ở khung 3D.')
@@ -119,7 +130,20 @@ class Operate(QtCore.QObject):
         self.cb_fault.setToolTip('Chỉ để thử: chèn một lỗi giả để xem camera báo và đề xuất đổi quy trình. Chỉ có tác dụng khi bật camera '
                                  'và thay khoan; camera thật chưa nối.')
         self.sp_cdw = spin(cam.load_cfg().dwell, 0.0, 10.0, 0.5, 1, ' s')
-        for x in (self.chk_change, self.chk_cam):
+        for x in (self.chk_change, self.chk_cam, self.chk_vis):
+            x.setStyleSheet(small)
+        self.chk_yaml = QtWidgets.QCheckBox('Quy trình nạp / thả theo config.yaml (căn góc → ép → xoay N vòng → nâng)')
+        self.chk_yaml.setChecked(True)
+        self.chk_yaml.setToolTip('Bật: dùng [tool_change] trong PC_Code/config.yaml (cách mặt gá, ép xuống, số vòng, nâng lên...). Tắt: kiểu cũ (độ cao cắm ở trên).')
+        self.chk_drill = QtWidgets.QCheckBox('Khoan thử 2 lỗ sau khi nạp (tốc độ + ăn dao theo [drilling] config.yaml)')
+        self.chk_drill.setChecked(True)
+        self.chk_return = QtWidgets.QCheckBox('Trả dao về đúng lỗ sau khi khoan (nhả: căn góc → ép → xoay ngược → nâng)')
+        self.chk_return.setChecked(True)
+        self.cb_dia = QtWidgets.QComboBox()
+        for dia in (2.0, 2.5, 3.0, 3.5):
+            self.cb_dia.addItem(f'{dia:g} mm', dia)
+        self.cb_dia.setCurrentIndex(1)
+        for x in (self.chk_yaml, self.chk_drill, self.chk_return):
             x.setStyleSheet(small)
         self.chk_home = QtWidgets.QCheckBox('Về home ở cuối')
         self.chk_home.setChecked(True)
@@ -136,13 +160,22 @@ class Operate(QtCore.QObject):
         for text, w in (('Kiểu di chuyển', self.cb_mode), ('Dao đang gắn (dao đem kiểm nếu không thay)', self.cb_old), ('Dao cần nạp', self.cb_new),
                         ('Độ cao chờ trên mặt gá', self.sp_cho), ('Độ cao cắm (gap)', self.sp_gap),
                         ('Thời gian quay nhả / nạp', self.sp_dwell),
-                        ('Thời gian camera chụp mỗi điểm', self.sp_cdw), ('Giả lập lỗi (thử camera)', self.cb_fault)):
+                        ('Thời gian camera chụp mỗi điểm', self.sp_cdw), ('Giả lập lỗi (thử camera)', self.cb_fault),
+                        ('Đường kính mũi khoan thử', self.cb_dia)):
             g.addWidget(lab(text), r, 0)
             g.addWidget(w, r, 1)
             r += 1
         g.addWidget(self.chk_change, r, 0, 1, 2)
         r += 1
+        g.addWidget(self.chk_yaml, r, 0, 1, 2)
+        r += 1
+        g.addWidget(self.chk_drill, r, 0, 1, 2)
+        r += 1
+        g.addWidget(self.chk_return, r, 0, 1, 2)
+        r += 1
         g.addWidget(self.chk_cam, r, 0, 1, 2)
+        r += 1
+        g.addWidget(self.chk_vis, r, 0, 1, 2)
         r += 1
         g.addWidget(self.chk_wa, r, 0, 1, 2)
         r += 1
@@ -268,9 +301,19 @@ class Operate(QtCore.QObject):
         rc, cc = tool_rack.load_cfg(), tc.ChangeCfg(self.sp_cho.value(), self.sp_gap.value(), self.sp_dwell.value())
         cho, cam_in = tc.standby_insert(rc, cc)
         mouths = tool_rack.hole_mouths(rc)
+        if self.chk_yaml.isChecked():                                    # quy trinh config.yaml: diem cho (camera) khong duoc thap hon diem nang len, va theo hole_offset
+            ty0 = yaml_cfg.load().tool_change
+            cho = cho.copy()
+            cho[:, :2] += np.asarray(ty0.hole_offset_mm, float)
+            cho[:, 2] = np.maximum(cho[:, 2], mouths[:, 2] + ty0.lift_mm)
         camc = cam.load_cfg()
         camc.dwell = self.sp_cdw.value()
         fault = self.cb_fault.currentData() if camchk else 'none'
+        vis = bool(camchk and self.chk_vis.isChecked())
+        tv = vtool.ToolVision(camc) if vis else None
+        vlog_ = vlog.RunLog('operate') if vis else None
+        if vis and getattr(self.win, 'cam_console', None) is not None:
+            self.win.cam_console.attach_log(vlog_)
         fault_note = ''
         if fault != 'none' and (not change or (fault == 'release_fail' and old < 0)):
             fault_note = f'Lỗi giả lập "{self.cb_fault.currentText()}" không áp dụng cho việc đã chọn (bỏ qua). '
@@ -296,11 +339,13 @@ class Operate(QtCore.QObject):
             cols['held'].append(np.full(n, held_))
             cols['occ'].append(np.full(n, sum(1 << k for k in occ_)))
 
+        spin_ref = [0]                                                   # trang thai spindle hien thi khi robot dang chay (0 dung, 2 khoan)
+
         def add_move(m, camflag=False):
             nonlocal q, t_off
             moves.append(m)
-            steps.append((m.name, 0, m.T, camflag))
-            push(m.tr.t, m.tr.q, 0, held, occ, len(steps) - 1)
+            steps.append((m.name, spin_ref[0], m.T, camflag))
+            push(m.tr.t, m.tr.q, spin_ref[0], held, occ, len(steps) - 1)
             t_off = cols['t'][-1][-1]
             q = m.tr.q[-1]
             return m
@@ -320,14 +365,79 @@ class Operate(QtCore.QObject):
             cols['occ'][-1][-1] = sum(1 << k for k in occ_after)
             t_off = cols['t'][-1][-1]
 
+        yc = yaml_cfg.load()
+        ty = yc.tool_change
+        use_y = self.chk_yaml.isChecked()
+
+        def descend(k):
+            """xuong lo k tu diem cho: kieu config.yaml (vi tri cho -> can goc -> ep) hoac kieu cu (cam)."""
+            if not use_y:
+                go('line', cam_in[k], f'Xuống lỗ G{k + 1}')
+                return
+            Pk = tcy.hole_points(k, rc, ty)
+            if Pk['app'][2] < cho[k][2] - 1e-6:
+                go('line', Pk['app'], f'G{k + 1}: xuống vị trí chờ (+{ty.approach_mm:g} mm trên mặt gá)')
+            if ty.align_before_descent:
+                dwell(f'G{k + 1}: căn góc lục giác (spindle dừng ở bội số {yc.spindle.index_deg:g}°)', 3, held, held, occ, occ,
+                      dt=min(60.0 / max(yc.spindle.align_rpm, 1.0), 3.0))
+            go('line', Pk['press'], f'G{k + 1}: hạ ép {ty.press_mm:g} mm dưới mặt gá (lò xo)')
+            if ty.dwell_after_press_s > 0:
+                dwell(f'G{k + 1}: chờ lò xo ổn định', 0, held, held, occ, occ, dt=ty.dwell_after_press_s)
+
+        def turn_dt(mode):
+            return (ty.revs if mode == 'load' else ty.release_revs_eff) * 60.0 / max(ty.rpm, 1.0) if use_y else None
+
+        def turn_name(base, mode):
+            return f'{base} ({(ty.revs if mode == "load" else ty.release_revs_eff):g} vòng, {ty.rpm:g} v/ph)' if use_y else base
+
+        def ascend(k):
+            if use_y:
+                lift = tcy.hole_points(k, rc, ty)['lift']
+                go('line', lift, f'G{k + 1}: nâng lên (+{ty.lift_mm:g} mm trên mặt gá)')
+                if cho[k][2] - lift[2] <= 0.5:                           # da o hoac cao hon diem cho: khong ha xuong lai
+                    return
+            go('line', cho[k], f'Lên khỏi G{k + 1}')
+
+        def drill_phase():
+            nonlocal t_off
+            dia = self.cb_dia.currentData()
+            rpm, feed = yc.drill_params(dia)
+            wa = work_area.load_cfg()
+            plan0 = P.plan
+            if feed is not None:
+                P.plan = dc_replace(plan0, feed=feed)
+            try:
+                dwell(f'Khởi động spindle {rpm:g} v/ph (mũi {dia:g} mm)', 2, held, held, occ, occ, dt=yc.drilling.spin_up_s)
+                spin_ref[0] = 2
+                for i, (x, y_) in enumerate(DRILL_HOLES, 1):
+                    ms, _ = P.hole(q, x, y_, wa.fixture_h, DRILL_DEPTH, i)
+                    for m in ms:
+                        if m.tr is None:
+                            dwell(m.name, 2, held, held, occ, occ, dt=m.wait)
+                        else:
+                            add_move(m)
+            finally:
+                P.plan = plan0
+                spin_ref[0] = 0
+            dwell('Dừng spindle (giảm tốc)', 0, held, held, occ, occ, dt=max(yc.spindle.decel_ms / 1000.0, 0.3))
+
         def checkpoint(stage, k):
             """Camera kiem NGAY tai diem dung (robot dung yen o diem cho tren lo k): so trang thai mong doi voi quan sat; sai -> _Stop."""
             title = f'{cam.STAGES[stage]} G{k + 1}'
             dwell(f'Camera kiểm tra: {title}', 0, held, held, occ, occ, dt=camc.dwell, camflag=True)
             seen = (new + 1) % 4 if (fault == 'wrong_tool' and stage == 'post_load') else held
-            bad = cam.compare_state(e_held, e_occ, seen, occ, k)
+            seen_occ, vis_txt = occ, ''
+            if vis:                                   # anh gia lap cua trang thai THAT -> do bang xu ly anh
+                obs = tv.observe(cho[k], mouths, seen, occ)
+                seen, seen_occ, vis_txt = obs.seen_held, obs.seen_occ, obs.summary()
+                vlog_.event('camera1_shot', image=vlog.annotate_tool(obs.image, tv.cam, cho[k], obs, title, tv.diameters), stage=stage, k=k,
+                            diameter_mm=obs.bit.diameter_mm, seen_held=seen, seen_occ=sorted(obs.seen_occ), summary=vis_txt)
+            if seen == -2:
+                bad = [('vision_unsure', f'đường kính đo {obs.bit.diameter_mm:.2f} mm không khớp rõ với dao nào (tin cậy {obs.confidence:.2f})')]
+            else:
+                bad = cam.compare_state(e_held, e_occ, seen, seen_occ, k)
             ok_view, ah, av = cam.tool_visibility(camc, cho[k])
-            chk = dict(stage=stage, k=k, title=title, step=len(steps) - 1, bad=bad, in_view=ok_view, off_h=ah, off_v=av)
+            chk = dict(stage=stage, k=k, title=title, step=len(steps) - 1, bad=bad, in_view=ok_view, off_h=ah, off_v=av, vision=vis_txt)
             checks.append(chk)
             if bad:
                 chk['proposals'] = cam.propose(stage, [c for c, _ in bad], k, (set(e_occ) | occ) - {k}, max(cc.dwell, 0.5))
@@ -341,14 +451,14 @@ class Operate(QtCore.QObject):
                     go(mv, cho[old], f'Home → chờ G{old + 1}')
                     if camchk:
                         checkpoint('pre_release', old)
-                    go('line', cam_in[old], f'Xuống lỗ G{old + 1}')
+                    descend(old)
                     if fault == 'release_fail':                          # nha khong ra: dao con tren spindle, lo van trong
-                        dwell(f'Quay NGƯỢC nhả dao vào G{old + 1}', -1, old, old, occ, occ)
+                        dwell(turn_name(f'Quay NGƯỢC nhả dao vào G{old + 1}', 'unload'), -1, old, old, occ, occ, dt=turn_dt('unload'))
                     else:
                         occ_after = occ | {old}
-                        dwell(f'Quay NGƯỢC nhả dao vào G{old + 1}', -1, old, -1, occ, occ_after)
+                        dwell(turn_name(f'Quay NGƯỢC nhả dao vào G{old + 1}', 'unload'), -1, old, -1, occ, occ_after, dt=turn_dt('unload'))
                         held, occ = -1, occ_after
-                    go('line', cho[old], f'Lên khỏi G{old + 1}')
+                    ascend(old)
                     e_held, e_occ = -1, e_occ | {old}
                     if camchk:
                         checkpoint('post_release', old)
@@ -357,17 +467,27 @@ class Operate(QtCore.QObject):
                     go(mv, cho[new], f'Home → chờ G{new + 1}')
                 if camchk:
                     checkpoint('pre_load', new)
-                go('line', cam_in[new], f'Xuống lỗ G{new + 1}')
+                descend(new)
                 if fault == 'load_fail':                                 # nap khong vao: spindle van trong, lo van co dao
-                    dwell(f'Quay THUẬN nạp dao G{new + 1}', 1, -1, -1, occ, occ)
+                    dwell(turn_name(f'Quay THUẬN nạp dao G{new + 1}', 'load'), 1, -1, -1, occ, occ, dt=turn_dt('load'))
                 else:
                     occ_after = occ - {new}
-                    dwell(f'Quay THUẬN nạp dao G{new + 1}', 1, -1, new, occ, occ_after)
+                    dwell(turn_name(f'Quay THUẬN nạp dao G{new + 1}', 'load'), 1, -1, new, occ, occ_after, dt=turn_dt('load'))
                     held, occ = new, occ_after
-                go('line', cho[new], f'Lên khỏi G{new + 1}')
+                ascend(new)
                 e_held, e_occ = new, e_occ - {new}
                 if camchk:
                     checkpoint('post_load', new)
+                if fault in ('none',) and held == new and self.chk_drill.isChecked():       # khoan thu, roi (tuy chon) tra dao ve lo
+                    drill_phase()
+                    if self.chk_return.isChecked():
+                        go(mv, cho[new], f'Về chờ G{new + 1} để trả dao')
+                        descend(new)
+                        occ_after = occ | {new}
+                        dwell(turn_name(f'Quay NGƯỢC nhả dao vào G{new + 1}', 'unload'), -1, new, -1, occ, occ_after, dt=turn_dt('unload'))
+                        held, occ = -1, occ_after
+                        ascend(new)
+                        e_held, e_occ = -1, e_occ | {new}
             else:                                                        # chi kiem camera: dung o diem cho tren lo cua dao dang gan
                 go(mv, cho[old], f'Home → chờ G{old + 1}')
                 checkpoint('single', old)
@@ -396,6 +516,7 @@ class Operate(QtCore.QObject):
                 cam_warn += f'Khe hở robot–camera chỉ {worst[0]:.1f} mm (< {CLEAR_WARN:g} mm): sát camera. '
             for c in checks:
                 cam_txt.append(f'  Điểm dừng {c["title"]}: ' + ('khớp' if not c['bad'] else 'SAI – ' + '; '.join(t for _, t in c['bad']))
+                               + (f' · ảnh: {c["vision"]}' if c.get('vision') else '')
                                + f' · trong tầm nhìn: {"có" if c["in_view"] else "KHÔNG"} (lệch ngang {c["off_h"]:.0f}°, đứng {c["off_v"]:.0f}°)')
             out_ = [c['title'] for c in checks if not c['in_view']]
             if out_:

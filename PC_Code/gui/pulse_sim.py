@@ -63,6 +63,12 @@ class PulseSim(QtCore.QObject):
         vl.setSpacing(6)
         vl.addWidget(self._build_sim())
         vl.addWidget(self._build_real())
+        from .jog_panel import JogPanel
+        self.jogp = JogPanel(self)                                     # (3) jog toa do + doc diem (mac dinh mo phong)
+        vl.addWidget(self.jogp.build())
+        from .spindle_test_panel import SpindleTestPanel
+        self.spinp = SpindleTestPanel(self)                            # (4) test toc do mui khoan (mac dinh mo phong)
+        vl.addWidget(self.spinp.build())
         return cont
 
     def _build_sim(self):
@@ -335,6 +341,16 @@ class PulseSim(QtCore.QObject):
         if not on:
             self._close_live()
             return
+        jp = getattr(self, 'jogp', None)
+        if jp is not None and jp.chk_real.isChecked():
+            jp.chk_real.setChecked(False)                              # PLC chi cho 1 ket noi MC
+        sp_ = getattr(self, 'spinp', None)
+        if sp_ is not None and sp_.real_active():                      # spindle that dang quay: khong cuop ket noi
+            self.b_live.blockSignals(True)
+            self.b_live.setChecked(False)
+            self.b_live.blockSignals(False)
+            self.lbl_live.setText('Đang chạy test spindle THẬT (giữ kết nối MC): bấm ■ DỪNG ở khung ④ rồi mới theo dõi PLC.')
+            return
         self.stop()
         self._stop_preview()
         if self.b_udp.isChecked():
@@ -455,6 +471,10 @@ class PulseSim(QtCore.QObject):
             self.lbl_live.setText('Đã ngắt. Robot trên màn hình lại là MÔ PHỎNG.')
 
     def shutdown(self):
+        if getattr(self, 'spinp', None) is not None:
+            self.spinp.shutdown()                                      # dung spindle truoc, roi moi ngat ket noi
+        if getattr(self, 'jogp', None) is not None:
+            self.jogp.shutdown()
         if self.job is not None:
             self.job.wait(60000)
         self.stop()

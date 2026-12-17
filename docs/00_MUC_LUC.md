@@ -1,6 +1,6 @@
 # Mục lục tài liệu – ThuanMan RobotCNC
 
-Robot khoan 4 bậc tự do: **PC (Python)** lập quỹ đạo → **PLC Q10UDEH (ST)** kiểm tra và điều phối → **QD75D4** phát xung → 4 driver servo → hộp số → khớp. Spindle BS52 chạy riêng (không phải khớp).
+Robot khoan 4 bậc tự do: **PC (Python)** lập quỹ đạo → **PLC Q10UDEH (ST)** kiểm tra và điều phối → **QD75D4** phát xung → 4 driver servo → hộp số → khớp. Spindle = servo MR-J3-10B qua **QD75MH4** (trục riêng, không phải khớp; [22](22_SPINDLE_SERVO_MRJ3_QD75MH.md)).
 
 File này là **bản đồ** của mọi tài liệu trong dự án. Đường dẫn đều tương đối từ thư mục `docs/`.
 
@@ -8,16 +8,17 @@ File này là **bản đồ** của mọi tài liệu trong dự án. Đường 
 
 | Bạn là / muốn | Đọc theo thứ tự |
 |---|---|
+| Muốn biết thư mục / module nào chứa gì | [25 Cấu trúc chương trình](25_CAU_TRUC_CHUONG_TRINH.md) |
 | Mới vào dự án, muốn hiểu cả hệ thống | [01 Tổng quan](01_TONG_QUAN_HE_THONG.md) → [02 Lưu đồ PLC](02_LUU_DO_PLC_ST.md) → [03 Lưu đồ PC](03_LUU_DO_PC.md) |
 | Muốn chạy mô phỏng | [05 Cách chạy](05_CACH_CHAY.md) mục A, B |
-| Chuẩn bị chạy robot thật | [Safety.md](../Safety.md) → [05 Cách chạy](05_CACH_CHAY.md) mục C → [Hardware/driver_para_set.md](../Hardware/driver_para_set.md) → [Mitsubishi_Code/CAU_TRUC_CODE_PLC.md](../Mitsubishi_Code/CAU_TRUC_CODE_PLC.md) mục 6 |
+| Chuẩn bị chạy robot thật | [Safety.md](Safety.md) → [05 Cách chạy](05_CACH_CHAY.md) mục C → [Hardware/driver_para_set.md](../Hardware/driver_para_set.md) → [Mitsubishi_Code/CAU_TRUC_CODE_PLC.md](../Mitsubishi_Code/CAU_TRUC_CODE_PLC.md) mục 6 |
 | Đang gặp lỗi | [04 Fault thường gặp](04_FAULT_THUONG_GAP.md) |
 | Muốn hiểu quỹ đạo, jerk, profile | [QUY_HOACH_QUY_DAO_PC_PLC.md](../PC_Code/docs/QUY_HOACH_QUY_DAO_PC_PLC.md) → [QUY_DAO_S_CURVE_PLC.md](../PC_Code/docs/QUY_DAO_S_CURVE_PLC.md) |
 | Muốn hiểu toán động học | [LY_THUYET_ROBOT_4DOF.md](../PC_Code/docs/LY_THUYET_ROBOT_4DOF.md) |
 | Sửa/sinh lại chương trình PLC | [02 Lưu đồ PLC](02_LUU_DO_PLC_ST.md) → [CAU_TRUC_CODE_PLC.md](../Mitsubishi_Code/CAU_TRUC_CODE_PLC.md) mục 2a, 8 → [09 Cập nhật](09_CAP_NHAT_VA_CAN_CHINH.md) |
 | Bật / tắt máy, vận hành mỗi ca | [07 Bật tắt máy](07_QUY_TRINH_BAT_TAT_MAY.md) → [05 Cách chạy](05_CACH_CHAY.md) mục C |
 | Đấu dây, gán chân E-stop / cửa / alarm / spindle | [06 Bảng gán chân](06_BANG_GAN_CHAN_XY.md) → [Hardware/driver_para_set.md](../Hardware/driver_para_set.md) |
-| Cài tham số driver / QD75 | [driver_para_set.md](../Hardware/driver_para_set.md) (PA05 = 10 000) → [QD75D4_Cau_Hinh.md](../Mitsubishi_Code/QD75D4_Cau_Hinh.md) → [Safety.md](../Safety.md) mục 8 |
+| Cài tham số driver / QD75 | [driver_para_set.md](../Hardware/driver_para_set.md) (PA05 = 10 000) → [QD75D4_Cau_Hinh.md](../Mitsubishi_Code/QD75D4_Cau_Hinh.md) → [Safety.md](Safety.md) mục 8 |
 | Đổi tham số / thăng bậc / cân chỉnh trên máy thật | [09 Cập nhật và cân chỉnh](09_CAP_NHAT_VA_CAN_CHINH.md) |
 | Tra ký hiệu (D, M, X, Y, Pr, PA, Axis/J) | [08 Từ điển](08_TU_DIEN_KY_HIEU.md) |
 | Đổi màu giao diện mô phỏng, bật hiển thị độ dài khâu | Mục [8](#8-mô-phỏng-khác) (bảng "Giao diện mô phỏng"), `PC_Code/gui/themes.py`, `PC_Code/gui/ik_overlay.py` |
@@ -47,7 +48,24 @@ File này là **bản đồ** của mọi tài liệu trong dự án. Đường 
 | [13_TEST_BAC_D.md](13_TEST_BAC_D.md) | Chuẩn bị test bậc D (2026-11-30): phần A kiểm ở PC / mô phỏng, phần B đưa thiết bị lên bậc D (điều kiện, mâu thuẫn J2 và `ACC1_MS`, bảng tham số QD75 / driver, trình tự thử). Chưa chạy trên máy | trước khi test bậc D |
 | [14_NANG_OVERRIDE_SAU_TEST_D.md](14_NANG_OVERRIDE_SAU_TEST_D.md) | Việc cần làm trước khi nâng override trên 0,25 sau test bậc D (Pr.8 / Pr.25 / Pr.28, `ACC1_MS`, mô-men driver, nấc nâng, quãng dừng). Chưa chạy trên máy | trước khi nâng override |
 | [15_LENH_TEST_BAC_D.md](15_LENH_TEST_BAC_D.md) | Bộ lệnh `ptp_list.py` test bậc D ở override 0,25 theo C6 (xem trước giả lập, rồi `--real --confirm-home`); mục 4 lệnh vào lỗ thay dao G1..G4 sau khi thiết bị lên bậc D; mục 5 **lệnh hủy trong CLI** (gõ `STOP` + Enter hoặc `Esc` sau `XAC NHAN`: dừng, chờ dừng hẳn, về home; đã thử PLC giả, chưa thử máy thật). Mục 6 **xem trước giả lập thay dao → camera → về home** (`PC_Code/tools/tool_camera_preview.py`, không có `--real`), mục 7 điều kiện trước khi chạy thật chuỗi đó. Xem trước giả lập đã chạy; chạy thật chưa | khi test bậc D |
-| [../CLAUDE.md](../CLAUDE.md) | **Bản giới thiệu cho Claude Code**: hệ thống, trạng thái, quy tắc, đọc gì cho việc gì, cạm bẫy | mở phiên Claude mới |
+| [16_CAMERA_VA_QUY_TRINH_TU_DONG.md](16_CAMERA_VA_QUY_TRINH_TU_DONG.md) | **Camera 1 (đo mũi 2,0–3,5 mm, lỗ có dao), camera 2 (tư thế phôi → tọa độ lỗ), kế hoạch khoan tối ưu, kiểm va chạm, quy trình tự động `drill_job.py`, **mô phỏng trực quan cả quy trình `tools/full_process_sim.py`**, tab CAMERA, ảnh + nhật ký** (2026-12-10, toàn bộ mô phỏng, thông số camera giả định kiểu C260). **Mục 4: phát hiện cần quyết** (mesh spindle kết thúc đúng tại mũi, lỗi PTP độ dài 0, CAD tự xây lại) | làm việc với camera / quy trình khoan |
+| [19_DOI_MODEL_ROBOT2.md](19_DOI_MODEL_ROBOT2.md) | **Đổi model mô phỏng ROBOT_3 → `man (1)/ROBOT_2.STEP` (2026-12-16)**: đổi gì, EEF lệch kẹp 36 mm vì giữ d2 / d_tool cũ, so sánh chạy giả lập cũ / mới, tính lại khoảng cách mesh K2–K4, vùng khoan, khối lượng, mô-men; việc cần quyết |
+| [17_LAP_CAMERA_THAT.md](17_LAP_CAMERA_THAT.md) | **Việc cần làm khi lắp camera thật** (2026-12-10): quyết định trước, mua sắm, lắp + đo tư thế, lớp chụp ảnh thật, hiệu chuẩn nội / ngoại tham số, chỉnh ngưỡng, tích hợp, nghiệm thu, rủi ro. Camera 2 mới ở (0, 600), cao 850, nghiêng 62°; đánh giá lại toàn bộ ở docs/16 mục 7 | trước khi mua / lắp camera |
+| [vung_lam_viec.md](vung_lam_viec.md) | Vùng khoan (bán khuyên r 345…495, y ≥ 200, 1353 cm²), ràng buộc khoảng cách mesh, 2 camera (mục 9) | khi đổi vùng làm việc |
+| [TONG_QUAN_DE_TAI_CHO_CV.md](TONG_QUAN_DE_TAI_CHO_CV.md) | Tổng quan đề tài (dùng cho CV / hồ sơ), ranh giới "đã làm / chưa làm" | viết hồ sơ |
+| [18_THU_ANH_HUAN_LUYEN_NHAN_DIEN_MUI.md](18_THU_ANH_HUAN_LUYEN_NHAN_DIEN_MUI.md) | Thu ảnh thật để huấn luyện nhận diện mũi khoan (kế hoạch, chưa có ảnh đủ) | khi có camera thật |
+| [caution.md](caution.md) | Những điều phải nhớ trước khi chạy thật (nguồn: `ptp_list.py`; `--real` không có `--confirm-home` chạy ngay) | trước khi gõ `--real` |
+| [command_collection.md](command_collection.md) | Bộ lệnh `ptp_list.py` mẫu (quỹ đạo trái tim…), chạy từ `PC_Code\plc_link` | cần lệnh mẫu |
+| [20_TRANG_THAI_HE_THONG.md](20_TRANG_THAI_HE_THONG.md) | **Nhật ký trạng thái có ngày** (tách ra từ CLAUDE.md 2026-12-16) + bảng "Đọc lại" mới nhất | cần biết đã làm / chưa kiểm gì, vào ngày nào |
+| [22_SPINDLE_SERVO_MRJ3_QD75MH.md](22_SPINDLE_SERVO_MRJ3_QD75MH.md) | Spindle servo MR-J3-10B + QD75MH4: PLC `08_P_SPINDLE`, căn góc lục giác, tham số, trình tự đưa vào máy | cài / chỉnh spindle |
+| [23_QUY_TRINH_THAY_KHOAN_JOG_CONFIG_YAML.md](23_QUY_TRINH_THAY_KHOAN_JOG_CONFIG_YAML.md) | Quy trình nạp / nhả mũi, jog tọa độ + Đọc điểm, bảng khóa `config.yaml` | chỉnh quy trình, chạy thử |
+| [24_BAO_CAO_SPINDLE_NAP_NHA_JOG_2026-12-17.md](24_BAO_CAO_SPINDLE_NAP_NHA_JOG_2026-12-17.md) | Báo cáo đợt 2026-12-17: cái gì đã chạy, chưa kiểm, file đổi | muốn biết đợt này đổi gì |
+| [25_CAU_TRUC_CHUONG_TRINH.md](25_CAU_TRUC_CHUONG_TRINH.md) | **Cấu trúc chương trình (program structure)**: thư mục nào chứa gì, module `robot/ gui/ plc_link/ tools/`, 8 chương trình ST, luồng dữ liệu, muốn đổi X thì sửa ở đâu | cần bản đồ theo *code* (docs/00 là bản đồ theo *tài liệu*) |
+| [26_KET_NOI_QD75MH4_MRJ3_10B_KHONG_DUNG_CN3.md](26_KET_NOI_QD75MH4_MRJ3_10B_KHONG_DUNG_CN3.md) | Nối dây + cấu hình QD75MH4 → MR-J3-10B **không dùng CN3**, motor **có phanh**: mất gì khi bỏ CN3, xử lý EM1 / phanh, SW1/SW2, tham số, trình tự kiểm, mâu thuẫn trong Notion | đấu servo spindle |
+| [27_CAI_THAM_SO_QD75MH4_TRUC1_SPINDLE.md](27_CAI_THAM_SO_QD75MH4_TRUC1_SPINDLE.md) | Tham số QD75MH4 Axis 1 (spindle) trên GX Works2: hiện trạng theo ảnh, cần đặt gì (tốc độ, tăng/giảm tốc, 1 vòng = bao nhiêu đơn vị, External input, giới hạn mềm), các điểm cần quyết, kiểm sau khi ghi | cài tham số QD75MH4 |
+| [28_KE_HOACH_TRIEN_KHAI_SPINDLE_VA_RA_SOAT_CODE_CU.md](28_KE_HOACH_TRIEN_KHAI_SPINDLE_VA_RA_SOAT_CODE_CU.md) | **Tài liệu tạm**: kế hoạch đưa spindle lên máy thật (đo 1 vòng, biên dịch `08_P_SPINDLE`, kiểm Servo ON, quay thử 60 → 3000 v/ph) + rà soát code cũ: việc nên sửa (M463 chưa xét servo, PC chưa chờ servo ON) và tài liệu lỗi thời | triển khai spindle |
+| [21_BAO_CAO_DON_REPO_2026-12-16.md](21_BAO_CAO_DON_REPO_2026-12-16.md) | Báo cáo dọn repo 2026-12-16: chuyển gì vào `un_use/`, giữ gì và vì sao, lỗi thời đã sửa, việc để người dùng quyết | muốn biết repo đã dọn gì |
+| [../CLAUDE.md](../CLAUDE.md) | **Bản giới thiệu cho Claude Code** (nhẹ, ~14,5 KB, trước 18,8 KB): hệ thống, tóm tắt trạng thái, quy tắc, bảng đọc gì, **chiến thuật tiết kiệm token**, quy ước thư mục / tài liệu | mở phiên Claude mới |
 
 **Mức tin cậy của bộ `docs/`** (đọc kỹ trước khi dựa vào):
 
@@ -73,21 +91,21 @@ File này là **bản đồ** của mọi tài liệu trong dự án. Đường 
 | Quy hoạch luồng dữ liệu điểm | [01](01_TONG_QUAN_HE_THONG.md) mục 3, [03](03_LUU_DO_PC.md), [QUY_HOACH_QUY_DAO_PC_PLC.md](../PC_Code/docs/QUY_HOACH_QUY_DAO_PC_PLC.md) | Có |
 | Quy hoạch quỹ đạo + profile vận tốc, jerk | [PC_Code/docs/](../PC_Code/docs/) (S-curve, so sánh bậc, tốc độ mũi dao) | Có (đã làm trong code) |
 | Quy hoạch rõ quy trình làm việc của robot | [Robot_Operation/Quy_Trinh_De_Xuat.md](../Robot_Operation/Quy_Trinh_De_Xuat.md), [PLANNING.md](../Robot_Operation/PLANNING.md) | Đề xuất; chưa khớp trạng thái code (xem mục "tài liệu cũ" cuối file) |
-| Spindle: bật/tắt, chạy thế nào; check mũi, thay mũi; workspace cho khoan; thứ tự lỗ/đầu khoan | [06](06_BANG_GAN_CHAN_XY.md) mục C, [Safety.md](../Safety.md) 2.4, [QUY_HOACH_QUY_DAO_KY_DI_WORKSPACE.md](../PC_Code/docs/QUY_HOACH_QUY_DAO_KY_DI_WORKSPACE.md), `Quy_Trinh_De_Xuat.md` | **Chưa có tài liệu riêng**; thiết kế còn mở (driver BS52, thay tool) |
+| Spindle: bật/tắt, chạy thế nào; check mũi, thay mũi; workspace cho khoan; thứ tự lỗ/đầu khoan | [06](06_BANG_GAN_CHAN_XY.md) mục C, [Safety.md](Safety.md) 2.4, [QUY_HOACH_QUY_DAO_KY_DI_WORKSPACE.md](../PC_Code/docs/QUY_HOACH_QUY_DAO_KY_DI_WORKSPACE.md), `Quy_Trinh_De_Xuat.md` | **Chưa có tài liệu riêng**; thiết kế còn mở (driver BS52, thay tool) |
 | Phôi 10 × 15 × 5 cm có vừa không; sơn vạch vùng làm việc | | **Chưa có tài liệu** (workspace: `QUY_HOACH_..._WORKSPACE.md` mục 2.5) |
 | Sửa vật liệu mô phỏng, gắn động cơ cuối | [Hardware/robot_part.md](../Hardware/robot_part.md) mục 4 | Bảng khối lượng thật chưa điền |
 | Tối ưu hóa code; xem lại code + safety | [09](09_CAP_NHAT_VA_CAN_CHINH.md) mục 7 | Danh sách đề xuất |
 
 ---
 
-## 2. Gốc dự án
+## 2. Gốc dự án, `docs/` (file chuyển từ gốc 2026-12-17) và `media/`
 
 | File | Nội dung |
 |---|---|
-| [../README.md](../README.md) | Giới thiệu, bảng 4 thư mục code, lệnh chạy nhanh. Đường dẫn tới `KET_NOI_PLC_THAT.md` đã được sửa (file ở gốc dự án); có thêm dòng trỏ tới `CLAUDE.md` và mục lục này. |
-| [../KET_NOI_PLC_THAT.md](../KET_NOI_PLC_THAT.md) | **Nối code PC với PLC thật**: việc phía PLC (nạp ST, Pr.20, Ethernet, đầu vào an toàn), phía PC, trình tự thử không nhảy bước, bảng điểm chưa chắc, giả lập không chứng minh gì. *Đã sửa liên kết tương đối (trước đó dùng `../` sai vị trí) và đổi lệnh mục 2, 3 từ `plc_job --demo ptp --real` sang `ptp_list.py --joints`: xem [04](04_FAULT_THUONG_GAP.md) mục 6.4* |
-| [../Safety.md](../Safety.md) | **An toàn vận hành**: các lớp bảo vệ, bảng mối nguy, giới hạn tốc độ/hành trình, mục 8 = cài đặt theo bậc A/B/C/D (Pr.8, mô-men driver, AL.52, homing, trình tự thử) |
-| [../Task_Mustdonext.txt](../Task_Mustdonext.txt) | Danh sách việc cần làm / đã xong (không phải md). Bảng ánh xạ việc ↔ tài liệu ở mục 1 |
+| [../README.md](../README.md) | Giới thiệu, bảng 4 thư mục code, lệnh chạy nhanh. Đường dẫn tới `KET_NOI_PLC_THAT.md` đã được sửa (nay ở `docs/`); có thêm dòng trỏ tới `CLAUDE.md` và mục lục này. |
+| [KET_NOI_PLC_THAT.md](KET_NOI_PLC_THAT.md) (trước ở gốc) | **Nối code PC với PLC thật**: việc phía PLC (nạp ST, Pr.20, Ethernet, đầu vào an toàn), phía PC, trình tự thử không nhảy bước, bảng điểm chưa chắc, giả lập không chứng minh gì. *Đã sửa liên kết tương đối (trước đó dùng `../` sai vị trí) và đổi lệnh mục 2, 3 từ `plc_job --demo ptp --real` sang `ptp_list.py --joints`: xem [04](04_FAULT_THUONG_GAP.md) mục 6.4* |
+| [Safety.md](Safety.md) (trước ở gốc) | **An toàn vận hành**: các lớp bảo vệ, bảng mối nguy, giới hạn tốc độ/hành trình, mục 8 = cài đặt theo bậc A/B/C/D (Pr.8, mô-men driver, AL.52, homing, trình tự thử) |
+| [Task_Mustdonext.txt](Task_Mustdonext.txt) (trước ở gốc; file local, git bỏ qua) | Danh sách việc cần làm / đã xong (không phải md). Bảng ánh xạ việc ↔ tài liệu ở mục 1 |
 | [../CLAUDE.md](../CLAUDE.md) | Giới thiệu cho Claude Code (xem mục 1) |
 | `../PC_Code/config.ini`, `../PC_Code/run.bat`, `../PC_Code/requirements.txt` | Cấu hình tập trung, khởi chạy GUI, thư viện (không phải md; giải thích ở [05](05_CACH_CHAY.md) mục A). **`config.ini` có chú thích tiếng Việt có dấu, tự giải thích**: quy ước định dạng ở đầu file (UTF-8 không BOM, chỉ dùng `;`), ý nghĩa `override_max`, `q34_min_deg`, `z_min_mm`, `back_margin_mm`, bảng bậc A–D (hai thứ tự khớp / trục QD75) và từ điển tham số QD75 (Pr.xx) / driver (PAxx...) ở cuối `[drive]`. Bản gốc trước khi sửa chú thích: `../_backup/config.ini.2026-11-27.bak` |
 
@@ -139,7 +157,7 @@ File này là **bản đồ** của mọi tài liệu trong dự án. Đường 
 | [../PC_Code/plc_link/LENH_CHAY_THAT.md](../PC_Code/plc_link/LENH_CHAY_THAT.md) | Lệnh chạy thật đã đạt ở bậc B (B1–B5; trái tim mới ở mô phỏng), điều kiện trước/trong khi chạy | chạy robot thật |
 | `../PC_Code/plc_link/preview_io.py` | (code, thêm 2026-11-27) Đọc / ghi file tạm "quỹ đạo xem trước" giữa `ptp_list.py` và tab XEM TRƯỚC của GUI. Mô tả: [05](05_CACH_CHAY.md) mục C4 | hiểu tab xem trước |
 | `../PC_Code/plc_link/plc_job.py`, `ptp_list.py` | (code, sửa 2026-11-30) Thêm lệnh hủy khi chạy thật: `Cancelled`, `Link.cancel`, `Link.settle`, `Link.go_home` (plc_job); `start_cancel_watch`, nhánh `except pj.Cancelled` (ptp_list). Mô tả: [15](15_LENH_TEST_BAC_D.md) mục 5 | hiểu / sửa lệnh hủy |
-| `../PC_Code/tools/tool_camera_preview.py` | (code, thêm 2026-11-30) Chuỗi thay dao → kiểm camera → về home: mặc định **giả lập**, có `--real --confirm-home` (chưa chạy thật; XEM TRƯỚC + XAC NHAN + STOP/Esc). Bỏ `[generation_limits]` chỉ ở đoạn camera, so xung với Pr.12/13 bậc D. Mô tả: [15](15_LENH_TEST_BAC_D.md) mục 6, 8 | (**LỖI THỜI + bị khoá 2026-12-01**, camera đổi, xem [ga_dao.md](ga_dao.md) 6g) xem trước chuỗi thay dao + camera |
+| `../un_use/tools/tool_camera_preview.py` | (**đã chuyển vào `un_use/` 2026-12-16**; trước ở `PC_Code/tools/`; code, thêm 2026-11-30) Chuỗi thay dao → kiểm camera → về home: mặc định **giả lập**, có `--real --confirm-home` (chưa chạy thật; XEM TRƯỚC + XAC NHAN + STOP/Esc). Bỏ `[generation_limits]` chỉ ở đoạn camera, so xung với Pr.12/13 bậc D. Mô tả: [15](15_LENH_TEST_BAC_D.md) mục 6, 8 | (**LỖI THỜI + bị khoá 2026-12-01**, camera đổi, xem [ga_dao.md](ga_dao.md) 6g) xem trước chuỗi thay dao + camera |
 | [../PC_Code/plc_link/PLC_Device_Map.md](../PC_Code/plc_link/PLC_Device_Map.md) | Bản đồ thiết bị rút gọn (chạy tay 4 trục, quỹ đạo) | tra D/M nhanh |
 | [../PC_Code/plc_link/PLC_Python_Communication_Guide.md](../PC_Code/plc_link/PLC_Python_Communication_Guide.md) | (Tiếng Anh) Cài MC protocol: Ethernet PLC, Open Setting, IP PC, `plc_comm.py`, troubleshooting | **đầu tiên khi nối mạng** |
 | [../PC_Code/plc_link/PLC_CLI_Guide.md](../PC_Code/plc_link/PLC_CLI_Guide.md) | (Tiếng Anh) `plc_cli.py`: theo dõi và lệnh `go_pos`, `reset` (đường cũ 1 trục) | theo dõi nhanh trục 1 |
@@ -158,7 +176,7 @@ File này là **bản đồ** của mọi tài liệu trong dự án. Đường 
 |---|---|
 | [../Matlab_Simulation/README.md](../Matlab_Simulation/README.md) | Simscape Multibody: chỉ kiểm chứng động học (`run_simulation`); động lực học tách riêng `run_dynamics`; xuất lại dữ liệu bằng `export_from_python.py` |
 | `../PLC_Simulation/*.py` | PLC giả (`fake_plc`, `il_sim`, `st_sim`, `qd75_sim`) và kiểm thử `il_test.py` (29 kiểm tra) – mô tả trong [03](03_LUU_DO_PC.md) mục 6 |
-| `../PC_Code/legacy_matplotlib/` | Bản mô phỏng 5-DOF cũ (matplotlib, `config.ini`, `sim_pose.png`) – **không dùng nữa** |
+| `../un_use/legacy_matplotlib/` | Bản mô phỏng 5-DOF cũ (matplotlib, `config.ini`, `sim_pose.png`) – **không dùng nữa**; chuyển từ `PC_Code/legacy_matplotlib/` ngày 2026-12-16 |
 
 ### Giao diện mô phỏng (`PC_Code/gui/`): tùy chọn hiển thị và bảng màu
 
@@ -175,15 +193,33 @@ Chỉ đổi **hiển thị**; không động tới `robot/`, `config.ini`, `ass
 
 **Tách động cơ / hộp số:** trong CAD, động cơ và hộp số **nằm chung mesh với khâu** (không có part riêng). `split_parts()` tách lúc nạp theo thành phần liên thông, nhận dạng bằng *(tên part, số ô lưới)* trong bảng `SPLIT_RULES` đầu `themes.py` (vỏ hộp số J1 dính tấm đế nên tách thêm theo vùng bán kính 62 mm trên mặt đế, `ZONE_RULES`). Actor mới tên `TEN#motor` / `TEN#gear`. **Nếu đổi file STEP hoặc mesh sinh lại, số ô lưới đổi → phải kiểm tra lại `SPLIT_RULES`.** Không sửa được `assets/cad_report.json` để đổi màu (mỗi part một màu cố định, file sinh tự động).
 
-## 9. CAD – `CAD_Design/`
+## 9. CAD – `man (1)/` (đang dùng) và `CAD_Design/`
 
-Các file SolidWorks (`*.SLDPRT`, `*.SLDASM`) và STEP của từng khâu; `ROBOT_3.STEP` là lắp ráp dùng trong mô phỏng từ 2026-12-01 (đặt ở `[cad_model] step_file` của `config.ini`; khác ROBOT_2 ở chỗ khâu cuối có gắn đủ động cơ `Motor_100w_separate`, gắn vào LINK3). Chỉ đổi mesh và `cad_pose_deg`; **tham số DH giữ nguyên bản cũ** (DH đo từ ROBOT_3 lệch ≤ 0,46 mm) nên FK/IK/xung PLC không đổi. Mesh trong khung khâu lệch ≤ ~0,4 mm so với bản cũ. Sao lưu bản cũ: `_backup/robot2_truoc_khi_doi_robot3_2026-12-01/` (config.ini, cad_report.json, meshes). Vùng làm việc khoan (gá hình chữ nhật 460 × 110 mm = 506 cm², cao 100 mm, y dương; chỉ để vẽ, kèm vành khuyên tầm với): [vung_lam_viec.md](vung_lam_viec.md), mục `[work_area]`; đã nới q3 min −60 và q4 max 120 (xem [11_limit.md](11_limit.md)). Tab VẬN HÀNH có ô "Hiển thị tầm nhìn camera" (mặc định tắt; chóp FOV + trục quang).
+**Model đang dùng cho mô phỏng (từ 2026-12-16): `man (1)/ROBOT_2.STEP`**, đặt ở `[cad_model] step_file` của `config.ini` (đã đọc 2026-12-16, file tồn tại). Thư mục `man (1)/` **chưa nằm trong git** và **không được di chuyển / đổi tên** (GUI tự xây lại CAD khi đổi đường dẫn; d1/a1/a2/a3 có thể lệch vài phần mười mm). Đổi gì, EEF ở đâu, hệ quả khi khoan thật: [19_DOI_MODEL_ROBOT2.md](19_DOI_MODEL_ROBOT2.md). Sao lưu bản trước: `_backup/robot3_truoc_khi_doi_robot2_2026-12-16/`.
 
-## 10. Đã loại bỏ – `_trash/` (không đọc để làm theo)
+`CAD_Design/`: file SolidWorks / STEP đời trước (ROBOT_2/3 cũ, các khâu, spindle HTNC) **và `Assem_Ga_Dao_4c.STEP` (cụm 4 gá dao) mà `PC_Code/robot/tool_rack.py` đọc**, nên không di chuyển. Bản cũ `ROBOT_3.STEP` (dùng 2026-12-01…12-16) bị `.gitignore` bỏ qua. Bản xuất CAD cũ `man/` và `CAD_Design.zip` nằm ở [../un_use/](../un_use/README.md).
+
+Vùng làm việc khoan, ràng buộc khoảng cách mesh, 2 camera: [vung_lam_viec.md](vung_lam_viec.md), mục `[work_area]` (số hiện hành lấy ở `config.ini`; giới hạn q3 / q4: [11_limit.md](11_limit.md)). Tab VẬN HÀNH có ô "Hiển thị tầm nhìn camera" (mặc định tắt; chóp FOV + trục quang).
+
+## 10. Đã loại bỏ – `_trash/` và `un_use/` (không đọc để làm theo)
+
+`un_use/` (từ 2026-12-16, có `README.md` ghi vị trí cũ + lý do + cách khôi phục): `legacy_matplotlib/`, `tools/tool_camera_preview.py`, `CAD_cu/man/`, `CAD_cu/CAD_Design.zip`, `spindle_control/` (cả thư mục, 2026-12-17). Chi tiết: [../un_use/README.md](../un_use/README.md), [21](21_BAO_CAO_DON_REPO_2026-12-16.md).
+
+`_trash/` (cũ hơn):
 
 `md_cu/` (bản cũ của `CAU_TRUC_CODE_PLC`, `PLANNING`, `PLC_Device_Map`, `QD75D4_Cau_Hinh`, `QUY_DAO_S_CURVE_PLC`, `QUY_HOACH_QUY_DAO_PC_PLC`, `Safety`, `SO_SANH_BAC_QUY_DAO`, `Truyen_Dong_QD75_Driver_HopSo`), cùng `gen_ladder.py`, `PLC_Trajectory_Ladder.txt`, `QD75_4Truc_Ladder.txt` và `qd75_live_compare.py` (công cụ so sánh Md.20 với xung giả lập; vài tài liệu còn nhắc tới).
 
 ---
+
+## 11. Thư mục gốc sau khi dọn (2026-12-10)
+
+| Thư mục | Ghi chú |
+|---|---|
+| [bao_cao/](bao_cao/) | **Mới chuyển vào `docs/`**: `report/` (báo cáo `.docx` / `.pdf`) và `diagram_draw/` (sơ đồ drawio), trước ở gốc dự án. Không file nào khác tham chiếu. |
+| `_backup/cache/` | `opt1.pkl`, `opt2.pkl` (cache tối ưu từ `PC_Code/`, 119 MB, ignore bởi git, không file nào tham chiếu; xoá được nếu cần chỗ). |
+| `_backup/ref/` | `robot_5_dof.rar` (tham khảo robot 5 bậc cũ, trước ở `ref/`). |
+| `un_use/` | **Mới 2026-12-16**: nơi chứa file không còn dùng (xem mục 10). |
+| Giữ nguyên (đến 2026-12-16) → **đã chuyển 2026-12-17** | `Safety.md`, `KET_NOI_PLC_THAT.md`, `Task_Mustdonext.txt` → `docs/`; `Cabinet.jpg`, `demo_img.png`, `Video_Demo.mp4` → `media/` (README dùng). Mọi liên kết tương đối đã được tính lại (kiểm bằng script). |
 
 ## Những điểm cần biết khi đọc tài liệu cũ
 
@@ -199,4 +235,4 @@ Các file SolidWorks (`*.SLDPRT`, `*.SLDASM`) và STEP của từng khâu; `ROBO
 
 ## Giữ mục lục này đúng
 
-Khi thêm hoặc đổi tài liệu: (1) thêm/sửa dòng tương ứng ở mục 1–10; (2) cập nhật bảng "Mức tin cậy" và ánh xạ `Task_Mustdonext`; (3) chạy kiểm tra liên kết (không có liên kết hỏng); (4) cập nhật mục 2 của [CLAUDE.md](../CLAUDE.md) nếu trạng thái hệ thống đổi. Danh sách file `.md` hiện có trong dự án (ngoài `_trash/`): 10 file `docs/`, `README.md`, `Safety.md`, `KET_NOI_PLC_THAT.md`, `CLAUDE.md`, 4 file `Hardware/`, 2 file `Mitsubishi_Code/`, 7 file `PC_Code/docs/`, 4 file `PC_Code/plc_link/`, 2 file `Robot_Operation/`, 1 file `Matlab_Simulation/`.
+Khi thêm hoặc đổi tài liệu: (1) thêm/sửa dòng tương ứng ở mục 1–10; (2) cập nhật bảng "Mức tin cậy" và ánh xạ `Task_Mustdonext`; (3) chạy kiểm tra liên kết (không có liên kết hỏng); (4) cập nhật mục 2 của [CLAUDE.md](../CLAUDE.md) nếu trạng thái hệ thống đổi. Danh sách file `.md` (ngoài `_trash/`, `_backup/`, `un_use/`): đếm bằng `Glob **/*.md` thay vì ghi số ở đây (số cũ "10 file `docs/`" đã sai: hiện 28 file ở `docs/`, chưa kể `docs/bao_cao/`).

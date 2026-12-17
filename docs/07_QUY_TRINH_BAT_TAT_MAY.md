@@ -2,7 +2,7 @@
 
 Đây là quy trình **đề xuất dựa trên trạng thái code và phần cứng hiện tại** (bậc B, chưa có homing, chưa gán chân an toàn, chưa điều khiển spindle/servo-on từ PLC). **Chưa ai chạy toàn bộ quy trình này trên máy thật**; hãy đọc, sửa theo thực tế rồi mới coi là chuẩn. Chỗ nào ghi *(chưa xác nhận)* nghĩa là phụ thuộc phần cứng chưa kiểm.
 
-Tài liệu liên quan: [05_CACH_CHAY.md](05_CACH_CHAY.md) (lệnh), [04_FAULT_THUONG_GAP.md](04_FAULT_THUONG_GAP.md) (khi có lỗi), [06_BANG_GAN_CHAN_XY.md](06_BANG_GAN_CHAN_XY.md) (chân I/O), [../Safety.md](../Safety.md).
+Tài liệu liên quan: [05_CACH_CHAY.md](05_CACH_CHAY.md) (lệnh), [04_FAULT_THUONG_GAP.md](04_FAULT_THUONG_GAP.md) (khi có lỗi), [06_BANG_GAN_CHAN_XY.md](06_BANG_GAN_CHAN_XY.md) (chân I/O), [../Safety.md](Safety.md).
 
 ## 0. Nguyên tắc
 
@@ -107,6 +107,6 @@ Sau khi cấp điện lại, **luôn coi vị trí là chưa biết** cho tới 
 | Gán chân E-stop/cửa/alarm vào PLC | phải ép `M110/M111/M116` thủ công (mục 2.7) |
 | Servo-on từ PLC | bật bằng tay hoặc PD01 |
 | Homing OPR + sensor | xác nhận gốc bằng người |
-| Điều khiển spindle BS52 | spindle bật/tắt bằng tay; không khoan tự động được |
+| Điều khiển spindle MR-J3-10B qua QD75MH4 | Đã viết `08_P_SPINDLE` (docs/22; tự bật Servo ON, cần `M100` = 1), **chưa thử trên máy**: coi spindle là chưa điều khiển được cho đến khi làm xong [docs/28](28_KE_HOACH_TRIEN_KHAI_SPINDLE_VA_RA_SOAT_CODE_CU.md) và docs/22 mục 10. Phanh motor spindle luôn nhả ([26](26_KET_NOI_QD75MH4_MRJ3_10B_KHONG_DUNG_CN3.md) mục 4.5) nên servo OFF = trục tự do |
 | Rào chắn, công tắc cửa, đèn tháp | người phải ở ngoài vùng nguy hiểm do tự giác |
 | Xác nhận phanh J2/J3 | phải đỡ tay khi servo off |

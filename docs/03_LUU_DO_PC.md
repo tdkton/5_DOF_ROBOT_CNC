@@ -1,11 +1,11 @@
 # 03 – Lưu đồ và cách đọc code PC (Python)
 
-Phạm vi: [PC_Code/](../PC_Code/) (`robot/`, `gui/`, `plc_link/`, `tools/`) cùng [PLC_Simulation/](../PLC_Simulation/) (PLC giả dùng khi chạy thử). Phía PLC xem [02_LUU_DO_PLC_ST.md](02_LUU_DO_PLC_ST.md).
+Bản đồ thư mục đầy đủ: [25](25_CAU_TRUC_CHUONG_TRINH.md). Phạm vi: [PC_Code/](../PC_Code/) (`robot/`, `gui/`, `plc_link/`, `tools/`) cùng [PLC_Simulation/](../PLC_Simulation/) (PLC giả dùng khi chạy thử). Phía PLC xem [02_LUU_DO_PLC_ST.md](02_LUU_DO_PLC_ST.md).
 
 ## 1. Bản đồ module (đọc từ dưới lên trên là đúng thứ tự phụ thuộc)
 
 ```
-                         config.ini  (MỌI tham số; sửa số, không sửa code)
+           config.ini (an toàn, hình học)   +   config.yaml (quy trình; robot/yaml_cfg.py, chỉ làm chậm hơn ini)
                               │
         ┌─────────────────────┼───────────────────────────────┐
         ▼                     ▼                               ▼
@@ -41,6 +41,11 @@ Phạm vi: [PC_Code/](../PC_Code/) (`robot/`, `gui/`, `plc_link/`, `tools/`) cù
 | `robot/trajectory.py` | `ptp(q0,q1,lim)` (cả 4 khớp cùng s(t)), `cartesian(path,lim,ik)` (đường thẳng/cung), `check()` (hệ số giãn thời gian k) | hiểu profile, jerk |
 | `robot/planner.py` | `Planner.ptp/ptp_q/line/hole`, chống rung `T ≥ N/f_min`, giới hạn tốc độ mũi dao, kiểm tra đường | hiểu "vì sao chuyển động này mất bấy nhiêu giây / bị từ chối" |
 | `robot/drive.py` | `Drive.to_pulse`, `axis_order`, `vlim_pps`, `gear_ok` | mọi chuyện liên quan xung, thứ tự trục |
+| `robot/yaml_cfg.py` | Đọc + kiểm chặt `config.yaml`; `overlay_plan` / `overlay_limits` (planner, trajectory tự nạp); sai khóa thì dừng, báo tên khóa | đổi tham số quy trình ([23](23_QUY_TRINH_THAY_KHOAN_JOG_CONFIG_YAML.md)) |
+| `robot/tool_cycle.py` | Dựng chu kỳ **nạp / nhả mũi** (`build_tool_cycle`) và khoan (`build_drill`) thành danh sách bước; `execute()` chạy qua `Link` + `Spindle` | hiểu nạp / nhả, căn góc lục giác |
+| `robot/jog.py` | `plan_jog` (đường thẳng, kiểm giới hạn mềm / q3+q4 / reach / z_min), `read_point` | jog, Đọc điểm |
+| `plc_link/spindle_link.py` | `Spindle`: RUN / STOP / ALIGN / TURNS / RESET / `rack_mode` qua D500.. (cùng kết nối MC của `Link`) | điều khiển spindle từ PC |
+| `gui/jog_panel.py` | Khu ③ "JOG TỌA ĐỘ + ĐỌC ĐIỂM" trong `pulse_sim` | jog bằng nút |
 | `robot/qd75_verify.py` | Giả lập QD75 từ chính bảng tạm gửi PLC, 8 mục kiểm tra xung, mã thoát ≠ 0 nếu lỗi | kiểm một quỹ đạo trước khi chạy thật |
 | `robot/workspace.py`, `floor.py` | Không gian làm việc, kiểm tra các khâu không chạm sàn | vẽ workspace, kiểm va chạm |
 | `plc_link/qd75_trajectory.py` | Chia quỹ đạo thành đoạn, chọn trục chuẩn, kiểm Pr.8, mã hoá 16 word | hiểu dữ liệu đưa xuống PLC |

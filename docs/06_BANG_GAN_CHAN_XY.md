@@ -4,7 +4,7 @@ Mục đích: một chỗ duy nhất ghi **tín hiệu nào đấu vào chân n�
 
 > **Trạng thái hiện tại: mục A đã biết chắc (đọc từ project và code). Mục B và C là TEMPLATE: dự án chưa có địa chỉ chân thật của module vào/ra số, và tôi không đoán địa chỉ.** Các ô `______` là chỗ bạn điền sau khi nhìn sơ đồ điện và I/O assignment trong GX Works2. Cột "đề xuất" chỉ là gợi ý thứ tự cho gọn, không phải thực tế.
 
-Tài liệu liên quan: logic dùng các bit này ở [02_LUU_DO_PLC_ST.md](02_LUU_DO_PLC_ST.md) (P_IN, P_SAFE, P_OUT); lý do an toàn ở [../Safety.md](../Safety.md); nơi khai báo: `IO_MAP` trong [../Shared/qd75_defs.py](../Shared/qd75_defs.py).
+Tài liệu liên quan: logic dùng các bit này ở [02_LUU_DO_PLC_ST.md](02_LUU_DO_PLC_ST.md) (P_IN, P_SAFE, P_OUT); lý do an toàn ở [../Safety.md](Safety.md); nơi khai báo: `IO_MAP` trong [../Shared/qd75_defs.py](../Shared/qd75_defs.py).
 
 ---
 
@@ -75,13 +75,13 @@ Mỗi giá trị `None` thay bằng địa chỉ X dạng chuỗi, ví dụ `"X0
 | `alarm_3` | M114 | Alarm driver Axis 3 (J4) | 1 = alarm | | `______` | ALM driver MR-J3-10A (tủ 1) | ☐ |
 | `alarm_4` | M115 | Alarm driver Axis 4 (J3) | 1 = alarm | | `______` | ALM driver MR-JE-40A (tủ 2) | ☐ |
 
-**Lưu ý hệ thống**: các tín hiệu này chỉ là lớp **phần mềm** trong PLC. E-stop thật phải là **chuỗi cứng cắt EMG/EM2 của 4 driver và nguồn spindle, độc lập với PLC** ([Safety.md](../Safety.md) mục 1, 7). Chưa có nghĩa là chuỗi cứng đã có: ghi nhận ở mục D.
+**Lưu ý hệ thống**: các tín hiệu này chỉ là lớp **phần mềm** trong PLC. E-stop thật phải là **chuỗi cứng cắt EMG/EM2 của 4 driver và nguồn spindle, độc lập với PLC** ([Safety.md](Safety.md) mục 1, 7). Chưa có nghĩa là chuỗi cứng đã có: ghi nhận ở mục D.
 
 ---
 
 ## C. Đầu vào/ra khác cần đấu (chưa có logic PLC)
 
-Phần PLC của các tín hiệu này **chưa được viết** (servo-on, đèn tháp, spindle: "Chưa làm" trong `07_P_OUT.st`). Điền địa chỉ trước để khi viết logic có sẵn. Module hiện có theo `PLANNING.md`: **QX42P** (vào số) và **QY82P** (ra số); địa chỉ đầu của chúng trong I/O assignment cần đọc từ GX Works2 (dự án này chỉ thấy slot 7 = QD75D4 ở `0A0` và slot 2 = QD75MH4 ở `020` – module sau này cần xoá nếu không có thật).
+Phần PLC của các tín hiệu này **chưa được viết** (servo-on **robot**, đèn tháp: "Chưa làm" trong `07_P_OUT.st`; **spindle** đã có chương trình riêng `08_P_SPINDLE.st` gồm Servo ON qua `Y021` của module `U02` / I/O 0020, chạy trên PLC giả, chưa nạp: [docs/22](22_SPINDLE_SERVO_MRJ3_QD75MH.md) mục 6.3). Điền địa chỉ trước để khi viết logic có sẵn. Module hiện có theo `PLANNING.md`: **QX42P** (vào số) và **QY82P** (ra số); địa chỉ đầu của chúng trong I/O assignment cần đọc từ GX Works2 (dự án này chỉ thấy slot 7 = QD75D4 ở `0A0` và slot 2 = QD75MH4 ở `020` – module sau này cần xoá nếu không có thật).
 
 ### C1. Ngõ vào (QX42P)
 
@@ -89,7 +89,7 @@ Phần PLC của các tín hiệu này **chưa được viết** (servo-on, đè
 |---|---|---|---|---|---|
 | Nút Start / Stop / Reset | Vận hành tại chỗ (nếu không dùng HMI) | | | `______` | |
 | Công tắc chọn Tay/Tự động | | | | `______` | |
-| Spindle READY / đủ tốc | Khoá liên động ăn dao (Safety S1) | 1 = chạy | | `______` | tuỳ driver BS52 có tín hiệu hay không |
+| Spindle READY / đủ tốc | Khoá liên động ăn dao (Safety S1) | 1 = chạy | | `______` | spindle nay là MR-J3-10B qua SSCNET/QD75MH4: tín hiệu READY lấy từ X của QD75MH4 (docs/22), không cần chân riêng |
 | Spindle alarm | | | | `______` | |
 | Cảm biến tool (có mũi / gãy) | Check tool | | | `______` | |
 | Công tắc áp khí (nếu dùng) | | | | `______` | |
@@ -100,7 +100,7 @@ Phần PLC của các tín hiệu này **chưa được viết** (servo-on, đè
 |---|---|---|---|---|
 | Servo-ON (SON) 4 driver | Bật servo (hoặc đặt PD01 tự ON) | | `______` | chưa có logic: xem [driver_para_set.md](../Hardware/driver_para_set.md) mục 5 |
 | Reset alarm driver (RES) | | | `______` | |
-| Spindle RUN / dừng | Chạy / tắt spindle BS52 | | `______` | cách điều khiển BS52 chưa chốt (enable, chiều quay, đặt tốc độ) |
+| Spindle RUN / dừng | Chạy / tắt spindle (QD75MH4, docs/22) | | `______` | spindle điều khiển qua QD75MH4 (JOG + định vị), không cần chân X/Y thường: xem docs/22. Chỉ cần gán chân servo-on / EMG của MR-J3-10B nếu dùng chân riêng |
 | Spindle đảo chiều | Chỉ qua trình tự OFF → chờ dừng → đổi chiều | | `______` | Safety S3 |
 | Đèn tháp (đỏ / vàng / xanh) | Báo trạng thái D325 | | `______` | |
 | Còi | | | `______` | |

@@ -1,7 +1,7 @@
 # Cấu hình QD75D4, chương trình 4 trục và kiểm chứng xung
 
 Tài liệu này đi cùng chương trình PLC V2 ([CAU_TRUC_CODE_PLC.md](CAU_TRUC_CODE_PLC.md), bộ `st/`) và chế độ
-**Mô phỏng theo xung QD75** trong phần mềm mô phỏng. Số giới hạn theo bậc tốc độ lấy từ [Safety.md](../Safety.md) mục 8,
+**Mô phỏng theo xung QD75** trong phần mềm mô phỏng. Số giới hạn theo bậc tốc độ lấy từ [Safety.md](../docs/Safety.md) mục 8,
 không lặp lại ở đây.
 
 ## 1. Đọc được gì từ file `ThuanMan_RobotCNC.gxw`
@@ -12,7 +12,7 @@ File là kho OLE độc quyền của GX Works2. Tôi chỉ **đọc** (không g
 | Mục | Giá trị đọc được | Hệ quả |
 |---|---|---|
 | Slot 7 | **QD75D4, I/O bắt đầu 0A0, 32 điểm** | Tín hiệu là **X0A0…, Y0A0…**, bộ nhớ đệm **U0A\G…** (không phải X0 / U0 như bản ladder cũ) |
-| Slot 2 | QD75MH4, I/O bắt đầu 020, có cả bộ tham số riêng | Nếu module này **không có thật** trên khung, CPU sẽ báo lỗi cấu hình I/O. Xóa khỏi I/O assignment nếu đúng như vậy (tôi không tự xóa) |
+| Slot 2 | QD75MH4, I/O bắt đầu 020, có cả bộ tham số riêng | **Module THẬT** (từ 2026-12-17: điều khiển spindle MR-J3-10B qua SSCNET, docs/22). GIỮ trong I/O assignment. (Ghi chú cũ "xóa" đã bỏ.) Nếu khung không có module ở 020, CPU báo lỗi cấu hình I/O. Cũ: xóa khỏi I/O assignment nếu đúng như vậy (tôi không tự xóa) |
 | Comment thiết bị | X0A0 READY, X0A8 lỗi, X0AC BUSY, X0B0 start complete, X0B4 positioning complete, Y0A0 PLC READY, Y0B0 start, M10 / M20–M23, D100 / D102 / D104, D200 / D204, U0A\G804 / 1500 / 1502 / 2000 | Khớp với bảng thiết bị trong [qd75_defs.py](../Shared/qd75_defs.py) |
 | Kết nối | Ethernet 192.168.250.52, cổng 5010 (cấu hình trong project) | Python nối được song song với GX Works2 nếu GX dùng cổng khác (USB / nối tiếp) |
 | QD75D4 tham số, **4 trục giống hệt nhau** | Pr.1 = 3 (pulse), **Pr.2 = 10 000, Pr.3 = 10 000, Pr.4 = 1** (gear = 1), Pr.8 = 200 000, Pr.9 / Pr.10 = 1 000 ms, giới hạn mềm ±2³¹ (tắt), JOG limit = 20 000, phần còn lại mặc định | Gear đã đúng. Các giá trị tốc độ, thời gian, hành trình **chưa an toàn** cho lần chạy đầu, xem mục 2 |
@@ -106,4 +106,4 @@ Chỉ chuyển sang bậc B khi bậc A chạy sạch, không cảnh báo và kh
 | Mã identifier, mã kiểu điều khiển 4 trục (1AH) | Mục 5 |
 | Số hiệu Pr.xx và địa chỉ bộ nhớ đệm Cd.17 (JOG speed, 1518), Md.44 (835) | So với manual SH-080058, hoặc dùng Buffer Memory Monitor |
 | Cú pháp ST (gán bộ nhớ đệm có chỉ số Z, `FOR` dùng thanh ghi D, hằng hex) | Dán vào GX Works2, dòng nào báo lỗi thì sửa |
-| QD75MH4 có thật trên khung không | Nhìn khung; nếu không có, xóa khỏi I/O assignment |
+| QD75MH4 ở 020 có thật trên khung không | Nhìn khung: phải có (spindle). Cấu hình tham số Axis 1 theo docs/22 mục 3–4 |

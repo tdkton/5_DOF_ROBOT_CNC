@@ -114,7 +114,8 @@ WHY = {0: "khong", 1: "mat an toan phan cung (M100 = 0: E-stop / cua / alarm dri
        2: "dang co loi chot (M139)", 3: "mat heartbeat PC", 4: "quy dao dang chay", 5: "QD75 dang BUSY",
        6: "so doan D300 ngoai 1..%d" % MAX_SEG, 7: "truc chuan D327 ngoai 1..4", 8: "chua nap quy dao (D210 != 1)",
        9: "chua xac nhan goc (M104 = 0)", 10: "co loi truc QD75", 11: "vi tri hien tai lech vi tri mong doi",
-       12: "dang nap quy dao", 13: "ma lenh la"}
+       12: "dang nap quy dao", 13: "ma lenh la",
+       14: "che do cum ga (D520 = 1) ma spindle chua dung / chua can goc (M463 = 0) - ban ST co 08_P_SPINDLE"}
 SYS = {0: "KHONG AN TOAN", 1: "an toan, chua xac nhan goc", 3: "SAN SANG", 4: "DANG CHAY", 9: "LOI"}
 CHUNK = 50                         # so doan chep moi chu ky quet (tranh WDT)
 
@@ -150,3 +151,80 @@ def m_req(axis):
 
 # Dau vao that -> alias. None = CHUA GAN (dien theo mach dien thuc te truoc khi chay that, xem CAU_TRUC_CODE_PLC.md).
 IO_MAP = dict(estop_ok=None, door_closed=None, alarm_1=None, alarm_2=None, alarm_3=None, alarm_4=None)
+
+
+# =====================================================================================
+# SPINDLE: servo MR-J3-10B (SSCNET) + QD75MH4 (module thu 2, cung khung voi Q10UDEH va QD75D4)  [them 2026-12-17]
+# =====================================================================================
+# Theo yeu cau nguoi dung 2026-12-17: dau khoan do servo MR-J3-10B dieu khien qua SSCNET, QD75MH4 gan lien bus voi CPU.
+# QD75MH4 CHI dung Axis 1 cho spindle (Axis 2..4 de trong). KHONG phai khop robot (robot van 4 bac, J1..J4 qua QD75D4).
+# NHUNG GI CHUA KIEM CHUNG tren thiet bi (suy luan tu bo cuc QD75D4 o tren, doc lai so tay QD75MH4 truoc khi nap):
+#   - I/O dau 020 (U02): ghi trong .gxw (Mitsubishi_Code/QD75D4_Cau_Hinh.md dong "Slot 2"), truoc day la module du.
+#   - bo cuc X/Y va bo nho dem cua QD75MH4 GIONG QD75D4 (Md.20 = 800, Cd.3 = 1500, Cd.5 = 1502, Cd.17 = 1518, data No.1 = 2000).
+#     2026-12-17: DA DOI CHIEU so tay QD75MH (qua NotebookLM cua nguoi dung; trich dan, khong co so trang) cho: Md.20 / 21 / 23 / 24 / 26 / 35,
+#     Cd.3 / 5 / 16 / 17, Cd.100 = 1551, Md.108 = 876, data No.1 = 2000 + 10 * (no - 1), Y0 / X0 / Y4 / Y8 / Y9 / Y10 / X8 / XC / X10 / X14, Y1 = All axis servo ON.
+#     Md.20 = 800 con DO tren may (Buffer Memory Batch Monitor). CON CHUA KIEM tren may: cac Y / X con lai, ma identifier (bit Da.1..Da.4), SERVO ON that.
+#   - ma kieu dieu khien INC 1 truc = 0x02 (da dung cho truc 1 o tren), JOG dung tin hieu Y jog + Cd.17.
+SP_IO_BASE = 0x20
+SP_UNIT = "U02"                       # = SP_IO_BASE / 16 (hex): bo nho dem viet U02\G<so>
+SP_UNIT_KEY = 2 * 1_000_000               # CHI cho bo gia lap: khoa bo nho dem cua unit 2 (xem il_sim.G_UNIT_STRIDE)
+SP_AXIS = 1                           # Axis cua QD75MH4 noi servo MR-J3-10B
+SP_UPR = 10000                        # don vi lenh / 1 vong spindle (Pr.2 = xung encoder / vong, Pr.3 = SP_UPR). Doi tu 16384 ngay 2026-12-17 theo yeu cau nguoi dung
+SP_MIN_PERIOD = SP_UPR // 8           # chu ky can goc nho nhat (rut gon mod bang <= 8 buoc cong tru)
+# Goc suy ra tu CA HAI word cua Md.20 bang phep 16 bit (xem st_spindle trong gen_plc.py): moi gia tri trung gian < 2 * SP_UPR phai <= 32767.
+# 360 / 180 / 90 / 45 do phai chia nguyen ra don vi.
+assert SP_UPR <= 16383 and all(SP_UPR * k % 360 == 0 for k in (360, 180, 90, 45)), "SP_UPR khong hop le (<= 16383, chia nguyen cho chu ky 360/180/90/45)"
+
+
+def spX(off):
+    return f"X{SP_IO_BASE + off:03X}"
+
+
+def spY(off):
+    return f"Y{SP_IO_BASE + off:03X}"
+
+
+def sp_sig():
+    """Tin hieu I/O cua truc spindle (Axis 1 cua QD75MH4) - cung bo cuc QD75D4 (suy luan)."""
+    return dict(ready=spX(0x0), err=spX(0x8), busy=spX(0xC), start_done=spX(0x10), pos_done=spX(0x14),
+                plc_ready=spY(0x0), servo_on=spY(0x1), stop=spY(0x4), jog_f=spY(0x8), jog_r=spY(0x9), start=spY(0x10))
+
+
+def spG(addr):
+    return f"{SP_UNIT}\\G{addr}"
+
+
+def sp_buf():
+    """Bo nho dem truc spindle (cung dia chi nhu truc 1 cua QD75D4, module khac)."""
+    return dict(md20_pos=800, md23_err=806, md26_status=809, md108_servo=876, cd3_start_no=1500, cd5_err_reset=1502, cd17_jog_speed=1518,
+                cd100_servo_off=1551, data1=2000)
+
+
+SP_DATA_NO = 1                        # positioning data No.1 (INC) dung cho can goc / xoay N vong
+SP_PERIODS = tuple(SP_UPR * k // 360 for k in (360, 180, 90, 45))   # chu ky can duoc phep = (10000, 5000, 2500, 1250); 60 do khong nguyen (10000 / 6) -> khong dung
+
+# ---- thiet bi PLC (D / M) cua chuong trinh 08_P_SPINDLE: khoi moi D500..D539, M450..M479, khong chong D100..D371 / D1000.. / M20..M311 ----
+SP_D_CMD, SP_D_SEQ, SP_D_ACK, SP_D_RES, SP_D_WHY = 500, 501, 502, 503, 504      # PC ghi D500, D501 CUNG MOT lenh MC
+SP_D_STATE, SP_D_ERRU, SP_D_ANGLE = 505, 506, 507                                # trang thai, sai so can (don vi, co dau), goc hien tai (0..UPR-1)
+SP_D_SPEED, SP_D_DIST = 510, 512                                                 # toc do quay JOG (don vi/s, 32 bit D510..511), quang duong INC (don vi, 32 bit D512..513)
+SP_D_OFFSET, SP_D_PERIOD, SP_D_TOL = 514, 515, 516                              # goc luc giac (0..chu ky-1), chu ky can (don vi), dung sai (don vi)
+SP_D_POSSPD = 518                                                               # toc do DINH VI khi can goc / xoay N vong (don vi/s, 32 bit D518..519)
+SP_D_RACKREQ = 520                                                              # PC ghi 1 khi se vao cum ga: robot RUN chi duoc khi spindle dung + can goc
+SP_D_SVST = 523                                                                  # PLC chep Md.26 (trang thai hoat dong truc, word; 21 = Servo OFF, 20 = servo chua noi / mat nguon) de PC doc
+SP_D_TIMEOUT, SP_D_TICK = 521, 522                                              # thoi gian toi da 1 lan can / xoay (0,1 s; 0 = khong kiem tra), bo dem noi bo
+SP_D_LOOP, SP_D_TMP, SP_D_ANG0, SP_D_REM = 530, 531, 532, 533                   # bien noi bo: vong FOR, goc tho, goc mod chu ky, quang duong can
+SP_D_HM, SP_D_LM = 534, 535                                                     # bien noi bo: word cao / thap rut gon mod SP_UPR (rut gon 32 bit bang phep 16 bit)
+SP_CMD = dict(RUN_F=1, RUN_R=2, STOP=3, ALIGN=4, TURNS=5, RESET=6)
+SP_MD26 = {-2: "cho tung buoc", -1: "loi", 0: "cho (standby)", 1: "dung", 3: "JOG", 8: "dieu khien vi tri", 20: "servo chua noi / mat nguon servo", 21: "Servo OFF"}   # Md.26 (so tay QD75MH, trich qua NotebookLM)
+SP_STATE = {0: "dung (ranh)", 1: "quay THUAN (JOG)", 2: "quay NGUOC (JOG)", 3: "dang giam toc / dung", 4: "dang can goc / xoay N vong", 9: "LOI (can RESET)"}
+SP_WHY = {0: "khong", 1: "mat an toan phan cung (M100 = 0)", 2: "dang co loi chot (M139)", 3: "mat heartbeat PC",
+          4: "QD75MH4 chua READY (X020)", 5: "co loi truc spindle", 6: "toc do <= 0 (D510 hoac D518)", 7: "doi chieu quay khi chua dung",
+          8: "spindle dang giam toc / can goc / xoay (dung xong roi gui)", 9: "robot dang chay quy dao (D210 = 2)",
+          10: "quang duong D512 bang 0 hoac khong phai boi nguyen cua 1 vong (%d)" % SP_UPR, 11: "spindle dang quay: STOP truoc",
+          12: "ma lenh la", 13: "chu ky can D515 khong thuoc %s, hoac goc luc giac D514 ngoai [0, chu ky)" % (SP_PERIODS,),
+          14: "dang o che do cum ga (D520 = 1): khong cho spindle quay tu do",
+          15: "servo chua ON (Md.26 = 21 hoac 20): cho Servo ON, kiem nguon mach chinh servo, LED servo, loi truc"}
+(M_SP_PEND, M_SP_ACC, M_SP_CRF, M_SP_CRR, M_SP_CST, M_SP_CAL, M_SP_CTU, M_SP_CRS) = range(450, 458)   # co lenh moi, chap nhan, tung lenh
+M_SP_ALIGNING, M_SP_TURNING, M_SP_REQ, M_SP_STOPL, M_SP_BUSYPREV, M_SP_ALIGNED = 458, 459, 460, 461, 462, 463
+M_SP_RSTPEND, M_SP_TMO = 464, 465                                                # cho loi het sau RESET, qua thoi gian
+M_SP_NEEDAL = 466                                                                # can ALIGN lai: servo da OFF (hoac vua cap dien) tu lan ALIGN cuoi; khi 1 thi M463 (da can) = 0

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from . import config as robot_config
+from . import yaml_cfg
 from . import trajectory as tj
 from .kinematics import Robot, wrap
 
@@ -81,11 +82,12 @@ def load_plan(path=robot_config.CONFIG_FILE):
     cp = ConfigParser(inline_comment_prefixes=(';',))
     cp.read(path, encoding='utf-8')
     s = cp['planning']
-    return PlanCfg(profile=s.get('profile', 'septic').strip(), feed_profile=s.get('feed_profile', 'scurve').strip(),
+    pc = PlanCfg(profile=s.get('profile', 'septic').strip(), feed_profile=s.get('feed_profile', 'scurve').strip(),
                    f_min=s.getfloat('f_min_hz'), a_tol=s.getfloat('a_tol_mm'), ptp_tool_v=s.getfloat('ptp_tool_v_mm_s'),
                    h_safe=s.getfloat('h_safe_mm'), h_app=s.getfloat('h_app_mm'), peck=s.getfloat('peck_mm'),
                    feed=s.getfloat('feed_mm_s'), feed_a=s.getfloat('feed_a_mm_s2'), feed_j=s.getfloat('feed_j_mm_s3'),
                    settle=s.getfloat('settle_s'), straight_tol=s.getfloat('straight_tol_mm', fallback=0.5))
+    return yaml_cfg.overlay_plan(pc) if path == robot_config.CONFIG_FILE else pc      # config.yaml [trajectory] (tuy chon, null = giu ini)
 
 
 @dataclass
