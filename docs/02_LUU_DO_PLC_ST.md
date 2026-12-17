@@ -3,13 +3,13 @@
 Phạm vi: 8 file trong [Mitsubishi_Code/st/](../Mitsubishi_Code/st/) (7 chương trình robot + `08_P_SPINDLE` cho spindle servo, xem [22](22_SPINDLE_SERVO_MRJ3_QD75MH.md)). Mỗi file là một POU kiểu **Program**, chạy theo thứ tự cố định mỗi chu kỳ quét:
 
 ```
- P_IN ─► P_SAFE ─► P_CMD ─► P_TRAJ ─► P_MANUAL ─► P_FAULT ─► P_OUT ─► P_SPINDLE
+ P_IN ─► P_SAFE ─► P_CMD ─► P_TRAJ ─► P_MANUAL ─► P_FAULT ─► P_OUT ─► P_SPINDL
  (đọc)   (an toàn)  (lệnh)   (quỹ đạo)  (chạy tay)  (chốt lỗi)  (ra Y)   (servo spindle,
                                                                        QD75MH4 U02)
 ```
 
 Thứ tự này quan trọng: khối sau dùng kết quả khối trước **trong cùng chu kỳ** (ví dụ `P_CMD` dùng `M100` do `P_SAFE` vừa tính; `P_OUT` đọc `M26` do `P_TRAJ` vừa đặt).
-Muốn chạy bình thường, 8 POU phải có (bản List chỉ có 7, không có spindle) trong **Program Setting** đúng thứ tự trên với Exec Type = Scan, và chương trình `MAIN` cũ phải bị gỡ (nó ghi chung Y start/stop và M20..).
+(POU của spindle tên **`P_SPINDL`** trong GX Works2 vì tên POU tối đa 8 ký tự; file vẫn là `08_P_SPINDLE.st`.) Muốn chạy bình thường, 8 POU phải có (bản List chỉ có 7, không có spindle) trong **Program Setting** đúng thứ tự trên với Exec Type = Scan, và chương trình `MAIN` cũ phải bị gỡ (nó ghi chung Y start/stop và M20..).
 
 ## Quy ước đọc code (đọc trước, đỡ bối rối)
 

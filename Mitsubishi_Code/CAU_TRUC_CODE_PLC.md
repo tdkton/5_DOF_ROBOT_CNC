@@ -166,13 +166,13 @@ nó ghi cùng Y start / stop và M20.. với khối mới.
 
 **Bước 1 (Structured project, bộ nhỏ nhất, chụp ảnh).** Mỗi file `st/*.st` một POU: Data Type = **Program** (không phải Function Block), Language = **ST**, tên `P_IN`, `P_SAFE`, `P_CMD`, `P_TRAJ`, `P_MANUAL`, `P_FAULT`, `P_OUT`. Dán nguyên file (có chú thích `(* ... *)`). Dùng địa chỉ trực tiếp nên **không cần Global Label / Local Label**.
 Chưa dán đủ 7 file thì chỉ dán `P_IN` và `P_SAFE` trước, Rebuild All, chụp kết quả.
-**POU thứ 8 `P_SPINDLE`** (từ `st/08_P_SPINDLE.st`): thêm **sau khi 7 POU robot đã biên dịch được**; Program Setting thêm `P_SPINDLE` ở vị trí 8, Exec Type = Scan. Kế hoạch từng bước và kiểm Servo ON: [docs/28](../docs/28_KE_HOACH_TRIEN_KHAI_SPINDLE_VA_RA_SOAT_CODE_CU.md).
+**POU thứ 8 `P_SPINDL`** (từ `st/08_P_SPINDLE.st`; **Tên POU trong GX Works2 tối đa 8 ký tự**: `P_SPINDLE` (9 ký tự) không đặt được (người dùng gặp 2026-12-17), phải đặt **`P_SPINDL`**; con số 8 là suy từ lỗi này (các POU khác đều ≤ 8 ký tự). File `st/08_P_SPINDLE.st` **giữ nguyên tên**, nội dung không tham chiếu tên POU nên **không sinh lại**.): thêm **sau khi 7 POU robot đã biên dịch được**; Program Setting thêm `P_SPINDL` ở vị trí 8, Exec Type = Scan. Kế hoạch từng bước và kiểm Servo ON: [docs/28](../docs/28_KE_HOACH_TRIEN_KHAI_SPINDLE_VA_RA_SOAT_CODE_CU.md).
 
 **Khai báo Program Setting.** Navigation → Parameter → **PLC Parameter** → thẻ **Program**. Chọn từng POU ở cột trái, bấm **Insert** sang cột Program Setting theo đúng thứ tự dưới đây, **Exec Type = Scan** cho cả 7:
 
 | Thứ tự | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|
-| Program | P_IN | P_SAFE | P_CMD | P_TRAJ | P_MANUAL | P_FAULT | P_OUT | (8) P_SPINDLE |
+| Program | P_IN | P_SAFE | P_CMD | P_TRAJ | P_MANUAL | P_FAULT | P_OUT | (8) P_SPINDL |
 
 **Xóa MAIN cũ** khỏi danh sách (nó ghi cùng Y start / stop và M20..). Sau đó Build → Rebuild All, rồi Online → Write to PLC, tick cả **Parameter** và **Program** (danh sách chạy nằm trong parameter), chuyển PLC về RUN hoặc reset CPU. Nếu một POU không chọn được, kiểm tra Data Type của nó là **Program**.
 
@@ -198,7 +198,7 @@ Tình trạng: ✅ xong và kiểm chứng ngoại tuyến · 🟡 viết xong, 
 | A4 | Hiệu chỉnh mã identifier bằng Buffer Memory Monitor | Bạn | ⬜ |
 | A5 | Chuỗi E-stop cứng cắt EMG 4 driver + nguồn spindle, công tắc hành trình cứng | Bạn | ⬜ |
 | A6 | Nạp + thử `08_P_SPINDLE` theo docs/22 mục 10; xác nhận driver J4 là 10A hay MR-J3-10B có phải chính servo spindle | Bạn | ⬜ |
-| B1 | 7 chương trình ladder V2 (+ `08_P_SPINDLE` bản ST) | Tôi | 🟡 (logic đạt 29/29 `il_test` và 43/43 `sp_test` trong giả lập, chưa biên dịch GX Works2) |
+| B1 | 7 chương trình ladder V2 (+ `08_P_SPINDLE` bản ST) | Tôi | 🟡 (logic đạt 29/29 `il_test` và 51/51 `sp_test` trong giả lập, chưa biên dịch GX Works2) |
 | B2 | Homing OPR (cần phương pháp home, DOG, tham số OPR) | Bạn + tôi | ⬜ (tạm dùng CONFIRM: robot đặt tay ở gốc) |
 | B3 | Servo-on **robot J1..J4**, đèn tháp (`P_OUT` mở rộng) | Tôi | ⬜ (sau A2, A6). Spindle: `08_P_SPINDLE` (gồm **Servo ON spindle** = Y021 + Cd.100, giả lập đạt, chưa nạp) không còn nằm trong B3 |
 | C1 | Planner bậc 7, chống rung, kiểm tra đường, đồng bộ PTP, độ thẳng | Tôi | ✅ |

@@ -16,7 +16,7 @@
 | Địa chỉ Md.20 = 800 | **Đã xác nhận trên máy** |
 | Y1 / Cd.100 / Md.26 / Md.108 (Servo ON) | Từ sổ tay qua NotebookLM, **chưa kiểm trên máy** |
 | Phanh motor | **Đã chốt: luôn nhả, 24 V cấp thẳng liên tục** ([26](26_KET_NOI_QD75MH4_MRJ3_10B_KHONG_DUNG_CN3.md) mục 4.5). Không có logic phanh |
-| 1 vòng = 10000 đơn vị | **Chưa đo trên máy** (giả thuyết theo Pr.2 / Pr.3) |
+| 1 vòng = 10000 đơn vị | **Đã đo trên máy 2026-12-17: đúng** (người dùng báo, không kèm số đo chi tiết) |
 | Lỗi module `0862` (HEX) | Chưa rõ nghĩa |
 
 ---
@@ -31,7 +31,7 @@
 - Tay luôn gần E-stop tủ. Chưa có chân an toàn thật trong PLC (`IO_MAP` rỗng); E-stop tủ phải cắt nguồn mạch chính servo (docs/26 mục 3.2) hoặc ít nhất bạn đứng cạnh nút ngắt.
 - Đóng GX Works2 Positioning Test và mọi kết nối MC khác khi chạy chương trình PLC hoặc GUI "PLC thật" (PLC chỉ cho 1 kết nối MC).
 
-### Bước 1. Đo "10000 đơn vị = đúng 1 vòng" (làm TRƯỚC khi nạp chương trình)
+### Bước 1. ✅ XONG 2026-12-17: đo "10000 đơn vị = đúng 1 vòng" → **đúng** (người dùng báo "chuẩn rồi"; bỏ qua bước này, chuyển sang Bước 2). Nội dung dưới giữ để đo lại nếu đổi motor / tham số
 Lý do: toàn bộ PLC, config và quy trình căn góc đặt trên giả thuyết này.
 1. Positioning Test → Axis 1 → **Inching**, lượng **10000**, tốc độ thấp. Điều kiện: JOG speed limit ≥ lượng inching (tránh lỗi 301); xem docs/27 mục 1A.2 và 5.1 (Inching, lỗi 301 / 524 / 547 đã gặp).
 2. Vẽ vạch dấu trên đầu trục. Bấm 1 lần, so vạch: quay đúng 1 vòng không? Lặp 5 lần, đo sai số cộng dồn.
@@ -43,8 +43,8 @@ Lý do: toàn bộ PLC, config và quy trình căn góc đặt trên giả thuy�
 Dự án Structured, dùng bộ `st/` (không dùng `ladder/`). Chi tiết tổng thể: [CAU_TRUC_CODE_PLC.md](../Mitsubishi_Code/CAU_TRUC_CODE_PLC.md) mục 6.
 1. **Nếu project chưa có 7 POU robot** (`P_IN`, `P_SAFE`, `P_CMD`, `P_TRAJ`, `P_MANUAL`, `P_FAULT`, `P_OUT`): làm theo mục 6 của file đó **trước**, chưa thêm 08. Chỉ dán `P_IN` + `P_SAFE`, Rebuild All, chụp. Rồi dán tiếp.
 2. **Nếu project đã có 7 POU:** thay nội dung **`P_CMD`** bằng `st/03_P_CMD.st` mới (có thêm khóa liên động lý do 14). 6 file kia **giữ nguyên** (đã so sánh: nội dung không đổi).
-3. Thêm POU mới: Data Type = **Program**, Language = **ST**, tên **`P_SPINDLE`**, dán nguyên `st/08_P_SPINDLE.st` (kể cả `(* ... *)`).
-4. **Program Setting:** PLC Parameter → thẻ Program → Insert **P_SPINDLE** sau `P_OUT` (thứ tự đề xuất, suy luận: 08 chỉ ghi Y của `U02`, không trùng chương trình khác), Exec Type = **Scan**. **Xóa MAIN cũ** và chương trình cũ nào còn ghi `Y02x` hoặc buffer memory của `U02`.
+3. Thêm POU mới: Data Type = **Program**, Language = **ST**, tên **`P_SPINDL`**, dán nguyên `st/08_P_SPINDLE.st` (kể cả `(* ... *)`). **Tên POU trong GX Works2 tối đa 8 ký tự**: `P_SPINDLE` (9 ký tự) không đặt được (người dùng gặp 2026-12-17), phải đặt **`P_SPINDL`**; con số 8 là suy từ lỗi này (các POU khác đều ≤ 8 ký tự). File `st/08_P_SPINDLE.st` **giữ nguyên tên**, nội dung không tham chiếu tên POU nên **không sinh lại**.
+4. **Program Setting:** PLC Parameter → thẻ Program → Insert **P_SPINDL** sau `P_OUT` (thứ tự đề xuất, suy luận: 08 chỉ ghi Y của `U02`, không trùng chương trình khác), Exec Type = **Scan**. **Xóa MAIN cũ** và chương trình cũ nào còn ghi `Y02x` hoặc buffer memory của `U02`.
 5. Build → **Rebuild All**. **Chụp kết quả biên dịch.**
 6. **Chỗ có thể báo lỗi cú pháp** (chưa kiểm GX Works2): `U02\G809`, `U02\G1551` trong biểu thức; `<>` với toán hạng `U02\G...`; `FOR` lồng `IF`; `SM400` / `SM402`; `Y021 := ... AND X020;`. Nếu lỗi: **không sửa tay `.st`** (CLAUDE.md mục 3.3); gửi nguyên văn lỗi, tôi sửa `gen_plc.py` và sinh lại (sao lưu trước).
 
@@ -127,7 +127,7 @@ Phương pháp: đọc / Grep / `cmp` file, đối chiếu với kết quả ch�
 
 | File / dòng | Hiện ghi | Cần sửa |
 |---|---|---|
-| [CAU_TRUC_CODE_PLC.md](../Mitsubishi_Code/CAU_TRUC_CODE_PLC.md) mục 2, 6, 7 | 7 chương trình, Program Setting 7 | Thêm POU thứ 8 `P_SPINDLE`; bảng Program Setting thêm cột 8; dòng B3 "Servo-on, đèn tháp, spindle" tách: spindle đã viết (chưa nạp) |
+| [CAU_TRUC_CODE_PLC.md](../Mitsubishi_Code/CAU_TRUC_CODE_PLC.md) mục 2, 6, 7 | 7 chương trình, Program Setting 7 | Thêm POU thứ 8 `P_SPINDL`; bảng Program Setting thêm cột 8; dòng B3 "Servo-on, đèn tháp, spindle" tách: spindle đã viết (chưa nạp) |
 | [06_BANG_GAN_CHAN_XY.md](06_BANG_GAN_CHAN_XY.md) dòng 84 | "Phần PLC ... spindle: 'Chưa làm' trong `07_P_OUT.st`" | Spindle nằm ở `08_P_SPINDLE`; Servo ON dùng `Y021` của `U02` |
 | [01_TONG_QUAN_HE_THONG.md](01_TONG_QUAN_HE_THONG.md) dòng 190, [02_LUU_DO_PLC_ST.md](02_LUU_DO_PLC_ST.md) dòng 238, [04_FAULT_THUONG_GAP.md](04_FAULT_THUONG_GAP.md) dòng 290, [07_QUY_TRINH_BAT_TAT_MAY.md](07_QUY_TRINH_BAT_TAT_MAY.md) dòng 110 | "servo-on chưa làm" / spindle chưa thử | Phân biệt: servo-on robot (chưa), servo-on spindle (đã viết, chạy giả lập, chưa nạp); thêm lý do từ chối 15 và `D523` vào bảng lý do / thiết bị nếu có |
 | [CLAUDE.md](../CLAUDE.md) mục 2 | "chân an toàn thật, servo-on ... chưa làm" | Chỉ sửa nếu bạn muốn ghi thêm "Servo ON spindle trên PLC giả; phanh spindle luôn nhả"; hiện không sai |
@@ -145,7 +145,7 @@ Phương pháp: đọc / Grep / `cmp` file, đối chiếu với kết quả ch�
 7. **Positioning Test của GX Works2** và chương trình PLC cùng điều khiển một trục: không dùng đồng thời (hành vi chưa kiểm).
 
 ## 5. Ảnh / số liệu cần gửi lại (tổng hợp)
-- Bước 1: số vòng quan sát khi inching 10000 (5 lần).
+- ~~Bước 1: số vòng quan sát khi inching 10000~~ đã xong (nếu có số đo chi tiết, gửi để ghi vào docs/20).
 - Bước 2: ảnh kết quả biên dịch (và nguyên văn lỗi nếu có).
 - Bước 3: ảnh Device / Buffer Memory Monitor (`Y020`, `X020`, `Y021`, `U02\G1551`, `U02\G809`, `U02\G876`, `D523`) lúc bật và lúc ép tắt; ảnh Module's Detailed Information; Contents / Solution của lỗi `0862` nếu còn.
 - Bước 4: chiều quay, `D507` và `U02\G800` có đổi không, thời gian tăng tốc / dừng, lý do từ chối nếu có.

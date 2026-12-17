@@ -197,7 +197,7 @@ Có thêm servo sau này: SW1 = 1, 2, 3 … không được trùng.
 
 > Phần mềm cấu hình servo qua SSCNET (đổi tham số PA/PC trên servo): tên công cụ và cách làm **chưa có trong dự án** (có thể dùng MR Configurator qua cổng USB của servo, theo Notion mục SW2-1; **chưa kiểm**).
 
-### 8.2 Tham số QD75MH4 (lấy từ docs/22 mục 3–4; số Pr khác chưa kiểm). **Hiện trạng thật theo ảnh GX Works2 và hướng dẫn đầy đủ: [docs/27](27_CAI_THAM_SO_QD75MH4_TRUC1_SPINDLE.md)** (1 vòng = **10000** đơn vị từ 2026-12-17; cần đo xác nhận với đơn vị pulse)
+### 8.2 Tham số QD75MH4 (lấy từ docs/22 mục 3–4; số Pr khác chưa kiểm). **Hiện trạng thật theo ảnh GX Works2 và hướng dẫn đầy đủ: [docs/27](27_CAI_THAM_SO_QD75MH4_TRUC1_SPINDLE.md)** (1 vòng = **10000** đơn vị từ 2026-12-17; **đã đo trên máy 2026-12-17: đúng 1 vòng**)
 
 | Pr | Giá trị | Ghi chú |
 |---|---|---|

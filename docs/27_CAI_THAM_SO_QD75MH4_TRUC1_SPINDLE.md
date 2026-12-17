@@ -16,6 +16,8 @@
 
 ## 1. Việc phải chốt trước: "1 vòng spindle = bao nhiêu đơn vị lệnh"
 
+> **ĐÃ ĐO TRÊN MÁY 2026-12-17: 10000 đơn vị = đúng 1 vòng** (người dùng báo "chuẩn rồi" sau khi inching 10000; **không kèm số đo chi tiết**: số lần lặp, sai số cộng dồn, cách đánh dấu trục). Giả thuyết S1 đúng, loại S2 (262144 đơn vị / vòng). Phần còn lại của mục 1 và các nhánh "nếu S2" giữ làm lịch sử, **không cần làm**.
+
 **Hiện trạng ảnh:** Unit setting = `3: pulse`; No. of pulses per rotation = **20000**; Movement amount per rotation = **20000**; Unit magnification = `1: x1`. Đây là giá trị mặc định (AP = AL).
 
 **Vì sao quan trọng:** toàn bộ PLC `08_P_SPINDLE` và `config.yaml` giả định **10000 đơn vị = 1 vòng** (`units_per_rev`, `SP_UPR`; bản đầu là 16384). Góc được tính bằng `Md.20 mod 10000` (docs/22 mục 3, 5.2). Nếu 1 vòng thực tế khác 10000 thì **góc, tốc độ v/ph và căn lục giác đều sai**, và PLC giả **không phát hiện được** vì giả lập chỉ biết `SP_UPR`.
@@ -61,7 +63,7 @@
 | Movement amount per rotation (AL) | **10000** | 1 vòng = 10000 đơn vị lệnh |
 | Unit magnification | `1: x1` | giữ |
 
-**Giả thuyết S1 (mục 1):** đơn vị pulse vẫn quy đổi theo AL / AP. **Phải kiểm ngay sau khi ghi:** gửi 1 lệnh dịch tương đối **+10000 đơn vị** (Positioning test của GX Works2), motor phải quay **đúng 1 vòng** (đánh dấu trục). Nếu quay khác 1 vòng thì đo lại "đơn vị / vòng" và quay về mục 1 (S2). Với S2 không đặt được 10000 bằng AP / AL ở đơn vị pulse, các đơn vị khác (mm / degree) **đổi luôn đơn vị tốc độ** nên phải sửa PLC: không làm khi chưa tra sổ tay và chưa có yêu cầu.
+**Giả thuyết S1 (mục 1):** đơn vị pulse vẫn quy đổi theo AL / AP. **Phải kiểm ngay sau khi ghi:** gửi 1 lệnh dịch tương đối **+10000 đơn vị** (Positioning test của GX Works2), motor phải quay **đúng 1 vòng** (đánh dấu trục). **Đã kiểm 2026-12-17: quay đúng 1 vòng (S1 đúng).** Nếu quay khác 1 vòng thì đo lại "đơn vị / vòng" và quay về mục 1 (S2). Với S2 không đặt được 10000 bằng AP / AL ở đơn vị pulse, các đơn vị khác (mm / degree) **đổi luôn đơn vị tốc độ** nên phải sửa PLC: không làm khi chưa tra sổ tay và chưa có yêu cầu.
 
 Ghi xong, bật lại PLC READY (mục 5).
 
@@ -128,7 +130,7 @@ Ghi xong, bật lại PLC READY (mục 5).
 
 ## 2. Bảng tham số Axis #1
 
-Cột "Cần đặt" tính cho **1 vòng = 10000 đơn vị** (S1). Nếu phép đo ở mục 1A.2 cho kết quả khác (S2) thì dừng và tính lại.
+Cột "Cần đặt" tính cho **1 vòng = 10000 đơn vị** (S1). Phép đo ở mục 1A.2 đã cho **S1 (đúng 1 vòng) ngày 2026-12-17**; nếu sau này đổi motor / Pr.2 / Pr.3 thì đo lại.
 
 | Tham số (tên trên GX Works2) | Hiện trạng (ảnh) | Cần đặt | Lý do / ghi chú |
 |---|---|---|---|
@@ -237,13 +239,13 @@ Cách xử lý (thứ tự):
 - **Sửa:** đổi **Input signal logic: Stop signal** của **Axis 1** về **`0: Negative Logic`**, giữ Lower / Upper limit là Positive. Ghi tham số xuống module, **bật lại PLC READY** (hoặc cấp nguồn lại khung), **Error/Warning Reset**, rồi thử Servo ON lại.
 - **Kiểm chứng:** trong cửa sổ Monitor kéo xuống dòng tín hiệu ngoài **Stop signal** của Axis 1; sau khi sửa phải **OFF**. Nếu vẫn ON hoặc vẫn lỗi 106 thì xem **Y024** (đang chương trình PLC nào ghi? `08_P_SPINDLE` ghi Y024 = `STOPL OR (NOT SAFE AND BUSY)`; chỉ có tác dụng nếu đã nạp) bằng Device Test / monitor.
 
-**Kết quả (người dùng báo 2026-12-17): JOG bằng Positioning Test đã chạy được** sau các bước trên (STOP về Negative Logic, Servo ON). Chưa ghi lại: có phải chỉ đổi STOP là đủ hay còn bước khác (CPU RUN / PLC READY / Y020), tốc độ và chiều quay đã thử, và **chưa đo "+10000 đơn vị = đúng 1 vòng"** (mục 1A.2).
+**Kết quả (người dùng báo 2026-12-17): JOG bằng Positioning Test đã chạy được** sau các bước trên (STOP về Negative Logic, Servo ON). Chưa ghi lại: có phải chỉ đổi STOP là đủ hay còn bước khác (CPU RUN / PLC READY / Y020), tốc độ và chiều quay đã thử, và **đã đo "+10000 đơn vị = đúng 1 vòng" sau đó (cùng ngày): đúng** (mục 1A.2).
 
 **Cập nhật 2026-12-17:** sổ tay QD75MH (trích qua NotebookLM) cho Servo ON = **Y1 "All axis servo ON" (Y021 với module ở I/O 0020) + Cd.100 "Servo OFF command" = 0** (Axis 1: buffer memory 1551); trạng thái đọc ở **Md.26** (809: 21 = Servo OFF, 20 = servo chưa nối / mất nguồn) và Md.108 (876 / 877: b0 READY, b1 Servo ON). `08_P_SPINDLE` đã thêm các bước này ([22](22_SPINDLE_SERVO_MRJ3_QD75MH.md) mục 6.3): **đã chạy trên PLC giả, chưa biên dịch GX Works2, chưa thử máy**. Lệnh 108 trong sổ tay: start khi trạng thái trục không phải chờ / dừng.
 
 ## 6. Việc mở
 
-1. **Chốt S1 / S2** (mục 1). Nếu S2: yêu cầu sửa code (`SP_UPR`, `st_spindle()`, yaml), sinh lại PLC, chạy test.
+1. ~~Chốt S1 / S2 (mục 1)~~ **Đã chốt S1 ngày 2026-12-17** (đo trên máy: 10000 đơn vị = đúng 1 vòng); không phải sửa `SP_UPR` / `st_spindle()` / yaml.
 2. Đọc sổ tay QD75MH4 cho: Unit pulse với AP / AL, giá trị tốc độ tối đa, hành vi giới hạn mềm khi JOG, tham số tín hiệu dừng khẩn, cách khai báo trục không dùng.
 3. Chụp tiếp phần cuộn bên dưới của "Detailed parameters 2" và nhóm OPR để rà.
 4. Phanh đã chốt 2026-12-17: luôn nhả (docs/26 mục 4.5). Còn chốt dừng khẩn thay EM1 (docs/26 mục 3.2).
