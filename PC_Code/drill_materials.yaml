@@ -1,0 +1,35 @@
+# Bộ mũi khoan + vật liệu + thông số cắt (người dùng cung cấp 2026-12-22). Đọc bởi robot/cam2/drill.py.
+# Nguồn số liệu: docs/spindle/drill_materials.md. Sửa số ở ĐÂY (một nơi duy nhất), rồi cập nhật tài liệu.
+# CHƯA nối vào planner / drill_job / config.ini [drill_set] (vẫn bộ cũ 2,0 / 2,5 / 3,0 / 3,5).
+
+max_drill_rpm: 1400          # tốc độ khoan tối đa cho phép (v/ph); mọi giá trị n bên dưới bị chặn ở mức này
+depth_mm: [5.0, 12.0]        # độ sâu chọn được: tính từ lúc đầu mũi chạm mặt phôi (quãng đầu mũi đi xuống)
+stock_thickness_mm: 15.0     # độ dày phôi, chung cho cả 4 vật liệu
+min_floor_mm: 2.0            # đáy lỗ (đầu mũi) phải cách mặt gá ít nhất chừng này
+
+# Gá G1..G4 luôn xếp TĂNG DẦN đường kính. icon = biểu tượng chọn mũi trên GUI.
+# protrusion_mm = chiều dài mũi nhô ra khỏi mặt kẹp (người dùng đo 2026-12-22: 4 / 4,5 / 5 / 5,5 cm).
+bits:
+  - {slot: 1, diameter_mm: 3.0, icon: circle,   protrusion_mm: 40.0}
+  - {slot: 2, diameter_mm: 3.5, icon: square,   protrusion_mm: 45.0}
+  - {slot: 3, diameter_mm: 4.0, icon: triangle, protrusion_mm: 50.0}
+  - {slot: 4, diameter_mm: 5.0, icon: star,     protrusion_mm: 55.0}
+
+# Mỗi vật liệu: một tốc độ ăn dao F (mm/phút) cho cả 4 mũi; n (v/ph) theo đường kính mũi.
+materials:
+  plywood:
+    name: Ván ép
+    feed_mm_min: 70
+    rpm: {3.0: 935, 3.5: 800, 4.0: 700, 5.0: 560}
+  bakelite:
+    name: Bakelite
+    feed_mm_min: 32
+    rpm: {3.0: 855, 3.5: 730, 4.0: 640, 5.0: 510}
+  pom:
+    name: POM
+    feed_mm_min: 80
+    rpm: {3.0: 1065, 3.5: 915, 4.0: 800, 5.0: 640}
+  pvc_foam:
+    name: PVC foam
+    feed_mm_min: 140
+    rpm: {3.0: 1240, 3.5: 1065, 4.0: 930, 5.0: 745}

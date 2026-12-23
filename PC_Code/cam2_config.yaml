@@ -1,0 +1,42 @@
+# Camera 2 (nhìn vùng khoan từ trên xuống): cấu hình người vận hành chỉnh được. Đọc bởi robot/cam2/config.py.
+# Kết quả hiệu chuẩn (ma trận camera, méo, tư thế, các điểm chạm) KHÔNG nằm ở đây mà ở calibration/cam2/cam2_calib.json (chương trình ghi).
+# Hướng dẫn: docs/vision/camera2_huong_dan.md
+
+camera:
+  index: 0                   # chỉ số camera Windows (tự tìm: tools/cam2_tool.py find --save). null = chưa chọn
+  width_px: 1920
+  height_px: 1080
+  exposure: -6               # null = để camera tự chỉnh; số âm kiểu DirectShow (vd. -6 = 1/64 s) = khóa phơi sáng
+  focus: 16                  # null = tự lấy nét; số (camera hiện tại 0..250) = tắt tự lấy nét, khóa. Đo bằng: tools/cam2_tool.py lock --save
+  live_fourcc: MJPG          # khi XEM TRỰC TIẾP: ảnh nén MJPG, 30 hình/giây (không nén chỉ 5 hình/giây); bấm Chụp lúc đang xem lấy ảnh từ đây (đo: lệch 0,12 px, bằng độ lặp lại). null = không nén
+  average_frames: 5          # lấy trung bình N khung hình (bớt nhiễu)
+  drop_frames: 10            # bỏ N khung đầu (camera đang tự chỉnh sáng)
+
+markers:
+  dictionary: DICT_4X4_50
+  touch_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]   # marker dán trên mặt gá phôi, robot chạm tâm để hiệu chuẩn
+  fixed_ids: [40, 41, 42, 43]                         # marker dán CỐ ĐỊNH trên khung gá: kiểm tra camera có bị xê dịch không
+  marker_mm: 30.0            # cạnh marker khi in (mm)
+  charuco: {squares_x: 9, squares_y: 6, square_mm: 21.7, marker_mm: 15.62}   # bảng hiệu chuẩn ống kính. 2026-12-23: tờ in thật đo ô 21,7 mm (in thu ~86,8 %, thiết kế 25 / 18) -> marker 18 x 21,7/25 = 15,62
+
+calibration:
+  holdout: 3                 # số điểm chạm giữ lại để KIỂM TRA (không dùng khi tính)
+  ransac_px: 3.0             # điểm chạm lệch hơn chừng này (px) bị loại khi tính
+  affine_min_points: 8       # đủ chừng này điểm thì tính thêm bù affine dư trên mặt phẳng
+  max_error_mm: 1.5          # sai số kiểm tra lớn hơn -> báo KHÔNG ĐẠT (2026-12-22 nới từ 1,0 theo yêu cầu: phần cứng hiện tại khó đạt)
+  drift_max_mm: 0.5          # marker cố định lệch hơn -> báo camera bị xê dịch, phải hiệu chuẩn lại
+
+# Mặt gá phôi (z, mm). null = lấy theo điểm chạm khi hiệu chuẩn (trung vị z các điểm chạm, trừ độ dày giấy);
+# chưa hiệu chuẩn thì dùng 103 (CAD Ga_phoi1).
+plate_z_mm: null
+paper_mm: 0.1                # độ dày tờ giấy in marker
+
+# ---- CHỈNH TAY (sau hiệu chuẩn, nếu robot khoan lệch đều một phía / lệch góc) ----
+# Áp lên tọa độ robot tính từ ảnh:  p' = Xoay_z(rot_z_deg quanh pivot) * (p - pivot) + pivot + (offset_x, offset_y)
+# Ví dụ lỗ khoan thực tế lệch +0,4 mm theo x so với điểm chọn -> đặt offset_x_mm: -0.4
+trim:
+  offset_x_mm: 0.0
+  offset_y_mm: 0.0
+  rot_z_deg: 0.0             # dương = ngược chiều kim đồng hồ khi nhìn từ trên xuống
+  pivot_x_mm: 0.0            # tâm xoay (mặc định tâm vùng khoan)
+  pivot_y_mm: 390.0

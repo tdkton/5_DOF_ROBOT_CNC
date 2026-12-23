@@ -35,6 +35,9 @@ class CamCfg:
     yaw_deg: float = None          # huong ngang; None -> huong ve tam ga dao (tool_rack.load_cfg)
     pole: float = 20.0             # mm, tiet dien vuong cot nhom (do thuc te 2026-11-30)
     pole_gap: float = 25.0         # mm, dinh cot thap hon tam camera bay nhieu (than camera ngoi tren dinh cot) - GIA DINH
+    pole_h: float = None           # mm, chieu cao cot (camera 2, 2026-12-14: 700). Chi dung khi arm_len > 0
+    arm_len: float = 0.0           # mm, thanh ngang tren dinh cot (camera 2: 200). 0 -> camera ngoi tren dinh cot (camera 1)
+    arm_dir_deg: float = None      # do, huong ngang tu cot toi camera (THUC); None -> theo yaw
     head: tuple = (77.0, 48.7, 45.0)   # mm, webcam Rapoo C260: (rong ngang, cao, sau doc truc quang) - THU TU la GIA DINH
     fov_h_deg: float = 60.0        # do, goc nhin ngang - GIA DINH, chua co thong so C260 trong du an
     fov_v_deg: float = 45.0        # do, goc nhin dung - GIA DINH
@@ -58,6 +61,13 @@ def load_cfg(path=robot_config.CONFIG_FILE, section='camera'):
                 cc.yaw_deg = s.getfloat('yaw_deg')
             cc.fov_h_deg = s.getfloat('fov_h_deg', fallback=cc.fov_h_deg)
             cc.fov_v_deg = s.getfloat('fov_v_deg', fallback=cc.fov_v_deg)
+            cc.arm_len = s.getfloat('arm_len_mm', fallback=cc.arm_len)
+            if s.get('arm_dir_deg', fallback='').strip():
+                cc.arm_dir_deg = s.getfloat('arm_dir_deg')
+            if s.get('pole_h_mm', fallback='').strip():
+                cc.pole_h = s.getfloat('pole_h_mm')
+                if cc.arm_len > 0:                              # than camera treo DUOI thanh ngang (dinh thanh = dinh cot)
+                    cc.cam_z = cc.pole_h - cc.pole - cc.head[2] / 2
     except Exception:                                       # noqa: BLE001
         pass
     return cc
@@ -120,26 +130,57 @@ def tool_visibility(cc, tip):
     return all(r[2] for r in rs), max(abs(r[0]) for r in rs), max(abs(r[1]) for r in rs)
 
 
+def arm_dir(cc):
+    """Vector ngang don vi tu cot toi camera (THUC)."""
+    a = np.radians(cc.arm_dir_deg) if cc.arm_dir_deg is not None else yaw_rad(cc)
+    return np.array([np.cos(a), np.sin(a)])
+
+
+def foot_xy(cc):
+    """Tam chan cot (THUC). Camera ngoi tren dinh cot: = (cam_x, cam_y); co thanh ngang: lui ve phia sau arm_len."""
+    c = np.array([cc.cam_x, cc.cam_y])
+    return c - cc.arm_len * arm_dir(cc) if cc.arm_len > 0 else c
+
+
+def pole_top(cc):
+    """Cao dinh cot (mm)."""
+    if cc.arm_len > 0:
+        return cc.pole_h if cc.pole_h is not None else cc.cam_z + cc.head[2] / 2 + cc.pole
+    return cc.cam_z - cc.pole_gap
+
+
 def obbs_world(cc):
-    """Cac khoi (hop co huong day du) cua cot + camera: [(ten, tam(3), nua canh(3), R 3x3)], toa do THUC."""
-    foot = np.array([cc.cam_x, cc.cam_y])
-    ztop = cc.cam_z - cc.pole_gap
+    """Cac khoi (hop co huong day du) cua cot + (thanh ngang) + camera: [(ten, tam(3), nua canh(3), R 3x3)], toa do THUC."""
+    foot = foot_xy(cc)
+    ztop = pole_top(cc)
     w, h, d = cc.head
     I3 = np.eye(3)
-    return [('cam_base', np.array([*foot, 5.0]), np.array([60.0, 60.0, 5.0]), I3),
-            ('cam_pole', np.array([*foot, ztop / 2]), np.array([cc.pole / 2, cc.pole / 2, ztop / 2]), I3),
-            ('cam_head', cam_pos(cc), np.array([d / 2, w / 2, h / 2]), cam_frame(cc))]
+    out = [('cam_base', np.array([*foot, 5.0]), np.array([60.0, 60.0, 5.0]), I3),
+           ('cam_pole', np.array([*foot, ztop / 2]), np.array([cc.pole / 2, cc.pole / 2, ztop / 2]), I3)]
+    if cc.arm_len > 0:                                   # thanh ngang, mat tren bang dinh cot, mat duoi la cho treo than camera
+        u = arm_dir(cc)
+        a = float(np.arctan2(u[1], u[0]))
+        Rz = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1.0]])
+        mid = foot + u * cc.arm_len / 2
+        out.append(('cam_arm', np.array([*mid, ztop - cc.pole / 2]),
+                    np.array([(cc.arm_len + cc.pole) / 2, cc.pole / 2, cc.pole / 2]), Rz))
+    out.append(('cam_head', cam_pos(cc), np.array([d / 2, w / 2, h / 2]), cam_frame(cc)))
+    return out
 
 
 def dim_segments(cc):
     """Cac doan do hien thi tuy chon (he THUC, mm): [(ma, p0, p1, mau, nhan)]: cao cot, tia xuong ban, tam camera -> tam ga (ngang)."""
     c = cam_pos(cc)
     rc = tool_rack.load_cfg()
-    side = np.array([cc.cam_x + cc.pole / 2 + 25.0, cc.cam_y])
+    ft = foot_xy(cc)
+    side = np.array([ft[0] + cc.pole / 2 + 25.0, ft[1]])
     gx = np.array([rc.cx, rc.cy, cc.cam_z])
-    segs = [('pole_h', np.array([*side, 0.0]), np.array([*side, cc.cam_z - cc.pole_gap]), '#65a30d'),
+    segs = [('pole_h', np.array([*side, 0.0]), np.array([*side, pole_top(cc)]), '#65a30d'),
             ('cam_down', c, np.array([c[0], c[1], 0.0]), '#f59e0b'),
             ('cam_to_rack', c, gx, '#e11d48')]
+    if cc.arm_len > 0:
+        z = pole_top(cc) + 15.0
+        segs.append(('arm_len', np.array([*ft, z]), np.array([c[0], c[1], z]), '#7c3aed'))
     return [(k, p0, p1, col, f'{np.linalg.norm(p1 - p0):.1f} mm') for k, p0, p1, col in segs]
 
 
@@ -159,7 +200,7 @@ def box_dist(W, obb):
 def meshes_cad(cfg, cc, prefix=''):
     """[(ten, pv mesh, mau)] trong he CAD de ve trong GUI: de, cot, than camera, ong kinh, truc quang, hinh thap tam nhin."""
     out = []
-    colors = {'cam_base': '#374151', 'cam_pole': '#4b5563', 'cam_head': '#111827'}
+    colors = {'cam_base': '#374151', 'cam_pole': '#4b5563', 'cam_arm': '#4b5563', 'cam_head': '#111827'}
     for name, c, half, R in obbs_cad(cfg, cc):
         m = pv.Cube(center=(0, 0, 0), x_length=2 * half[0], y_length=2 * half[1], z_length=2 * half[2])
         M = np.eye(4)

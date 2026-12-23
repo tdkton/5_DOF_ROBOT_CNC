@@ -1,0 +1,806 @@
+"""VAN HANH > Khoan: chon diem khoan tren anh camera 2 bang cach KEO THA icon mui (tron / vuong / tam giac / sao = G1..G4),
+xem pixel (u, v) va toa do robot (X, Y) tung diem, chon do sau (hop thoai ve mui nho ra khoi kep), vat lieu -> n, F;
+chinh tay camera 2 (dich x y, xoay z); GIA LAP (mo XEM TRUOC) hoac CHAY THAT qua tools/drill_run.py (--stdin-keys).
+
+GUI chi la ban phim: drill_run tu kiem override_max, --confirm-home, chay thu PLC gia, precheck PLC, cau XAC NHAN nguoi van hanh go.
+Pixel: quy uoc OpenCV (tam pixel = so nguyen); toa do scene Qt = u + 0.5.
+"""
+from pathlib import Path
+
+import numpy as np
+from qtpy import QtCore, QtGui, QtWidgets
+
+from gui.proc_console import ConfirmRealDialog, ProcConsole, free_plc_for_cli, plc_blocked
+from robot.cam2 import drill as dr
+from robot.cam2.config import CAM2_YAML, load_cam2, load_drill, save_trim
+from robot.cam2.model import load_model
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT / 'tools' / 'drill_run.py'
+JOB_FILE = ROOT / 'jobs' / 'cam2_job.json'
+OVR_MAX_GUI = 0.35
+MIME = 'application/x-thuanman-drillicon'
+COLORS = {1: '#1565c0', 2: '#2e7d32', 3: '#ef6c00', 4: '#ad1457'}
+ICON_BY_SLOT = {1: 'circle', 2: 'square', 3: 'triangle', 4: 'star'}
+
+
+# ------------------------------------------------------------------ ve icon ----
+def icon_path(icon, r):
+    p = QtGui.QPainterPath()
+    if icon == 'circle':
+        p.addEllipse(QtCore.QPointF(0, 0), r, r)
+    elif icon == 'square':
+        p.addRect(-r * 0.85, -r * 0.85, 1.7 * r, 1.7 * r)
+    elif icon == 'triangle':
+        p.addPolygon(QtGui.QPolygonF([QtCore.QPointF(0, -r), QtCore.QPointF(r * 0.95, r * 0.7), QtCore.QPointF(-r * 0.95, r * 0.7)]))
+        p.closeSubpath()
+    else:
+        pts = []
+        for k in range(10):
+            a = -np.pi / 2 + k * np.pi / 5
+            rr = r if k % 2 == 0 else r * 0.45
+            pts.append(QtCore.QPointF(rr * np.cos(a), rr * np.sin(a)))
+        p.addPolygon(QtGui.QPolygonF(pts))
+        p.closeSubpath()
+    return p
+
+
+def icon_pixmap(slot, size=34):
+    pm = QtGui.QPixmap(size, size)
+    pm.fill(QtCore.Qt.transparent)
+    qp = QtGui.QPainter(pm)
+    qp.setRenderHint(QtGui.QPainter.Antialiasing)
+    qp.translate(size / 2, size / 2)
+    qp.setPen(QtGui.QPen(QtGui.QColor('white'), 2))
+    qp.setBrush(QtGui.QColor(COLORS[slot]))
+    qp.drawPath(icon_path(ICON_BY_SLOT[slot], size * 0.42))
+    qp.end()
+    return pm
+
+
+class IconSource(QtWidgets.QLabel):
+    """O trong bang icon: bam giu + keo tha len anh."""
+
+    def __init__(self, slot, text):
+        super().__init__()
+        self.slot = slot
+        self.setPixmap(icon_pixmap(slot))
+        self.setToolTip(text + '\nKéo thả lên ảnh camera 2 để thêm điểm khoan')
+        self.setCursor(QtCore.Qt.OpenHandCursor)
+
+    def mousePressEvent(self, e):
+        if e.button() != QtCore.Qt.LeftButton:
+            return
+        md = QtCore.QMimeData()
+        md.setData(MIME, str(self.slot).encode())
+        drag = QtGui.QDrag(self)
+        drag.setMimeData(md)
+        drag.setPixmap(self.pixmap())
+        drag.setHotSpot(QtCore.QPoint(17, 17))
+        drag.exec(QtCore.Qt.CopyAction)
+
+
+class PointItem(QtWidgets.QGraphicsObject):
+    moved = QtCore.Signal(object)
+
+    def __init__(self, slot, num):
+        super().__init__()
+        self.slot, self.num, self.bad = slot, num, False
+        self.setFlags(QtWidgets.QGraphicsItem.ItemIsMovable | QtWidgets.QGraphicsItem.ItemIsSelectable
+                      | QtWidgets.QGraphicsItem.ItemSendsGeometryChanges | QtWidgets.QGraphicsItem.ItemIgnoresTransformations)
+        self.setCursor(QtCore.Qt.SizeAllCursor)
+        self.setZValue(10)
+
+    def boundingRect(self):
+        return QtCore.QRectF(-16, -16, 50, 32)
+
+    def paint(self, qp, *_):
+        qp.setRenderHint(QtGui.QPainter.Antialiasing)
+        sel = self.isSelected()
+        qp.setPen(QtGui.QPen(QtGui.QColor('#ffeb3b' if sel else ('#ff1744' if self.bad else 'white')), 3 if sel else 2))
+        c = QtGui.QColor(COLORS[self.slot])
+        c.setAlpha(170)
+        qp.setBrush(c)
+        qp.drawPath(icon_path(ICON_BY_SLOT[self.slot], 11))
+        qp.setPen(QtGui.QPen(QtGui.QColor('black'), 1))
+        qp.drawLine(-3, 0, 3, 0)
+        qp.drawLine(0, -3, 0, 3)
+        f = qp.font()
+        f.setBold(True)
+        f.setPointSize(9)
+        qp.setFont(f)
+        qp.setPen(QtGui.QColor('#ff1744' if self.bad else '#ffffff'))
+        qp.drawText(QtCore.QPointF(13, -4), str(self.num))
+
+    def itemChange(self, change, value):
+        if change == QtWidgets.QGraphicsItem.ItemPositionHasChanged:
+            self.moved.emit(self)
+        return super().itemChange(change, value)
+
+
+class ImageView(QtWidgets.QGraphicsView):
+    dropped = QtCore.Signal(int, float, float)          # slot, scene x, scene y
+    hover = QtCore.Signal(float, float)
+    menu = QtCore.Signal(object, QtCore.QPoint)         # PointItem hoac None, vi tri man hinh
+
+    def __init__(self):
+        super().__init__()
+        self.setScene(QtWidgets.QGraphicsScene(self))
+        self.setAcceptDrops(True)
+        self.setMouseTracking(True)
+        self.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+        self.setDragMode(QtWidgets.QGraphicsView.RubberBandDrag)
+        self.setTransformationAnchor(QtWidgets.QGraphicsView.AnchorUnderMouse)
+        self.setMinimumSize(240, 180)
+        self.pix = self.scene().addPixmap(QtGui.QPixmap())
+
+    def set_image(self, bgr):
+        h, w = bgr.shape[:2]
+        img = QtGui.QImage(np.ascontiguousarray(bgr).data, w, h, 3 * w, QtGui.QImage.Format_BGR888).copy()
+        self.pix.setPixmap(QtGui.QPixmap.fromImage(img))
+        self.scene().setSceneRect(0, 0, w, h)
+        self.fitInView(self.pix, QtCore.Qt.KeepAspectRatio)
+
+    def wheelEvent(self, e):
+        k = 1.2 if e.angleDelta().y() > 0 else 1 / 1.2
+        self.scale(k, k)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasFormat(MIME):
+            e.acceptProposedAction()
+        else:
+            super().dragEnterEvent(e)
+
+    def dragMoveEvent(self, e):
+        if e.mimeData().hasFormat(MIME):
+            e.acceptProposedAction()
+        else:
+            super().dragMoveEvent(e)
+
+    def dropEvent(self, e):
+        if not e.mimeData().hasFormat(MIME):
+            return super().dropEvent(e)
+        pos = e.position().toPoint() if hasattr(e, 'position') else e.pos()
+        p = self.mapToScene(pos)
+        self.dropped.emit(int(bytes(e.mimeData().data(MIME)).decode()), p.x(), p.y())
+        e.acceptProposedAction()
+
+    def mouseMoveEvent(self, e):
+        p = self.mapToScene(e.pos())
+        self.hover.emit(p.x(), p.y())
+        super().mouseMoveEvent(e)
+
+    def contextMenuEvent(self, e):
+        it = self.itemAt(e.pos())
+        self.menu.emit(it if isinstance(it, PointItem) else None, e.globalPos())
+
+
+# ------------------------------------------------------------------ hop thoai do sau ----
+class DepthDrawing(QtWidgets.QWidget):
+    """So do mat cat: kep ER11, mui nho ra protrusion, phoi 15 mm tren mat ga, duong do sau."""
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(260, 330)
+        self.prot, self.depth, self.thick, self.dia, self.slot = 45.0, 8.0, 15.0, 3.5, 2
+
+    def paintEvent(self, _):
+        qp = QtGui.QPainter(self)
+        qp.setRenderHint(QtGui.QPainter.Antialiasing)
+        W, H = self.width(), self.height()
+        s = (H - 40) / (self.prot + self.thick + 30)              # px / mm
+        cx = W * 0.42
+        y_surf = 20 + (self.prot - self.depth + 22) * s           # mat phoi
+        y_tip = y_surf + self.depth * s
+        y_clamp = y_tip - self.prot * s
+        y_plate = y_surf + self.thick * s
+        qp.fillRect(QtCore.QRectF(10, y_plate, W - 20, 12), QtGui.QColor('#9e9e9e'))               # mat ga
+        qp.fillRect(QtCore.QRectF(10, y_surf, W - 20, y_plate - y_surf), QtGui.QColor('#d7b98e'))  # phoi
+        qp.fillRect(QtCore.QRectF(cx - 22, 10, 44, y_clamp - 10), QtGui.QColor('#607d8b'))         # kep
+        bw = max(4.0, self.dia * s)
+        qp.fillRect(QtCore.QRectF(cx - bw / 2, y_clamp, bw, self.prot * s), QtGui.QColor(COLORS[self.slot]))
+        pen = QtGui.QPen(QtGui.QColor('#c62828'), 1, QtCore.Qt.DashLine)
+        qp.setPen(pen)
+        qp.drawLine(QtCore.QPointF(10, y_tip), QtCore.QPointF(W - 10, y_tip))
+        qp.setPen(QtGui.QPen(QtGui.QColor('black'), 1))
+
+        def dim(x, y0, y1, text):
+            qp.drawLine(QtCore.QPointF(x, y0), QtCore.QPointF(x, y1))
+            for y in (y0, y1):
+                qp.drawLine(QtCore.QPointF(x - 5, y), QtCore.QPointF(x + 5, y))
+            qp.drawText(QtCore.QPointF(x + 8, (y0 + y1) / 2 + 4), text)
+        dim(cx + 40, y_clamp, y_tip, f'nhô {self.prot:g} mm')
+        dim(cx - 70, y_surf, y_tip, f'sâu {self.depth:g}')
+        dim(W - 95, y_tip, y_plate, f'còn {self.thick - self.depth:g}')
+        qp.drawText(QtCore.QPointF(14, y_plate + 26), f'mặt gá · phôi {self.thick:g} mm')
+        qp.drawText(QtCore.QPointF(cx + 26, 24), 'kẹp ER11')
+        qp.drawText(QtCore.QPointF(14, y_clamp + (y_surf - y_clamp) / 2),
+                    f'khe kẹp–phôi {self.prot - self.depth:g} mm')
+        qp.end()
+
+
+class DepthDialog(QtWidgets.QDialog):
+    """Chon do sau cho 1 diem (hoac ca nhom). Hien chieu dai mui nho ra khoi kep."""
+
+    def __init__(self, parent, slot, depth, table, job, apply_choices=True):
+        super().__init__(parent)
+        self.table, self.job = table, job
+        self.setWindowTitle('Độ sâu khoan')
+        v = QtWidgets.QHBoxLayout(self)
+        self.draw = DepthDrawing()
+        v.addWidget(self.draw)
+        r = QtWidgets.QVBoxLayout()
+        v.addLayout(r)
+        self.lbl_bit = QtWidgets.QLabel()
+        self.lbl_bit.setWordWrap(True)
+        r.addWidget(self.lbl_bit)
+        self.cb_slot = QtWidgets.QComboBox()
+        for b in table.bits:
+            self.cb_slot.addItem(QtGui.QIcon(icon_pixmap(b.slot, 20)), f'G{b.slot}  Ø{b.diameter_mm:g}  · nhô {b.protrusion_mm:g} mm', b.slot)
+        self.cb_slot.setCurrentIndex(max(0, self.cb_slot.findData(slot)))
+        r.addWidget(QtWidgets.QLabel('Mũi:'))
+        r.addWidget(self.cb_slot)
+        r.addWidget(QtWidgets.QLabel(f'Độ sâu (mm, tính từ lúc đầu mũi chạm phôi; {table.depth_min:g}…{table.depth_max:g}):'))
+        self.sl = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.sl.setRange(int(table.depth_min * 2), int(table.depth_max * 2))
+        self.sp = QtWidgets.QDoubleSpinBox()
+        self.sp.setRange(table.depth_min, table.depth_max)
+        self.sp.setSingleStep(0.5)
+        self.sp.setDecimals(1)
+        self.sp.setSuffix(' mm')
+        hb = QtWidgets.QHBoxLayout()
+        hb.addWidget(self.sl, 1)
+        hb.addWidget(self.sp)
+        r.addLayout(hb)
+        self.lbl_info = QtWidgets.QLabel()
+        self.lbl_info.setWordWrap(True)
+        self.lbl_info.setTextFormat(QtCore.Qt.RichText)
+        r.addWidget(self.lbl_info)
+        self.cb_scope = QtWidgets.QComboBox()
+        self.cb_scope.addItems(['Chỉ điểm này', 'Mọi điểm cùng mũi', 'Mọi điểm'])
+        if apply_choices:
+            r.addWidget(QtWidgets.QLabel('Áp dụng cho:'))
+            r.addWidget(self.cb_scope)
+        r.addStretch(1)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        r.addWidget(bb)
+        self.sl.valueChanged.connect(lambda k: self.sp.setValue(k / 2))
+        self.sp.valueChanged.connect(self._upd)
+        self.cb_slot.currentIndexChanged.connect(self._upd)
+        self.sp.setValue(depth)
+        self._upd()
+
+    def slot(self):
+        return int(self.cb_slot.currentData())
+
+    def depth(self):
+        return float(self.sp.value())
+
+    def _upd(self, *_):
+        d, b = self.depth(), self.table.bit(self.slot())
+        self.sl.blockSignals(True)
+        self.sl.setValue(int(round(d * 2)))
+        self.sl.blockSignals(False)
+        p = dr.point_params(dr.DrillPoint(b.slot, 0, 0, d), self.job, self.table)
+        self.draw.prot, self.draw.depth, self.draw.thick, self.draw.dia, self.draw.slot = b.protrusion_mm, d, self.job.thickness, b.diameter_mm, b.slot
+        self.draw.update()
+        self.lbl_bit.setText(f'<b>Mũi G{b.slot} · Ø{b.diameter_mm:g} mm · icon {dr.ICON_VI[b.icon]}</b><br>'
+                             f'<span style="font-size:15px; color:#c62828"><b>Nhô ra khỏi kẹp: {b.protrusion_mm:g} mm</b></span>')
+        bad = p['problems']
+        self.lbl_info.setText(
+            f'Mặt phôi z = {p["z_top"]:g} → đáy lỗ z = {p["z_bottom"]:g} mm<br>'
+            f'Còn {p["floor_gap"]:g} mm tới mặt gá<br>Mặt kẹp cách mặt phôi khi khoan hết: {p["clamp_gap"]:g} mm<br>'
+            f'Mặt kẹp (EEF) xuống tới z = {p["eef_bottom"]:g} mm<br>'
+            f'Vật liệu {self.job.material}: n = {p["rpm"]:.0f} v/ph, F = {p["feed_mm_min"]:g} mm/ph'
+            + ('<br><b style="color:#c62828">' + '<br>'.join(bad) + '</b>' if bad else ''))
+
+
+# ------------------------------------------------------------------ panel ----
+class DrillPanel(QtCore.QObject):
+    COLS = ['#', 'Mũi', 'u (px)', 'v (px)', 'X (mm)', 'Y (mm)', 'Độ sâu', 'Nhô (mm)', 'Đáy z', 'n (v/ph)', 'F (mm/ph)', 'Trạng thái']
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.table_d = load_drill()
+        self.items = []                   # PointItem, theo thu tu
+        self.depths = {}                  # id(item) -> do sau
+        self.model = None
+        self.img_scale = 1.0              # model.W / rong anh
+        self.region_item = None
+
+    # -------------------------------------------------------------- dung giao dien
+    def build(self):
+        w = QtWidgets.QWidget()
+        outer = QtWidgets.QHBoxLayout(w)
+        outer.setContentsMargins(4, 4, 4, 4)
+        split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        outer.addWidget(split)
+
+        # --- trai: anh + bang icon
+        left = QtWidgets.QWidget()
+        lv = QtWidgets.QVBoxLayout(left)
+        lv.setContentsMargins(0, 0, 0, 0)
+        pal = QtWidgets.QHBoxLayout()
+        pal.addWidget(QtWidgets.QLabel('<b>Kéo thả mũi:</b>'))
+        for b in self.table_d.bits:
+            src = IconSource(b.slot, f'G{b.slot} · Ø{b.diameter_mm:g} mm · nhô {b.protrusion_mm:g} mm')
+            pal.addWidget(src)
+            pal.addWidget(QtWidgets.QLabel(f'G{b.slot}<br><small>Ø{b.diameter_mm:g} · {b.protrusion_mm:g}</small>'))
+        pal.addStretch(1)
+        self.cb_ask = QtWidgets.QCheckBox('Hỏi độ sâu khi thả')
+        self.cb_ask.setChecked(True)
+        pal.addWidget(self.cb_ask)
+        lv.addLayout(pal)
+        self.view = ImageView()
+        self.view.dropped.connect(self._dropped)
+        self.view.hover.connect(self._hover)
+        self.view.menu.connect(self._menu)
+        self.view.scene().selectionChanged.connect(self._scene_sel)
+        lv.addWidget(self.view, 1)
+        self.lbl_hover = QtWidgets.QLabel('–')
+        self.lbl_hover.setStyleSheet('font-family: Consolas, monospace')
+        lv.addWidget(self.lbl_hover)
+        src = QtWidgets.QHBoxLayout()
+        src.addWidget(self._btn('Ảnh giả lập', self.load_sim))
+        src.addWidget(self._btn('Mở ảnh…', self.open_image))
+        src.addWidget(self._btn('Chụp camera 2', self.grab_real, tip='Mở camera THẬT (cam2_config.yaml camera.index). Chưa thử trên máy.'))
+        src.addWidget(self._btn('Vừa khung', lambda: self.view.fitInView(self.view.pix, QtCore.Qt.KeepAspectRatio)))
+        src.addStretch(1)
+        lv.addLayout(src)
+        split.addWidget(left)
+
+        # --- phai: thong so, bang diem, chay
+        right = QtWidgets.QWidget()
+        rv = QtWidgets.QVBoxLayout(right)
+        rv.setContentsMargins(0, 0, 0, 0)
+        self.lbl_model = QtWidgets.QLabel()
+        self.lbl_model.setWordWrap(True)
+        rv.addWidget(self.lbl_model)
+
+        g = QtWidgets.QGroupBox('Phôi / mũi / chạy')
+        f = QtWidgets.QGridLayout(g)
+        self.cb_mat = QtWidgets.QComboBox()
+        for k, m in self.table_d.materials.items():
+            self.cb_mat.addItem(m.name, k)
+        self.sp_plate = self._dsp(0, 300, 103.0, ' mm', 'Mặt gá phôi z (robot). Mặc định = mô hình camera 2 / CAD 103.')
+        self.sp_thick = self._dsp(1, 60, self.table_d.thickness, ' mm', 'Độ dày phôi (15 mm cho mọi vật liệu)')
+        self.cb_held = QtWidgets.QComboBox()
+        self.cb_held.addItem('Trống', 0)
+        for b in self.table_d.bits:
+            self.cb_held.addItem(f'G{b.slot} (Ø{b.diameter_mm:g})', b.slot)
+        self.cb_keep = QtWidgets.QCheckBox('Giữ mũi trên spindle sau khi khoan')
+        self.sp_ov = self._dsp(0.05, OVR_MAX_GUI, OVR_MAX_GUI, '', f'Tối đa {OVR_MAX_GUI:g}; drill_run còn kiểm override_max trong config.ini. '
+                               'Lưu ý: tốc độ ăn dao thực = F × override.', 2, 0.05)
+        self.cb_step = QtWidgets.QCheckBox('Từng bước (chạy thật)')
+        self.cb_step.setChecked(True)
+        f.addWidget(QtWidgets.QLabel('Vật liệu:'), 0, 0)
+        f.addWidget(self.cb_mat, 0, 1)
+        f.addWidget(QtWidgets.QLabel('Mặt gá z:'), 0, 2)
+        f.addWidget(self.sp_plate, 0, 3)
+        f.addWidget(QtWidgets.QLabel('Mũi đang gắn:'), 1, 0)
+        f.addWidget(self.cb_held, 1, 1)
+        f.addWidget(QtWidgets.QLabel('Dày phôi:'), 1, 2)
+        f.addWidget(self.sp_thick, 1, 3)
+        f.addWidget(self.cb_keep, 2, 0, 1, 2)
+        f.addWidget(QtWidgets.QLabel('Override:'), 2, 2)
+        f.addWidget(self.sp_ov, 2, 3)
+        f.addWidget(self.cb_step, 3, 0, 1, 2)
+        rv.addWidget(g)
+        for x in (self.cb_mat, self.sp_plate, self.sp_thick):
+            (x.currentIndexChanged if isinstance(x, QtWidgets.QComboBox) else x.valueChanged).connect(self.refresh)
+
+        gt = QtWidgets.QGroupBox('Chỉnh tay camera 2 (áp lên X, Y sau hiệu chuẩn)')
+        ft = QtWidgets.QGridLayout(gt)
+        tr = load_cam2().trim
+        self.sp_dx = self._dsp(-50, 50, tr.offset_x_mm, ' mm', 'Dịch X. Lỗ thật lệch +0,4 mm theo X so với điểm chọn → nhập -0,4', 2, 0.1)
+        self.sp_dy = self._dsp(-50, 50, tr.offset_y_mm, ' mm', 'Dịch Y', 2, 0.1)
+        self.sp_rz = self._dsp(-10, 10, tr.rot_z_deg, ' °', 'Xoay quanh trục z (dương = ngược chiều kim đồng hồ nhìn từ trên)', 3, 0.05)
+        self.sp_px = self._dsp(-600, 600, tr.pivot_x_mm, ' mm', 'Tâm xoay X', 1, 5)
+        self.sp_py = self._dsp(-600, 800, tr.pivot_y_mm, ' mm', 'Tâm xoay Y', 1, 5)
+        for i, (t, s) in enumerate((('dX', self.sp_dx), ('dY', self.sp_dy), ('Xoay z', self.sp_rz), ('tâm X', self.sp_px), ('tâm Y', self.sp_py))):
+            ft.addWidget(QtWidgets.QLabel(t), i // 3 * 2, i % 3)
+            ft.addWidget(s, i // 3 * 2 + 1, i % 3)
+            s.valueChanged.connect(self._trim_changed)
+        ft.addWidget(self._btn('Lưu vào cam2_config.yaml', self.save_trim), 3, 2)
+        rv.addWidget(gt)
+
+        self.tb = QtWidgets.QTableWidget(0, len(self.COLS))
+        self.tb.setHorizontalHeaderLabels(self.COLS)
+        self.tb.verticalHeader().setVisible(False)
+        self.tb.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        self.tb.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.tb.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
+        self.tb.horizontalHeader().setStretchLastSection(True)
+        self.tb.itemSelectionChanged.connect(self._table_sel)
+        self.tb.cellDoubleClicked.connect(lambda r, c: self.edit_depth(self.items[r]))
+        self.tb.setMinimumHeight(170)
+        rv.addWidget(self.tb, 1)
+        tl = QtWidgets.QHBoxLayout()
+        tl.addWidget(self._btn('Độ sâu…', lambda: self.edit_depth(self._cur())))
+        tl.addWidget(self._btn('Xóa điểm', lambda: self.delete(self._cur())))
+        tl.addWidget(self._btn('Xóa hết', self.clear))
+        tl.addWidget(self._btn('Lưu job…', self.save_job))
+        tl.addWidget(self._btn('Mở job…', self.open_job))
+        rv.addLayout(tl)
+        self.lbl_sum = QtWidgets.QLabel()
+        self.lbl_sum.setWordWrap(True)
+        rv.addWidget(self.lbl_sum)
+
+        run = QtWidgets.QHBoxLayout()
+        self.b_sim = self._btn('Giả lập → XEM TRƯỚC', lambda: self.run(False), '#2e7d32')
+        self.b_real = self._btn('CHẠY THẬT (PLC)', lambda: self.run(True), '#b00020')
+        self.b_next = self._btn('▶ Bước tiếp', lambda: self.con.send(''), '#1f4e8c')
+        self.b_stop = self._btn('■ STOP', lambda: self.con.send('STOP'), '#d50000')
+        for b in (self.b_sim, self.b_real, self.b_next, self.b_stop):
+            run.addWidget(b)
+        rv.addLayout(run)
+        self.lbl_state = QtWidgets.QLabel('Chưa chạy')
+        rv.addWidget(self.lbl_state)
+        self.log = QtWidgets.QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
+        self.log.setStyleSheet('font-size: 11px')
+        self.log.setMinimumHeight(140)
+        rv.addWidget(self.log, 1)
+        self.con = ProcConsole(self.win, self.log, ROOT)
+        self.con.state.connect(self._on_state)
+        self.con.line.connect(self._on_line)
+        split.addWidget(right)
+        split.setSizes([700, 560])
+
+        self.reload_model()
+        self.load_sim()
+        self._on_state(False)
+        return w
+
+    def _btn(self, text, slot, color=None, tip=''):
+        b = QtWidgets.QPushButton(text)
+        b.clicked.connect(slot)
+        if color:
+            b.setStyleSheet(f'QPushButton {{ background: {color}; color: white; font-weight: bold; padding: 6px }}'
+                            'QPushButton:disabled { background: #bbb; }')
+        if tip:
+            b.setToolTip(tip)
+        return b
+
+    def _dsp(self, lo, hi, val, suf, tip='', dec=1, step=0.5):
+        s = QtWidgets.QDoubleSpinBox()
+        s.setRange(lo, hi)
+        s.setDecimals(dec)
+        s.setSingleStep(step)
+        s.setValue(val)
+        s.setSuffix(suf)
+        s.setToolTip(tip)
+        return s
+
+    # -------------------------------------------------------------- camera / anh
+    def reload_model(self):
+        self.model = load_model()
+        self._trim_changed()
+        cal = self.model.source == 'calib'
+        self.sp_plate.blockSignals(True)
+        self.sp_plate.setValue(self.model.plate_z)
+        self.sp_plate.blockSignals(False)
+        if cal:
+            hm = (self.model.info.get('holdout_mm') or {}).get('max')
+            self.lbl_model.setText(f'<b style="color:#2e7d32">Camera 2: ĐÃ HIỆU CHUẨN</b> · {self.model.mm_per_px(self.job().z_top):.2f} mm/px'
+                                   + (f' · kiểm tra max {hm:.2f} mm' if hm is not None else ''))
+        else:
+            self.lbl_model.setText('<b style="color:#b00020">Camera 2: CHƯA HIỆU CHUẨN – đang dùng mô hình GIẢ LẬP '
+                                   '(config.ini [camera_work]). X, Y chỉ để thử, KHÔNG khoan thật theo số này.</b>')
+
+    def _set_image(self, bgr):
+        self.view.set_image(bgr)
+        self.img_scale = self.model.W / bgr.shape[1]
+        if abs(bgr.shape[0] * self.img_scale - self.model.H) > 2:
+            self.say(f'CẢNH BÁO: tỉ lệ ảnh {bgr.shape[1]}x{bgr.shape[0]} khác mô hình {self.model.W}x{self.model.H}.')
+        self._draw_region()
+        self.refresh()
+
+    def load_sim(self):
+        try:
+            from robot.cam2.source import sim_image
+            self._set_image(sim_image())
+        except Exception as e:                                       # noqa: BLE001
+            self.say(f'Không tạo được ảnh giả lập: {type(e).__name__}: {e}')
+            self._set_image(np.full((self.model.H, self.model.W, 3), 90, np.uint8))
+
+    def open_image(self):
+        fn, _ = QtWidgets.QFileDialog.getOpenFileName(self.win, 'Ảnh camera 2', str(ROOT), 'Ảnh (*.png *.jpg *.jpeg *.bmp)')
+        if fn:
+            from robot.cam2.source import read_file
+            self._set_image(read_file(fn))
+
+    def grab_real(self):
+        cc = load_cam2()
+        if cc.index is None:
+            QtWidgets.QMessageBox.information(self.win, 'Camera 2', 'cam2_config.yaml: camera.index = null.\nChọn chỉ số camera 2 trước '
+                                              '(tools\\cam2_tool.py list).')
+            return
+        if QtWidgets.QMessageBox.question(self.win, 'Camera 2', f'Mở camera chỉ số {cc.index} để chụp?') != QtWidgets.QMessageBox.Yes:
+            return
+        try:
+            from robot.cam2.source import grab_real
+            self._set_image(grab_real(cc))
+        except Exception as e:                                       # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self.win, 'Camera 2', f'{type(e).__name__}: {e}')
+
+    def _draw_region(self):
+        """Ve bien vung khoan (mat phoi) len anh."""
+        if self.region_item is not None:
+            self.view.scene().removeItem(self.region_item)
+            self.region_item = None
+        try:
+            import cv2
+            from robot.vision_work import in_region
+            step = 6
+            W, H = self.model.W, self.model.H
+            us, vs = np.meshgrid(np.arange(0, W, step), np.arange(0, H, step))
+            xy = self.model.to_robot(np.column_stack([us.ravel(), vs.ravel()]), self.job().z_top)
+            ok = np.isfinite(xy).all(1)
+            m = np.zeros(len(xy), bool)
+            m[ok] = in_region(xy[ok], margin=0.0)
+            mask = m.reshape(us.shape).astype(np.uint8) * 255
+            cs, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            path = QtGui.QPainterPath()
+            k = step / self.img_scale
+            for c in cs:
+                c = c.reshape(-1, 2) * k + 0.5
+                path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(*p) for p in c]))
+                path.closeSubpath()
+            pen = QtGui.QPen(QtGui.QColor('#00e676'), 2, QtCore.Qt.DashLine)
+            pen.setCosmetic(True)
+            self.region_item = self.view.scene().addPath(path, pen)
+            self.region_item.setZValue(5)
+        except Exception as e:                                       # noqa: BLE001
+            self.say(f'(không vẽ được vùng khoan: {e})')
+
+    # -------------------------------------------------------------- toa do
+    def _uv(self, it):
+        return np.array([[(it.pos().x() - 0.5) * self.img_scale, (it.pos().y() - 0.5) * self.img_scale]])
+
+    def _xy(self, it):
+        return self.model.to_robot(self._uv(it), self.job().z_top)[0]
+
+    def _hover(self, sx, sy):
+        uv = np.array([[(sx - 0.5) * self.img_scale, (sy - 0.5) * self.img_scale]])
+        xy = self.model.to_robot(uv, self.job().z_top)[0]
+        self.lbl_hover.setText(f'u {uv[0, 0]:7.1f}  v {uv[0, 1]:7.1f} px   →   X {xy[0]:8.2f}  Y {xy[1]:8.2f} mm  (z mặt phôi {self.job().z_top:g})')
+
+    def _trim_changed(self, *_):
+        if self.model is None or not hasattr(self, 'sp_dx'):
+            return
+        t = self.model.trim
+        t.offset_x_mm, t.offset_y_mm, t.rot_z_deg = self.sp_dx.value(), self.sp_dy.value(), self.sp_rz.value()
+        t.pivot_x_mm, t.pivot_y_mm = self.sp_px.value(), self.sp_py.value()
+        if hasattr(self, 'tb'):
+            self.refresh()
+
+    def save_trim(self):
+        save_trim(self.model.trim, CAM2_YAML)
+        self.say(f'Đã lưu trim vào {CAM2_YAML.name}: dX {self.sp_dx.value():g}, dY {self.sp_dy.value():g}, xoay {self.sp_rz.value():g}°')
+
+    # -------------------------------------------------------------- diem
+    def _dropped(self, slot, sx, sy):
+        if not self.view.sceneRect().contains(sx, sy):
+            return
+        d = self.default_depth()
+        if self.cb_ask.isChecked():
+            dlg = DepthDialog(self.win, slot, d, self.table_d, self.job(), apply_choices=False)
+            if dlg.exec() != QtWidgets.QDialog.Accepted:
+                return
+            slot, d = dlg.slot(), dlg.depth()
+        self.add_point(slot, sx, sy, d)
+
+    def default_depth(self):
+        return self.depths[id(self.items[-1])] if self.items else 8.0
+
+    def add_point(self, slot, sx, sy, depth):
+        it = PointItem(slot, len(self.items) + 1)
+        it.setPos(sx, sy)
+        it.moved.connect(lambda *_: self.refresh())
+        self.view.scene().addItem(it)
+        self.items.append(it)
+        self.depths[id(it)] = float(depth)
+        self.refresh()
+        return it
+
+    def delete(self, it):
+        if it is None:
+            return
+        self.view.scene().removeItem(it)
+        self.items.remove(it)
+        self.depths.pop(id(it), None)
+        for k, x in enumerate(self.items, 1):
+            x.num = k
+            x.update()
+        self.refresh()
+
+    def clear(self):
+        for it in list(self.items):
+            self.view.scene().removeItem(it)
+        self.items.clear()
+        self.depths.clear()
+        self.refresh()
+
+    def edit_depth(self, it):
+        if it is None:
+            return
+        dlg = DepthDialog(self.win, it.slot, self.depths[id(it)], self.table_d, self.job())
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return
+        scope = dlg.cb_scope.currentIndex()
+        old_slot = it.slot
+        it.slot = dlg.slot()
+        it.update()
+        for x in self.items:
+            if x is it or scope == 2 or (scope == 1 and x.slot == old_slot):
+                self.depths[id(x)] = dlg.depth()
+        self.refresh()
+
+    def _menu(self, it, gpos):
+        m = QtWidgets.QMenu(self.win)
+        if it is None:
+            m.addAction('Vừa khung', lambda: self.view.fitInView(self.view.pix, QtCore.Qt.KeepAspectRatio))
+        else:
+            m.addAction(f'Điểm {it.num}: độ sâu…', lambda: self.edit_depth(it))
+            sub = m.addMenu('Đổi mũi')
+            for b in self.table_d.bits:
+                sub.addAction(QtGui.QIcon(icon_pixmap(b.slot, 18)), f'G{b.slot} Ø{b.diameter_mm:g}',
+                              lambda s=b.slot: (setattr(it, 'slot', s), it.update(), self.refresh()))
+            m.addAction('Xóa điểm', lambda: self.delete(it))
+        m.exec(gpos)
+
+    def _cur(self):
+        r = self.tb.currentRow()
+        return self.items[r] if 0 <= r < len(self.items) else None
+
+    def _scene_sel(self):
+        sel = [k for k, it in enumerate(self.items) if it.isSelected()]
+        if sel and self.tb.currentRow() != sel[0]:
+            self.tb.blockSignals(True)
+            self.tb.selectRow(sel[0])
+            self.tb.blockSignals(False)
+
+    def _table_sel(self):
+        r = self.tb.currentRow()
+        self.view.scene().blockSignals(True)
+        for k, it in enumerate(self.items):
+            it.setSelected(k == r)
+        self.view.scene().blockSignals(False)
+
+    # -------------------------------------------------------------- job
+    def job(self):
+        j = dr.Job(material=self.cb_mat.currentData() if hasattr(self, 'cb_mat') else 'plywood',
+                   plate_z=self.sp_plate.value() if hasattr(self, 'sp_plate') else 103.0,
+                   thickness=self.sp_thick.value() if hasattr(self, 'sp_thick') else 15.0,
+                   held=int(self.cb_held.currentData()) if hasattr(self, 'cb_held') else 0,
+                   keep_tool=self.cb_keep.isChecked() if hasattr(self, 'cb_keep') else False,
+                   camera=self.model.source if self.model is not None else '')
+        for it in getattr(self, 'items', []):
+            uv = self._uv(it)[0]
+            x, y = self.model.to_robot(uv[None], j.z_top)[0]
+            j.points.append(dr.DrillPoint(it.slot, round(float(x), 3), round(float(y), 3), self.depths[id(it)],
+                                          round(float(uv[0]), 2), round(float(uv[1]), 2)))
+        return j
+
+    def refresh(self, *_):
+        if not hasattr(self, 'tb'):
+            return
+        j = self.job()
+        rows, probs = dr.check_job(j, self.table_d) if j.points else ([], [])
+        self.tb.setRowCount(len(j.points))
+        for r, (p, it, row) in enumerate(zip(j.points, self.items, rows)):
+            vals = [str(r + 1), f'G{p.slot} Ø{row["diameter"]:g}', f'{p.u:.1f}', f'{p.v:.1f}', f'{p.x:.2f}', f'{p.y:.2f}',
+                    f'{p.depth:g} mm', f'{row["protrusion"]:g}', f'{row["z_bottom"]:g}', f'{row["rpm"]:.0f}', f'{row["feed_mm_min"]:g}',
+                    'OK' if not row['problems'] else '; '.join(row['problems'])]
+            for c, v in enumerate(vals):
+                cell = QtWidgets.QTableWidgetItem(v)
+                if c == 1:
+                    cell.setIcon(QtGui.QIcon(icon_pixmap(p.slot, 16)))
+                if c == 11:
+                    cell.setForeground(QtGui.QColor('#2e7d32' if not row['problems'] else '#c62828'))
+                if c == 6:
+                    cell.setToolTip('Bấm đúp để chọn độ sâu')
+                self.tb.setItem(r, c, cell)
+            bad = bool(row['problems'])
+            if it.bad != bad:
+                it.bad = bad
+                it.update()
+        n_by = {b.slot: sum(1 for p in j.points if p.slot == b.slot) for b in self.table_d.bits}
+        warn = '' if self.model.source == 'calib' else ' · <b style="color:#b00020">camera CHƯA hiệu chuẩn</b>'
+        self.lbl_sum.setText(f'{len(j.points)} điểm (' + ', '.join(f'G{k}: {v}' for k, v in n_by.items() if v) + f') · mặt phôi z = {j.z_top:g} mm'
+                             + (f' · <b style="color:#c62828">{len(probs)} vấn đề</b>' if probs else (' · hợp lệ' if j.points else '')) + warn)
+
+    def save_job(self, path=None):
+        if not path:
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(self.win, 'Lưu job khoan', str(JOB_FILE), 'Job (*.json)')
+            if not path:
+                return None
+        p = self.job().save(path)
+        self.say(f'Đã lưu job: {p}')
+        return p
+
+    def open_job(self):
+        fn, _ = QtWidgets.QFileDialog.getOpenFileName(self.win, 'Mở job khoan', str(JOB_FILE.parent), 'Job (*.json)')
+        if not fn:
+            return
+        j = dr.Job.load(fn)
+        self.clear()
+        self.cb_mat.setCurrentIndex(max(0, self.cb_mat.findData(j.material)))
+        self.sp_plate.setValue(j.plate_z)
+        self.sp_thick.setValue(j.thickness)
+        self.cb_held.setCurrentIndex(max(0, self.cb_held.findData(j.held)))
+        self.cb_keep.setChecked(j.keep_tool)
+        for p in j.points:
+            uv = np.array([[p.u, p.v]]) if p.u is not None else self.model.robot_to_pixel([[p.x, p.y]], j.z_top)
+            self.add_point(p.slot, uv[0, 0] / self.img_scale + 0.5, uv[0, 1] / self.img_scale + 0.5, p.depth)
+
+    # -------------------------------------------------------------- chay
+    def say(self, s):
+        self.log.appendPlainText(s)
+
+    def run(self, real):
+        j = self.job()
+        rows, probs = dr.check_job(j, self.table_d)
+        if probs:
+            QtWidgets.QMessageBox.warning(self.win, 'Job chưa hợp lệ', '\n'.join(probs[:15]))
+            return
+        path = self.save_job(JOB_FILE)
+        args = ['--job', str(path), '--override', f'{self.sp_ov.value():g}']
+        if real:
+            if j.camera != 'calib':
+                QtWidgets.QMessageBox.warning(self.win, 'Không chạy thật', 'Camera 2 CHƯA hiệu chuẩn: tọa độ X, Y là từ mô hình giả lập.\n'
+                                              'Hiệu chuẩn trước (docs/vision/camera2_huong_dan.md).')
+                return
+            why = plc_blocked(self.win)
+            if why:
+                QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
+                return
+            if self.cb_step.isChecked():
+                args.append('--step')
+            held = f'Spindle đang gắn G{j.held}' if j.held else 'Đầu kẹp spindle TRỐNG'
+            dlg = ConfirmRealDialog(self.win, 'Khoan THẬT',
+                                    ['Robot đang ở HOME (các khớp về 0)', held + '; các lỗ gá còn lại chứa đúng mũi G1..G4',
+                                     f'Phôi {self.cb_mat.currentText()} dày {j.thickness:g} mm đã kẹp chặt, KHÔNG xê dịch sau khi chụp ảnh',
+                                     'Đã chạm thử 1 điểm để đối chiếu X, Y, z (d_tool + độ nhô mũi)',
+                                     'Tay cạnh E-stop, có che chắn, kính bảo hộ',
+                                     'GX Works2 monitor / plc_cli / chương trình khác đã ngắt khỏi PLC'],
+                                    'drill_run.py ' + ' '.join(args) + ' --real --confirm-home --stdin-keys')
+            if dlg.exec() != QtWidgets.QDialog.Accepted:
+                return
+            ok, why = free_plc_for_cli(self.win)
+            if not ok:
+                QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
+                return
+            args += ['--real', '--confirm-home', '--stdin-keys']
+        self.con.start(TOOL, args, real=real)
+
+    def _on_state(self, on):
+        real = on and self.con.real
+        self.lbl_state.setText('ĐANG CHẠY THẬT · PLC thật' if real else ('Đang chạy giả lập' if on else 'Chưa chạy'))
+        self.lbl_state.setStyleSheet('color: white; font-weight: bold; padding: 3px; background: '
+                                     + ('#b00020' if real else ('#2e7d32' if on else '#777')))
+        self.b_next.setEnabled(real and self.cb_step.isChecked())
+        self.b_stop.setEnabled(on)
+        for x in (self.b_sim, self.b_real, self.cb_mat, self.sp_plate, self.sp_thick, self.cb_held, self.cb_keep, self.sp_ov, self.cb_step):
+            x.setEnabled(not on)
+        ps = getattr(self.win, 'pulse', None)
+        if ps is not None and hasattr(ps, 'b_live'):
+            ps.b_live.setEnabled(not real)
+            if getattr(ps, 'jogp', None) is not None:
+                ps.jogp.chk_real.setEnabled(not real)
+            if getattr(ps, 'spinp', None) is not None and not ps.spinp.real_active():
+                ps.spinp.chk_real.setEnabled(not real)
+
+    def _on_line(self, ln):
+        import re
+        m = re.search(r'\[(\d+)/(\d+)\] (.*)', ln)
+        if m:
+            self.lbl_state.setText(f'Bước {m.group(1)}/{m.group(2)}: {m.group(3)}')
+
+    def shutdown(self):
+        self.con.shutdown()

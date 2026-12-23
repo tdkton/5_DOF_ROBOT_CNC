@@ -2,12 +2,14 @@
 
 Nap (load), cac buoc nguoi dung dinh nghia, MOI SO LA THAM SO trong config.yaml:
     0. robot o home -> PTP toi diem cho tren lo k (cao hon `approach_mm`, tren cung duong thang dung)
-    1. xuong `approach_mm` tren mat ga (vi tri cho) -> CAN GOC luc giac (spindle dung o boi so 360 do cua hex)
+    1. xuong `approach_mm` tren mat ga (vi tri cho) -> CAN GOC ve hex_offset_deg (goc tham chieu, khong can day)
     2. khoa lien dong cum ga (D520 = 1) -> ha thang xuong `press_mm` DUOI mat ga (lo xo trong ga bi nen)
     3. xoay `revs` vong theo `load_direction` (mac dinh 5 vong thuan, chuoi ren siet vao mui)
     4. nang len `lift_mm` tren mat ga
 Thao (unload): lam lai y het nhung xoay NGUOC `release_revs` vong (mac dinh = revs). DAY LA SUY LUAN doi xung cua nap, chua kiem tren may.
-Truoc MOI lan vao ga (ca nap lan thao): dung spindle + can goc, vi luc giac ngoai cua dau kep phai khop o luc giac trong ga.
+Truoc MOI lan vao ga (ca nap lan thao): dung spindle + can goc ve cung hex_offset_deg. Dau spindle ren ngoai tron; luc giac nam o MUI khoan.
+Nap: can goc roi TURNS (so vong nguyen, goc khong doi) -> mui roi ga o goc hex_offset_deg. Khoan xong spindle dung goc bat ky; thao: can goc thuan (<= 1 vong) ve cung hex_offset_deg
+-> luc giac cua mui khop lai lo ga. Khong doi hex_offset_deg giua nap va thao; mat goc (mat dien, servo OFF, ren truot) thi thao mui bang tay.
 
 Chi kiem tren PC (IK, gioi han mem, z_min, khe ho giua than spindle va dinh ga tinh theo chuck_len_mm). KHONG kiem va cham mesh toan robot.
 `execute()` chay danh sach buoc qua plc_job.Link + plc_link.spindle_link.Spindle (gia lap hoac that - that chi khi nguoi dung chu dong gate).
@@ -62,6 +64,8 @@ def hole_points(k, rc=None, y=None):
     m = tool_rack.hole_mouths(rc)[k].copy()
     off = np.asarray(y.hole_offset_mm[k], float)
     m[:2] += off
+    if y.mouth_z_mm is not None:
+        m[2] = y.mouth_z_mm                                        # do cao mieng lo THAT (config.yaml), thay so cua mo hinh
     top = float(m[2])
     h_standby = max(79.5, y.approach_mm, y.lift_mm)            # cao do cho chung (ChangeCfg.h_cho = 79,5 mac dinh): giu nguyen camera checkpoints
     P = lambda dz: np.array([m[0], m[1], top + dz])
@@ -79,7 +83,8 @@ def chuck_clearance(rc, p, y):
     ey = np.maximum(np.abs(v) - tool_rack.RACK_SIZE[1] / 2, 0)
     if float(np.hypot(ex, ey)) >= SPINDLE_R:
         return np.inf
-    return float(p[2] + y.chuck_len_mm - tool_rack.RACK_SIZE[2])
+    top = tool_rack.RACK_SIZE[2] if y.mouth_z_mm is None else y.mouth_z_mm
+    return float(p[2] + y.chuck_len_mm - top)
 
 
 def _clear_moves(planner, moves, rc, y):
@@ -206,11 +211,11 @@ def execute(steps, link, sp, log=print):
         elif s.op == 'stop':
             sp.stop()
         elif s.op == 'align':
-            sp.configure(pos_rpm=s.args.get('rpm', cfg.spindle.align_rpm))
+            sp.configure(pos_rpm=s.args.get('rpm', cfg.spindle.align_rpm), offset_deg=s.args.get('offset_deg'))
             sp.wait_servo_on()
             sp.align()
         elif s.op == 'turns':
-            sp.configure(pos_rpm=s.args['rpm'])
+            sp.configure(pos_rpm=s.args['rpm'], offset_deg=s.args.get('offset_deg'))
             sp.wait_servo_on()
             sp.turns(s.args['revs'], forward=s.args['forward'])
         else:

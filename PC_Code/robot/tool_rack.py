@@ -1,9 +1,11 @@
-"""Cum 4 ga dao (CAD_Design/Assem_Ga_Dao_4c.STEP) dat tren ban: mesh + toa do mieng 4 lo dao.
+"""Ga dao 4 lo (man (1)/Ga_dao.STEP, 1 khoi) dat tren ban: mesh + toa do mieng 4 lo dao.
 
 Toa do THUC (mm, Z len, mat ban z = 0, truc Y theo config.ini [coordinate_frame] flip_y). Mesh tra ve o he CAD cua GUI
-(cfg.from_world). Cum ga dai theo Y, mat duoi nam tren mat ban. Do tu mesh STEP (xem docs/ga_dao.md muc 2):
-  - 4 ga giong het nhau, moi ga 45 (X) x 53,3 (Y) x 120,5 (Z), buoc 50 mm theo Y;
-  - mieng lo nam o mat tren ga (cao 120,5), tam giua theo X, cach mep Y nho 25,0 mm; mieng loe d ~ 28, co cho hep d ~ 20.
+(cfg.from_world). Ga dai theo Y, mat duoi nam tren mat ban. Do tu mesh STEP 2026-12-22 (thay cum cu Assem_Ga_Dao_4c):
+  - bao 41 (X) x 203 (Y) x 125,5 (Z); 4 lo buoc 50 mm theo Y, tam lo X = 0 (bao X -20..21);
+  - mieng lo o mat tren (cao 125,5 so voi mat duoi; cu 120,5), mieng d ~ 24, co hep d ~ 20,5.
+  - XY giu nhu ga cu (tam bao cum dat tai center); lo lech <= 0,15 mm so voi vi tri lo cu.
+Ga cu: CAD_Design/Assem_Ga_Dao_4c.STEP (45 x 203,3 x 120,5; mieng d 28,2). Ban code cu: _backup/truoc_doi_ga_2026-12-22/.
 Tuy chon [tool_rack] trong config.ini (neu co): center_x_mm, center_y_mm, rotate_deg, enabled. Mac dinh: tam (450, 0), khong quay.
 """
 from dataclasses import dataclass
@@ -12,18 +14,18 @@ import numpy as np
 
 from .config import ROOT, read_ini
 
-STEP_FILE = ROOT.parent / 'CAD_Design' / 'Assem_Ga_Dao_4c.STEP'
-CACHE = ROOT / 'assets' / 'cache' / 'Assem_Ga_Dao_4c.glb'
+STEP_FILE = ROOT.parent / 'man (1)' / 'Ga_dao.STEP'
+CACHE = ROOT / 'assets' / 'cache' / 'Ga_dao.glb'
 COLOR = '#c98a3b'
 
 # --- do tu mesh STEP (he cua file STEP, mm) ---
-STEP_X_CENTER = -69.23            # tam ga theo X = tam lo
-STEP_Y_RANGE = (31.67, 234.97)    # Y nho nhat / lon nhat cua ca cum
-STEP_Z_BOTTOM = 37.74             # mat duoi ga
-HOLE_STEP_Y = (56.67, 106.67, 156.67, 206.67)   # Y tam lo theo STEP (4 ga, Y tang)
-HOLE_Z_LOCAL = 120.5              # mieng lo cao hon mat duoi (mm)
-HOLE_D_MOUTH, HOLE_D_NECK = 28.2, 19.96
-RACK_SIZE = (45.0, 203.3, 120.5)  # X, Y, Z (cum, truoc khi quay)
+STEP_X_CENTER = 0.0               # tam lo theo X (bao X -20..21)
+STEP_Y_RANGE = (-175.0, 28.0)     # Y nho nhat / lon nhat cua ca ga
+STEP_Z_BOTTOM = -80.5             # mat duoi ga
+HOLE_STEP_Y = (-150.0, -100.0, -50.0, 0.0)      # Y tam lo theo STEP (Y tang)
+HOLE_Z_LOCAL = 125.5              # mieng lo (mat tren) cao hon mat duoi (mm)
+HOLE_D_MOUTH, HOLE_D_NECK = 24.0, 20.5
+RACK_SIZE = (42.0, 203.0, 125.5)  # X, Y, Z (truoc khi quay); X 42 = bao 41 + 2 x 0,5 lech tam (hop va cham phu kin)
 
 
 @dataclass
@@ -73,7 +75,7 @@ def hole_mouths(rc=None):
 
 
 def load_meshes(cfg, rc=None):
-    """-> [(ten, pyvista mesh he CAD)] cho 4 ga. Chuyen STEP -> GLB lan dau (cache trong assets/cache)."""
+    """-> [(ten, pyvista mesh he CAD)] moi node STEP 1 mesh (Ga_dao: 1 node -> rack_1). Chuyen STEP -> GLB lan dau (cache assets/cache)."""
     import cascadio
     import pyvista as pv
     import trimesh

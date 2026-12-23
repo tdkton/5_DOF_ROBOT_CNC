@@ -49,9 +49,11 @@ def load_limits(path=CONFIG_FILE):
     cp = ConfigParser(inline_comment_prefixes=(';',))
     cp.read(path, encoding='utf-8')
     s = cp['motion_limits']
-    return Limits(np.radians(_vec(s, 'v_max_deg_s')), np.radians(_vec(s, 'a_max_deg_s2')),
-                  np.radians(_vec(s, 'j_max_deg_s3')),
-                  s.getfloat('tool_v_mm_s'), s.getfloat('tool_a_mm_s2'), s.getfloat('tool_j_mm_s3'))
+    lim = Limits(np.radians(_vec(s, 'v_max_deg_s')), np.radians(_vec(s, 'a_max_deg_s2')),
+                 np.radians(_vec(s, 'j_max_deg_s3')),
+                 s.getfloat('tool_v_mm_s'), s.getfloat('tool_a_mm_s2'), s.getfloat('tool_j_mm_s3'))
+    from . import yaml_cfg                                    # import tre (tranh vong): config.yaml [trajectory], mac dinh chi GIAM
+    return yaml_cfg.overlay_limits(lim) if path == CONFIG_FILE else lim
 
 
 # ----------------------------------------------------------- profile vo huong ----

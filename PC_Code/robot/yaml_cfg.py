@@ -149,6 +149,8 @@ class ToolChange:
     align_before_descent: bool = True
     chuck_len_mm: float = 30.0
     clearance_min_mm: float = 2.0
+    mouth_z_mm: float = None          # do cao mieng lo THAT so voi mat ban (mm); None = lay tu mo hinh tool_rack (120,5)
+    load_extra_deg: float = None      # goc THUAN them sau `revs` vong nguyen khi nap (180 = nap 5,5 vong); None / 0 = khong them
 
     @property
     def release_revs_eff(self):
@@ -161,9 +163,9 @@ class ToolChange:
 
 @dataclass
 class Jog:
-    steps_mm: list = field(default_factory=lambda: [2.0, 5.0, 10.0, 20.0, 50.0])
+    steps_mm: list = field(default_factory=lambda: [0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0])
     default_step_mm: float = 10.0
-    override: float = 0.25
+    override: float = 0.35
     line: bool = True
     max_total_offset_mm: float = 200.0
 
@@ -271,7 +273,7 @@ def parse(doc, path=''):
     c = doc.get('tool_change') or {}
     keys = ('rack_center_x_mm', 'rack_center_y_mm', 'rack_rotate_deg', 'hole_offset_mm', 'approach_mm', 'press_mm', 'revs',
             'load_direction', 'release_revs', 'lift_mm', 'rpm', 'dwell_after_press_s', 'dwell_after_turn_s', 'align_before_descent',
-            'chuck_len_mm', 'clearance_min_mm')
+            'chuck_len_mm', 'clearance_min_mm', 'mouth_z_mm', 'load_extra_deg')
     _only(c, keys, 'tool_change')
     ho = c.get('hole_offset_mm')
     if not isinstance(ho, list) or len(ho) != 4 or any(not isinstance(p, (list, tuple)) or len(p) != 2 for p in ho):
@@ -290,7 +292,10 @@ def parse(doc, path=''):
         _num(c, 'lift_mm', 'tool_change', 5, 200), _num(c, 'rpm', 'tool_change', 1, 300),
         _num(c, 'dwell_after_press_s', 'tool_change', 0, 30), _num(c, 'dwell_after_turn_s', 'tool_change', 0, 30),
         _bool(c, 'align_before_descent', 'tool_change'), _num(c, 'chuck_len_mm', 'tool_change', 0, 100),
-        _num(c, 'clearance_min_mm', 'tool_change', -50, 50))
+        _num(c, 'clearance_min_mm', 'tool_change', -50, 50), _num(c, 'mouth_z_mm', 'tool_change', 50, 300, True),
+        _num(c, 'load_extra_deg', 'tool_change', 0, 359.9, True))
+    if tc.load_extra_deg and sp.index_deg != 360:
+        _fail('tool_change.load_extra_deg', f'chi dung duoc khi spindle.index_deg = 360 (dang {sp.index_deg:g})')
     for nm in ('revs', 'release_revs'):
         v = getattr(tc, nm)
         if v is not None and abs(v * 2 - round(v * 2)) > 1e-9:
