@@ -1,0 +1,369 @@
+"""calib - LENH DUY NHAT cho nap / nha / test mui khoan tai 1 lo ga (mac dinh lo G2). Mac dinh GIA LAP; --real moi noi PLC THAT.
+
+    calib <quy_dao> <che_do> [tuy chon]          (PC_Code\\calib.bat  hoac  python calibration\\calib.py)
+
+  quy_dao:  nap            : chi NAP mui khoan (xoay `revs` thuan + nua vong ALIGN, config.yaml tool_change)
+            nha            : chi NHA mui khoan (ALIGN ve goc luc nap, xoay `release_revs` nguoc)
+            nap_nha        : NAP roi NHA (khong quay thu)
+            nap_test_nha   : NAP -> QUAY THU tai home (JOG thuan, mac dinh 100 v/ph, 50 vong, dung o goc BAT KY) -> NHA
+                             (kiem ALIGN luc nha dua spindle ve dung goc luc nap)
+  che_do:   confirm        : dung o TUNG DIEM W1..W4, cho lenh; cho phep nhich x+2 y-0.5 z-1, read, luu diem, can chinh
+            no_confirm     : chay LIEN TUC het quy dao, khong dung o tung diem, KHONG cho nhich (chi dung / thoat)
+  tuy chon: --slot 2 (1..4)  --override 0.35  --mouth-z 130  --preview  --real --confirm-home
+            --yes (bo cau XAC NHAN luc bat dau, ca hai che do)  --spin-rpm 100  --spin-revs 50
+
+LENH KHI CHAY (che do confirm, tai moi diem):
+    x+2 | y-0.5 | z-1     nhich mm theo duong thang (0,2..50 mm; kiem IK / gioi han mem / z_min / jog.max_total_offset_mm)
+    read                  in diem THAT + lech so voi ke hoach
+    TIEP TUC (TT)         LUU diem hien tai cho W nay, di tiep (giu X/Y vua can, chi doi z)
+    XUONG                 bat buoc de di tu W2 vao lo (W3)
+    VE HOME               len thang ra khoi ga roi PTP ve home
+THOAT NGAY (ca hai che do, bat ky luc nao, ke ca luc dang chay):
+    go  THOAT  (hoac EXIT, Q, STOP, S, HUY) + Enter, hoac bam Esc
+    -> gui STOP cho spindle + 4 truc, KHONG di chuyen them, KHONG gui RESET, KHONG ve home, KHONG nha D520. E-stop that van la cach dung chinh.
+Ket qua can chinh (che do confirm) ghi PC_Code/calibration/results/calib_G<k>_<nap|nha>_<gio>.json, de xuat hole_offset_mm. KHONG tu sua config.yaml.
+Thu tu quay: forward = chieu thuan = siet ren (CHUA kiem tren may that). ALIGN / TURNS / JOG, tier D tai G2, chuck_len_mm (gia dinh 30) chua kiem.
+"""
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import core as tpc                                            # noqa: E402  (phien can chinh)
+import tool_cycle_run as tcr                                  # noqa: E402  (core them thu muc tools vao sys.path)
+from robot import tool_cycle as tcy, yaml_cfg                 # noqa: E402
+from robot import config as rconfig, planner as pl            # noqa: E402
+from robot.kinematics import Robot                            # noqa: E402
+from robot.planner import Move                                # noqa: E402
+import plc_job as pj                                          # noqa: E402
+import qd75_trajectory as qt                                  # noqa: E402
+from spindle_link import Spindle                              # noqa: E402
+
+TRAJS = ('nap', 'nha', 'nap_nha', 'nap_test_nha')
+MODES = ('confirm', 'no_confirm')
+STAGES = {'nap': ('load',), 'nha': ('unload',), 'nap_nha': ('load', 'unload'), 'nap_test_nha': ('load', 'test', 'unload')}
+CHECK_OPS = ('align', 'turns', 'stop')
+SPIN_RPM, SPIN_REVS = 100.0, 50.0
+
+
+# ------------------------------------------------------------------ ke hoach danh nghia ----
+def nominal_steps(moves, y, sp, mode='load'):
+    """Ke hoach danh nghia (khong nhich) dang Step, cho chay thu tren PLC gia va cho che do no_confirm.
+    load: ALIGN -> khoa D520 -> W3 -> `revs` thuan -> nua vong ALIGN (load_extra_deg) -> W4; unload: ALIGN ve goc luc nap, `release_revs` nguoc."""
+    W1, W2, W3, W4, V1, V2 = moves
+    unload = mode == 'unload'
+    revs = y.release_revs_eff if unload else y.revs
+    fwd = (y.load_direction == 'forward') != unload
+    S = tcy.Step
+    extra = y.load_extra_deg or 0.0
+    end_deg = (sp.hex_offset_deg + extra) % 360.0
+    align_deg = end_deg if unload else None
+    half = [] if (unload or not extra) else [S('spindle', 'nua vong', op='align', args=dict(rpm=y.rpm, offset_deg=end_deg))]
+    return [S('move', W1.name, move=W1), S('move', W2.name, move=W2),
+            S('spindle', 'can goc', op='align', args=dict(rpm=sp.align_rpm, offset_deg=align_deg)),
+            S('rack', 'khoa D520 = 1', args=dict(on=True)),
+            S('move', W3.name, move=W3),
+            S('wait', 'cho lo xo', move=Move('cho lo xo', 'cho', wait=y.dwell_after_press_s)),
+            S('spindle', f'xoay {revs:g} vong {"thuan" if fwd else "nguoc"}', op='turns', args=dict(revs=revs, forward=fwd, rpm=y.rpm, offset_deg=align_deg)),
+            S('wait', 'cho', move=Move('cho', 'cho', wait=y.dwell_after_turn_s))] + half + [
+            S('move', W4.name, move=W4),
+            S('rack', 'nha khoa D520 = 0', args=dict(on=False)),
+            S('move', V1.name, move=V1), S('move', V2.name, move=V2)]
+
+
+def spin_steps(rpm, revs):
+    return [tcy.Step('spindle', f'quay thu {rpm:g} v/ph', op='run', args=dict(rpm=rpm)),
+            tcy.Step('wait', 'quay thu', move=Move('quay thu', 'cho', wait=revs * 60.0 / rpm)),
+            tcy.Step('spindle', 'dung', op='stop')]
+
+
+def build_steps(traj, moves, y, sy, rpm, revs):
+    out = []
+    for st in STAGES[traj]:
+        out += spin_steps(rpm, revs) if st == 'test' else nominal_steps(moves, y, sy, st)
+    return out
+
+
+# ------------------------------------------------------------------ che do no_confirm ----
+def chunks(steps):
+    """Cat danh sach buoc: moi doan ket thuc o 1 buoc spindle align / turns / stop (de doc goc sau do)."""
+    out, cur = [], []
+    for s in steps:
+        cur.append(s)
+        if s.kind == 'spindle' and s.op in CHECK_OPS:
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return out
+
+
+def run_auto(S, steps, log=print):
+    """Chay het `steps` lien tuc, in goc spindle sau moi buoc spindle. -> (ok, [(nhan, goc do, aligned)])."""
+    marks = []
+    for seg in chunks(steps):
+        out = tcr.execute_guarded(S.link, S.sp, seg, S.keys, False, log=log)
+        if not out['ok']:
+            if out['cancelled']:
+                log(f'\n=== DA DUNG theo lenh nguoi van hanh (buoc [{out["i"]}/{out["n"]}] {out["label"]}). Khong di chuyen them, '
+                    f'KHONG gui RESET, KHONG ve home, KHONG nha D520 (D520 = {out["d520"]}).')
+            else:
+                tcr.report_failure(out)
+            return False, marks
+        last = seg[-1]
+        if last.kind == 'spindle' and last.op in CHECK_OPS:
+            tpc.log_angle(S, f'sau "{last.label}"', log)
+            st = S.sp.status()
+            marks.append((last.label, st['angle'] * 360 / 10000.0, bool(st['aligned'])))
+    return True, marks
+
+
+def verdict(marks, cfg_y, log=print):
+    sy, y = cfg_y.spindle, cfg_y.tool_change
+    tol = max(sy.align_tol_deg, 1.0)
+    end_deg = (sy.hex_offset_deg + (y.load_extra_deg or 0.0)) % 360.0
+    aligns = [m for m in marks if m[0].startswith('can goc')]
+    log('\n=== TONG KET GOC SPINDLE ===')
+    for lab, ang, al in marks:
+        log(f'  {lab:28s} {ang:7.1f} do  aligned = {al}')
+    good = True
+    if len(aligns) >= 2:
+        d = abs((aligns[1][1] - end_deg + 180) % 360 - 180)
+        log(f'  ALIGN luc NHA = {aligns[1][1]:.1f} do, mong doi {end_deg:.1f} do (lech {d:.2f} do, dung sai {tol:g} do)')
+        good = d <= tol and aligns[1][2]
+        log('  KET QUA: ' + ('DAT (ALIGN luc nha dua spindle ve dung goc luc nap)' if good else 'KHONG DAT - kiem tra truoc khi chay tiep'))
+    return good
+
+
+# ------------------------------------------------------------------ che do confirm ----
+def saved_xy(rec):
+    """X/Y da can o buoc nap (W3 luu, neu khong thi W2) -> diem bat dau buoc nha."""
+    for key in ('W3', 'W2', 'W1'):
+        for r in rec:
+            if r['key'] == key and r.get('saved'):
+                return np.array(r['measured'][:2], float)
+    return None
+
+
+def spin_test(S, a, log=print):
+    """Quay thu tai home: JOG thuan ~spin_revs vong @ spin_rpm roi STOP -> goc spindle BAT KY."""
+    sp, cfg = S.sp, S.cfg_y
+    rpm = min(a.spin_rpm, cfg.spindle.max_rpm)
+    secs = a.spin_revs * 60.0 / rpm
+    tpc.log_angle(S, 'truoc quay thu', log)
+    log(f'\n[QUAY THU tai home] JOG thuan {rpm:g} v/ph trong {secs:.1f} s (~{a.spin_revs:g} vong, chua tinh tang/giam toc), roi STOP. THOAT/Esc = dung ngay.')
+    try:
+        sp.configure(pos_rpm=cfg.tool_change.rpm, run_rpm=rpm)
+        sp.wait_servo_on()
+        sp.run(rpm, forward=True)
+        S.link.wait(secs)
+        sp.stop()
+    except BaseException as e:                                  # noqa: BLE001
+        S.keys.cancel.clear()
+        if isinstance(e, pj.Cancelled):
+            print('\n=== DA DUNG theo lenh nguoi van hanh khi quay thu: gui STOP spindle, KHONG gui RESET.')
+        else:
+            print(f'\n=== DUNG: {type(e).__name__}: {e}')
+        try:
+            sp.stop(wait=False)
+        except Exception as e2:                                 # noqa: BLE001
+            print(f'  ! KHONG gui duoc STOP spindle: {e2}')
+        return False
+    tpc.log_angle(S, 'sau quay thu (goc bat ky)', log)
+    return True
+
+
+def confirm_session(S, a, cfg_y, k, traj, log=print):
+    rec_all, xy = [], None
+    stages = STAGES[traj]
+    for n, st in enumerate(stages):
+        if st == 'test':
+            while True:
+                S.link.beat()
+                log(f'\nDA NAP xong, robot o HOME. Go TIEP TUC (quay thu {a.spin_revs:g} vong @ {a.spin_rpm:g} v/ph) | QUAY <so vong> | BO QUA | THOAT')
+                line = S.ask()
+                if line is None:
+                    log('DA DUNG. Robot o home, mui con tren spindle.')
+                    return rec_all, False
+                up = line.upper().split()
+                if up[:1] == ['QUAY'] and len(up) == 2:
+                    try:
+                        a.spin_revs = max(0.2, min(float(up[1]), 200.0))
+                    except ValueError:
+                        log('  so vong khong hop le')
+                    continue
+                if up in (['TIEP', 'TUC'], ['TT']):
+                    if not spin_test(S, a, log):
+                        return rec_all, False
+                    break
+                if up in (['BO', 'QUA'], ['BOQUA']):
+                    log('  bo qua quay thu (goc luc nha = goc luc nap, KHONG kiem duoc ALIGN).')
+                    break
+                log('  lenh la: TIEP TUC | QUAY <so vong> | BO QUA | THOAT')
+            continue
+        if n > 0 and stages[n - 1] != 'test':
+            log('\nGo TIEP TUC de bat dau buoc tiep theo (' + ('NHA' if st == 'unload' else 'NAP') + ') | THOAT de dung o home.')
+            line = S.ask()
+            if line is None or line.upper() not in ('TIEP TUC', 'TT'):
+                log('Dung o home.')
+                return rec_all, False
+        elif n > 0:
+            log('\nGo TIEP TUC de bat dau NHA mui (cung cac diem W1..W4, xoay nguoc) | THOAT de dung o home.')
+            line = S.ask()
+            if line is None or line.upper() not in ('TIEP TUC', 'TT'):
+                log('Khong nha mui. Robot o home.')
+                return rec_all, False
+        rec, ok = tpc.session(S, a, cfg_y, k, log, mode=st, xy_start=xy if st == 'unload' else None)
+        rec_all += rec
+        tpc.summary(rec, cfg_y, k, a, log, mode=st)
+        if not ok:
+            return rec_all, False
+        if st == 'load':
+            xy = saved_xy(rec)
+    return rec_all, True
+
+
+# ------------------------------------------------------------------ chuong trinh chinh ----
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(prog='calib', description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument('traj', choices=TRAJS, help='nap | nha | nap_nha | nap_test_nha')
+    ap.add_argument('mode', nargs='?', choices=MODES, default='confirm', help='confirm (mac dinh) | no_confirm')
+    ap.add_argument('--slot', type=int, default=2, help='lo ga 1..4 (mac dinh 2)')
+    ap.add_argument('--mouth-z', type=float, default=None, help='do cao mieng lo THAT (mm); mac dinh config.yaml tool_change.mouth_z_mm (130)')
+    ap.add_argument('--override', type=float, default=0.35)
+    ap.add_argument('--preview', action='store_true', help='chi lap quy dao + ghi cho tab XEM TRUOC cua GUI roi THOAT')
+    ap.add_argument('--real', action='store_true', help='noi PLC THAT (mac dinh: gia lap)')
+    ap.add_argument('--confirm-home', action='store_true', help='--real (bat buoc): nguoi van hanh xac nhan robot o goc')
+    ap.add_argument('--yes', action='store_true', help='bo cau XAC NHAN luc bat dau (--real)')
+    ap.add_argument('--stdin-keys', action='store_true', help='--real: doc lenh tu stdin (GUI tab CALIBRATION) thay ban phim; het stdin = THOAT')
+    ap.add_argument('--spin-rpm', type=float, default=SPIN_RPM, help='nap_test_nha: toc do quay thu (v/ph, mac dinh 100)')
+    ap.add_argument('--spin-revs', type=float, default=SPIN_REVS, help='nap_test_nha: so vong quay thu (mac dinh 50, khong can nguyen)')
+    return ap.parse_args(argv)
+
+
+def confirm_prompt(a, cfg_y, top, T):
+    y, sy = cfg_y.tool_change, cfg_y.spindle
+    parts = []
+    if 'load' in STAGES[a.traj]:
+        parts.append(f'NAP {y.revs:g}+{(y.load_extra_deg or 0) / 360:g} vong thuan @ {y.rpm:g} v/ph')
+    if 'test' in STAGES[a.traj]:
+        parts.append(f'QUAY THU ~{a.spin_revs:g} vong @ {a.spin_rpm:g} v/ph (JOG)')
+    if 'unload' in STAGES[a.traj]:
+        parts.append(f'NHA {y.release_revs_eff:g} vong nguoc @ {y.rpm:g} v/ph')
+    return (f'\n{a.traj.upper()} ({a.mode}) G{a.slot}, override {a.override:g}, mieng lo {top:g} mm, ke hoach ~{T:.0f} s. SPINDLE SE QUAY THAT: ALIGN @ {sy.align_rpm:g}, '
+            + ', '.join(parts) + '. ALIGN / TURNS / JOG va chieu "thuan" CHUA TUNG CHAY tren may that; G2 o tier D (Pr.12/13 chua xac nhan); '
+            f'chuck_len_mm = {y.chuck_len_mm:g} chua do. Robot tu HOME, ' + ('dau kep TRONG, lo dang giu mui can nap' if a.traj in ('nap', 'nap_nha', 'nap_test_nha')
+                                                                         else 'mui dang gan tren spindle, lo G trong')
+            + ', tay canh E-stop, che chan, khong ai o gan ga. Dung ngay: THOAT + Enter hoac Esc. Go XAC NHAN: ')
+
+
+def main(argv=None):
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(errors='replace')
+    a = parse_args(argv)
+    if a.stdin_keys:
+        sys.stdout = tcr.SafeOut(sys.stdout)                   # GUI chet: ghi stdout loi khong duoc chan lenh STOP
+    if not 1 <= a.slot <= 4:
+        sys.exit('--slot phai 1..4')
+    if not 0.2 <= a.spin_revs <= 200 or not 5 <= a.spin_rpm <= 3000:
+        sys.exit('--spin-revs phai 0,2..200 vong, --spin-rpm 5..3000 v/ph')
+    ini = rconfig.read_ini()
+    tier = ini['safety_tier'] if ini.has_section('safety_tier') else {}
+    ov_max = float(tier.get('override_max', 0.1))
+    if a.real and a.override > ov_max + 1e-9:
+        sys.exit(f'--real voi override {a.override:g} > {ov_max:g} (config.ini [safety_tier]).')
+    if a.real and not a.confirm_home:
+        sys.exit('--real can --confirm-home (nguoi van hanh xac nhan robot o goc).')
+    cfg_y = yaml_cfg.load()
+    y, sy = cfg_y.tool_change, cfg_y.spindle
+    cfg = rconfig.load()
+    drive = qt.load_drive()
+    planner = pl.Planner(cfg, Robot(cfg.params), override=a.override)
+    k = a.slot - 1
+    top = tpc.mouth_top(a, y)
+    p0 = drive.to_pulse(np.zeros(4))
+
+    moves, problems = tpc.nominal_moves(planner, cfg_y, k, top)
+    clr = tcy._clear_moves(planner, moves, tcy.rack_cfg(y), y)
+    if clr < y.clearance_min_mm:
+        problems.append(f'khe ho than spindle - dinh ga = {clr:.1f} mm < clearance_min_mm = {y.clearance_min_mm:g} (chuck_len_mm = {y.chuck_len_mm:g})')
+    if y.press_mm > y.chuck_len_mm:
+        problems.append(f'press_mm = {y.press_mm:g} > chuck_len_mm = {y.chuck_len_mm:g}: than spindle se cham dinh ga')
+    steps = build_steps(a.traj, moves, y, sy, a.spin_rpm, a.spin_revs)
+    T = sum(s.T for s in steps)
+    print(tcy.describe(steps))
+    print(f'\nTong thoi gian ke hoach (robot + cho): {T:.0f} s | mieng lo {top:g} mm | khe ho than spindle - dinh ga {clr:.1f} mm '
+          f'(chuck_len_mm = {y.chuck_len_mm:g}, GIA DINH, chua do)')
+    if problems:
+        print('VAN DE (khong chay):')
+        for p in problems:
+            print('  -', p)
+        return 1
+    ok, msg = tcr.fake_prerun(steps, drive, cfg_y, p0)
+    print(('CHAY THU GIA LAP: DAT - ' if ok else 'CHAY THU GIA LAP: LOI - ') + msg)
+    if not ok:
+        return 1
+    tpc.publish(planner, cfg, drive, moves, a, tier, a.real)
+    if a.preview:
+        print('Chi xem truoc: khong noi PLC, khong chay.')
+        return 0
+
+    def go(S):
+        if a.mode == 'confirm':
+            rec, ok = confirm_session(S, a, cfg_y, k, a.traj)
+            return ok
+        ok, marks = run_auto(S, steps)
+        if ok and a.traj in ('nap_nha', 'nap_test_nha'):
+            ok = verdict(marks, cfg_y)
+        return ok
+
+    if not a.real:
+        print(f'\nGIA LAP (PLC gia + spindle gia), {a.traj} / {a.mode}.' + (' Lenh doc tu stdin.' if a.mode == 'confirm' else ''))
+        fl, link = tcr.make_fake(drive, p0)
+        sp = Spindle(link, cfg_y)
+        keys = tpc.KeyLine(True).start()
+        link.cancel = keys.cancel
+        try:
+            tcr.prepare_session(link, sp, p0)
+        except BaseException as e:                              # noqa: BLE001
+            print(f'DA DUNG / LOI luc chuan bi ({type(e).__name__}: {e}): chua chay buoc nao.')
+            return 3
+        S = tpc.Session(link, planner, keys, True, sp, cfg_y)
+        return 0 if go(S) else 1
+
+    from plc_comm import QPlc
+    with QPlc() as plc:
+        s, bad = tcr.precheck(plc.plc)
+        print('\n--- TRANG THAI PLC THAT (chi doc) ---\n' + tcr.rr.format_state(s))
+        if bad:
+            print('\nKHONG chay:')
+            for b in bad:
+                print('  -', b)
+            return 2
+        if not a.yes and input(confirm_prompt(a, cfg_y, top, T)).strip() != 'XAC NHAN':
+            print('Khong xac nhan - dung.')
+            return 1
+        link = pj.Link(plc.plc, drive)
+        link.feed = pj.udp_feed()
+        keys = tpc.KeyLine(a.stdin_keys, eof_cancel=a.stdin_keys).start()   # stdin (GUI) hoac ban phim msvcrt (mac dinh)
+        link.cancel = keys.cancel
+        sp = Spindle(link, cfg_y)
+        print('>>> THAT. THOAT + Enter (hoac Esc) = dung ngay, KHONG RESET / ve home / nha D520. E-stop that la cach dung chinh.')
+        try:
+            tcr.prepare_session(link, sp, p0)
+        except BaseException as e:                              # noqa: BLE001
+            print(f'LOI luc chuan bi ({type(e).__name__}: {e}): chua chay buoc nao.')
+            return 3
+        S = tpc.Session(link, planner, keys, False, sp, cfg_y)
+        ok = go(S)
+        if ok:
+            pos = link.status()['pos']
+            print(f'Robot o home, xung lech toi da {int(np.abs(pos - p0).max())}; D520 = {link.rd(tcr.d.SP_D_RACKREQ)[0]}')
+    return 0 if ok else 3
+
+
+if __name__ == '__main__':
+    sys.exit(main())

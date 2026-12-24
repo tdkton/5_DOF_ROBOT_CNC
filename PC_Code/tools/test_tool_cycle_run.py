@@ -1,0 +1,186 @@
+"""Kiem thu tools/tool_cycle_run.py tren PLC GIA (khong noi PLC that, khong bao gio goi QPlc).
+
+    python tools\\test_tool_cycle_run.py
+"""
+import io
+import sys
+import threading
+import time
+from contextlib import redirect_stdout
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import tool_cycle_run as tr                                  # noqa: E402  (them cac duong dan vao sys.path)
+import qd75_defs as d                                        # noqa: E402
+from robot import config as rconfig, planner as pl, yaml_cfg  # noqa: E402
+from robot.kinematics import Robot                           # noqa: E402
+import qd75_trajectory as qt                                 # noqa: E402
+import plc_job as pj                                         # noqa: E402
+from spindle_link import Spindle                             # noqa: E402
+
+RES = []
+
+
+def check(name, ok, detail=''):
+    RES.append(bool(ok))
+    print(('DAT  ' if ok else 'LOI  ') + name + (f': {detail}' if detail else ''))
+
+
+def quiet(*a, **k):
+    pass
+
+
+def new_session(steps_needed=None):
+    fl, link = tr.make_fake(DRIVE, P0)
+    keys = tr.KeyWatch()
+    link.cancel = keys.cancel
+    sp = Spindle(link, CFG_Y)
+    tr.prepare_session(link, sp, P0)
+    calls = []
+    for obj, nm, tag in ((link, 'stop', 'robot_stop'), (sp, 'stop', 'sp_stop'), (link, 'run_move', 'run_move')):
+        f = getattr(obj, nm)
+        setattr(obj, nm, (lambda f=f, tag=tag: lambda *a, **k: (calls.append(tag), f(*a, **k))[1])())
+    return fl, link, sp, keys, calls
+
+
+CFG_Y = yaml_cfg.load()
+CFG = rconfig.load()
+DRIVE = qt.load_drive()
+P0 = DRIVE.to_pulse(np.zeros(4))
+PLANNER = pl.Planner(CFG, Robot(CFG.params), override=0.25)
+
+
+def main():
+    sys.stdout.reconfigure(errors='replace')
+    # ---- lap ke hoach ----
+    for mode, kw in (('load', dict(slot=1)), ('unload', dict(slot=1)), ('swap', dict(slot=1, from_slot=2))):
+        steps, prob, info = tr.build_plan(PLANNER, CFG_Y, mode, **kw)
+        ok, msg = tr.fake_prerun(steps, DRIVE, CFG_Y, P0)
+        check(f'Ke hoach + chay thu gia lap mode {mode}: khong van de, ve home, D520 = 0', not prob and ok and steps[-1].label.startswith('V.'), msg or prob)
+    steps_l, _, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1)
+    labels = [s.label for s in steps_l]
+    i_lock = next(i for i, s in enumerate(labels, 1) if '.4 khoa' in s)
+    i_unlock = next(i for i, s in enumerate(labels, 1) if '.8 nha khoa' in s)
+    _, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=i_lock + 1)
+    check('--until nam trong luc khoa cum ga (D520 = 1): bi tu choi', any('KHOA' in p for p in prob), prob)
+    s2, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=2)
+    ok, msg = tr.fake_prerun(s2, DRIVE, CFG_Y, P0)
+    check('--until 2 (xuong vi tri cho, chua khoa): hop le, them buoc ve home, chay thu dat', not prob and len(s2) == 3 and s2[-1].label.startswith('V.') and ok, msg or prob)
+    _, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=i_unlock)
+    check('--until sau buoc nha khoa .8 (truoc ve home): hop le', not prob, prob)
+    try:
+        tr.build_plan(PLANNER, CFG_Y, 'swap', 1)
+        check('swap thieu --from-slot: bi tu choi', False)
+    except ValueError as e:
+        check('swap thieu --from-slot: bi tu choi', True, e)
+
+    # ---- chay co bao ve: binh thuong ----
+    fl, link, sp, keys, calls = new_session()
+    out = tr.execute_guarded(link, sp, steps_l, keys, False, quiet)
+    st = link.status()
+    check('Chay binh thuong (load): ok, ve home, D520 = 0, khong gui STOP', out['ok'] and int(np.abs(st['pos'] - P0).max()) <= 2
+          and link.rd(d.SP_D_RACKREQ)[0] == 0 and 'robot_stop' not in calls and 'sp_stop' not in calls, (out['ok'], calls.count('run_move')))
+
+    # ---- --step: cho Enter truoc moi buoc, van giu heartbeat ----
+    fl, link, sp, keys, calls = new_session()
+    stop_flag = threading.Event()
+
+    def presser():
+        while not stop_flag.is_set():
+            keys.proceed.set()
+            time.sleep(0.002)
+    th = threading.Thread(target=presser, daemon=True)
+    th.start()
+    logs = []
+    s_short, _, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=2)
+    out = tr.execute_guarded(link, sp, s_short, keys, True, logs.append)
+    stop_flag.set()
+    check('--step: chay du 3 buoc, moi buoc co dong hoi Enter', out['ok'] and sum('Enter = chay' in x for x in logs) == 3, (out['ok'], len(logs)))
+
+    # ---- huy khi dang chay buoc ep (move) ----
+    i_press = next(i for i, s in enumerate(labels, 1) if '.5 ha xuong ep' in s)
+    fl, link, sp, keys, calls = new_session()
+    n_before = {}
+
+    def log_cancel(m):
+        if '.5 ha xuong ep' in m:
+            n_before['run_move'] = calls.count('run_move')
+            keys.cancel.set()
+    out = tr.execute_guarded(link, sp, steps_l, keys, False, log_cancel)
+    st = link.status()
+    check('Huy luc dang ha ep: cancelled, dung buoc ep, gui STOP robot + spindle (robot truoc vi buoc la move)',
+          out['cancelled'] and out['i'] == i_press and out['kind'] == 'move' and calls.count('robot_stop') >= 1 and calls.count('sp_stop') >= 1
+          and [c for c in calls if c.endswith('stop')][:2] == ['robot_stop', 'sp_stop'], (out['cancelled'], out['i'], calls[-5:]))
+    check('Huy: KHONG chay them chuyen dong nao (khong tu ve home), D520 van = 1',
+          calls.count('run_move') <= n_before['run_move'] + 1 and link.rd(d.SP_D_RACKREQ)[0] == 1 and out['d520'] == 1 and int(np.abs(st['pos'] - P0).max()) > 100,
+          (calls.count('run_move'), n_before, out['d520']))
+
+    # ---- huy khi dang xoay (spindle) ----
+    i_turn = next(i for i, s in enumerate(labels, 1) if '.6 xoay' in s)
+    fl, link, sp, keys, calls = new_session()
+    n_before = {}
+
+    def log_cancel2(m):
+        if '.6 xoay' in m:
+            n_before['run_move'] = calls.count('run_move')
+            keys.cancel.set()
+    out = tr.execute_guarded(link, sp, steps_l, keys, False, log_cancel2)
+    check('Huy luc xoay: dung buoc xoay, STOP spindle truoc roi robot, khong chuyen dong them, D520 = 1',
+          out['cancelled'] and out['i'] == i_turn and out['kind'] == 'spindle' and [c for c in calls if c.endswith('stop')][:2] == ['sp_stop', 'robot_stop']
+          and calls.count('run_move') == n_before['run_move'] and out['d520'] == 1, (out['i'], calls[-4:], out['d520']))
+    buf = io.StringIO()
+    tr.report_failure(out, log=lambda m: buf.write(m + '\n'))
+    check('report_failure noi ro KHONG tu ve home va D520', 'KHONG tu ve home' in buf.getvalue() and 'D520 = 1' in buf.getvalue())
+
+    # ---- loi giua chung (khong phai huy): spindle bi PLC tu choi ----
+    fl, link, sp, keys, calls = new_session()
+    orig = sp.align
+    sp.align = lambda *a, **k: (_ for _ in ()).throw(RuntimeError('gia lap: ALIGN loi'))
+    out = tr.execute_guarded(link, sp, steps_l, keys, False, quiet)
+    check('Loi giua chung (ALIGN loi): ok = False, co STOP, khong ve home', not out['ok'] and not out['cancelled'] and 'ALIGN loi' in out['error']
+          and calls.count('robot_stop') >= 1 and calls.count('sp_stop') >= 1, out['error'])
+    sp.align = orig
+
+    # ---- precheck ----
+    fl, link = tr.make_fake(DRIVE, P0)
+    link.start()
+    link.reset()
+    link.wait(0.3)
+    s, bad = tr.precheck(fl.mc)
+    check('Precheck: PLC sach (ep ban thu, Servo ON): khong co ly do chan', not bad, bad)
+    fl.plc.bit['M110'] = False
+    link.wait(0.3)
+    fl.plc.bit['M110'] = True
+    link.wait(0.3)
+    s, bad = tr.precheck(fl.mc)
+    check('Precheck: M139 = 1 (chot E-stop): chan, goi y plc_reset', any('M139' in b and 'plc_reset' in b for b in bad), bad)
+    fl, link = tr.make_fake(DRIVE, P0)
+    link.start()
+    link.reset()
+    fl.plc.bit['M110'] = False
+    link.wait(0.3)
+    s, bad = tr.precheck(fl.mc)
+    check('Precheck: M110 = 0 (mat an toan): chan', any('M110' in b for b in bad) and any('Servo' in b for b in bad), bad)
+
+    # ---- tham so / cong an toan cua main (khong bao gio noi PLC: thoat truoc khi toi QPlc) ----
+    for argv, want in ((['--real', '--confirm-home', '--override', '5'], 'override'), (['--real', '--override', '0.1'], '--confirm-home')):
+        try:
+            with redirect_stdout(io.StringIO()):
+                tr.main(argv)
+            check(f'main {argv}: bi chan truoc khi noi PLC', False, 'khong thoat')
+        except SystemExit as e:
+            check(f'main {argv}: bi chan truoc khi noi PLC', want in str(e.code), e.code)
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        rc = tr.main(['--mode', 'load', '--slot', '1', '--override', '0.25'])
+    check('main khong --real: chay thu gia lap dat, KHONG noi PLC that, tra 0', rc == 0 and 'CHAY THU GIA LAP: DAT' in buf.getvalue() and 'Chua noi PLC that' in buf.getvalue())
+    n = sum(RES)
+    print(f'\nKET LUAN: {n}/{len(RES)} dat')
+    return 0 if n == len(RES) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
