@@ -25,6 +25,7 @@ from qtpy import QtCore, QtGui, QtWidgets
 
 from gui.drive_window import DriveWindow
 from gui.ik_overlay import IKOverlay
+from gui.camera_console import CameraConsole
 from gui.operate import Operate
 from gui.preview import Preview
 from gui.pulse_sim import PulseSim
@@ -278,7 +279,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 kw = dict(line_width=3, lighting=False) if is_line else dict(opacity=op, smooth_shading=False)
                 self.work_area_actors.append(pl.add_mesh(m, color=color, name=name, pickable=False, **kw))
             top = work_area.corners(wc)
-            lab = self.cfg.from_world(np.column_stack([top, np.full(4, wc.fixture_h + wc.volume_h + 12.0)]))
+            lab = self.cfg.from_world(np.column_stack([top, np.full(4, work_area.draw_z(wc) + wc.volume_h + 12.0)]))
             self.work_area_actors.append(pl.add_point_labels(
                 lab, [f'V{k + 1}' for k in range(4)], text_color='#1b6f1b', font_size=12, bold=True, shape_color='white',
                 shape_opacity=0.7, show_points=False, always_visible=True, name='wa_labels', pickable=False, render=False))
@@ -851,8 +852,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------ bang dieu khien ----
     def _build_panel(self):
-        """Bang ben phai: 2 tab. 'MO PHONG 3D' (FK / IK / hien thi / gioi han) va 'PLC / THUC TE' (xung QD75 gia lap
-        + ket noi PLC that, tach rieng). Keo thanh chia de thu nho: chu thu nho theo be rong, qua nho thi co thanh cuon ngang."""
+        """Bang ben phai: 4 tab me (2026-12-22) MO PHONG (dong hoc / hien thi / QD75 gia lap / thay dao / khoan tu dong),
+        XEM TRUOC, CALIBRATION (gui/calib_panel.py), VAN HANH (ket noi PLC that / JOG / spindle / lenh CLI).
+        Keo thanh chia de thu nho: chu thu nho theo be rong, qua nho thi co thanh cuon ngang."""
         cfg = self.cfg
         tight = lambda lay: (lay.setContentsMargins(6, 4, 6, 4), lay.setSpacing(3))
 
@@ -918,6 +920,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     on_toggle=lambda on: [c.setEnabled(not self.cb_auto.isChecked()) for c in self.branch])
         v.addWidget(g_ik)
 
+        panel2, v2 = page()                                          # tab con MO PHONG > Hien thi: g_v + g_l
         g_v = QtWidgets.QGroupBox('Hiển thị / thao tác')
         h = QtWidgets.QGridLayout(g_v)
         tight(h)
@@ -989,7 +992,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tb.addWidget(self.theme_box, 1)
         h.addLayout(tb, 10, 0, 1, 3)
         collapsible(g_v, key='view')
-        v.addWidget(g_v)
+        v2.addWidget(g_v)
 
         g_l = QtWidgets.QGroupBox('Giới hạn / workspace')
         h = QtWidgets.QGridLayout(g_l)
@@ -1016,7 +1019,8 @@ class MainWindow(QtWidgets.QMainWindow):
         h.addWidget(self.cb_soft, 0, 0)
         h.addWidget(self.ws_box, 1, 0)
         collapsible(g_l, key='limits')
-        v.addWidget(g_l)
+        v2.addWidget(g_l)
+        v2.addStretch(1)
 
         g_i = QtWidgets.QGroupBox('Thông tin / nghiệm IK')
         il = QtWidgets.QVBoxLayout(g_i)
@@ -1035,37 +1039,134 @@ class MainWindow(QtWidgets.QMainWindow):
             v.setStretch(spacer, 0 if on else 1)
         collapsible(g_i, key='info', on_toggle=info_toggle)
 
+        # ---- 4 tab me (2026-12-22, ban cu: _backup/gui_cu_2026-12-22/): MO PHONG | XEM TRUOC | CALIBRATION | VAN HANH ----
+        def sub_tabs():
+            t = QtWidgets.QTabWidget()
+            t.setDocumentMode(True)
+            t.setMinimumWidth(0)
+            t.setUsesScrollButtons(True)
+            t.setElideMode(QtCore.Qt.ElideNone)
+            t.setStyleSheet('QTabBar::tab { padding: 3px 6px; font-weight: normal; color: #44546a; }'
+                            'QTabBar::tab:selected { color: #1f4e8c; border-bottom: 2px solid #2f6fd1; }')
+            return t
+
+        def wrapped(widget):
+            w, vl = page()
+            vl.addWidget(widget)
+            vl.addStretch(1)
+            return scrolled(w)
+
+        def mother(banner, color, body):
+            """Tab me: dai mau (GIA LAP xanh / THAT do) + noi dung (tab con hoac 1 trang)."""
+            w = QtWidgets.QWidget()
+            vl = QtWidgets.QVBoxLayout(w)
+            vl.setContentsMargins(0, 0, 0, 0)
+            vl.setSpacing(0)
+            lb = QtWidgets.QLabel(banner)
+            lb.setAlignment(QtCore.Qt.AlignCenter)
+            lb.setStyleSheet(f'background: {color}; color: white; font-weight: bold; padding: 2px')
+            vl.addWidget(lb)
+            vl.addWidget(body, 1)
+            return w
+
         tabs = ScaleTabs(PANEL_W)
         tabs.setDocumentMode(True)
         tabs.setMinimumWidth(0)
-        tabs.addTab(scrolled(panel), 'MÔ PHỎNG 3D')
+        SIM, REAL = '#2e7d32', '#b00020'
+
+        # 1. MO PHONG (khong PLC that)
         self.pulse = PulseSim(self)
-        pp, pv_ = page()
-        pv_.addWidget(self.pulse.build())
-        pv_.addStretch(1)
-        tabs.addTab(scrolled(pp), 'PLC / THỰC TẾ')
-        self.preview = Preview(self)                                 # xem truoc quy dao ptp_list truoc khi XAC NHAN o CLI
-        pw, pw_v = page()
-        pw_v.addWidget(self.preview.build())
-        pw_v.addStretch(1)
-        self.preview.page_widget = scrolled(pw)
+        self.operate = Operate(self)                                 # mo phong chu trinh thay khoan Gx -> Gy
+        self.cam_console = CameraConsole(self)                      # quy trinh khoan tu dong gia lap: 2 camera, nhat ky
+        t_sim = sub_tabs()
+        t_sim.addTab(scrolled(panel), '① Động học')
+        t_sim.addTab(scrolled(panel2), '② Hiển thị')
+        t_sim.addTab(wrapped(self.pulse._build_sim()), '③ QD75 giả lập')
+        t_sim.addTab(wrapped(self.operate.build()), '④ Thay dao')
+        t_sim.addTab(wrapped(self.cam_console.build()), '⑤ Khoan tự động')
+        tabs.addTab(mother('GIẢ LẬP · không nối PLC', SIM, t_sim), 'MÔ PHỎNG')
+
+        # 2. XEM TRUOC (quy dao ptp_list / calib --preview truoc khi XAC NHAN o CLI)
+        self.preview = Preview(self)
+        self.preview.page_widget = mother('XEM TRƯỚC · quỹ đạo sắp chạy, chưa gửi PLC', SIM, wrapped(self.preview.build()))
         tabs.addTab(self.preview.page_widget, 'XEM TRƯỚC')
+
+        # 3. CALIBRATION (calib.py qua stdin: gia lap hoac PLC that, dan diem, log quy dao da chinh)
+        from gui.calib_panel import CalibPanel
+        self.calib = CalibPanel(self)
+        tabs.addTab(mother('CALIBRATION · giả lập hoặc PLC thật (xác nhận 2 lần)', '#a45a00',
+                           self.calib.build(sub_tabs, page, scrolled)), 'CALIBRATION')
+
+        # 4. VAN HANH THUC TE (PLC that: doc xung / reset, jog, spindle)
+        from gui.jog_panel import JogPanel
+        from gui.spindle_test_panel import SpindleTestPanel
+        self.pulse.jogp = JogPanel(self.pulse)
+        self.pulse.spinp = SpindleTestPanel(self.pulse)
+        t_real = sub_tabs()
+        t_real.addTab(wrapped(self.pulse._build_real()), '① Kết nối PLC')
+        t_real.addTab(wrapped(self.pulse.jogp.build()), '② JOG')
+        t_real.addTab(wrapped(self.pulse.spinp.build()), '③ Spindle')
+        from gui.tool_change_panel import ToolChangePanel
+        self.toolp = ToolChangePanel(self)                           # chon mui + nap / nha / doi qua tool_cycle_run (that / gia lap)
+        t_real.addTab(wrapped(self.toolp.build()), '④ Thay mũi')
+        from gui.drill_panel import DrillPanel
+        self.drillp = DrillPanel(self)                               # keo tha diem khoan tren anh camera 2 -> drill_run (that / gia lap)
+        t_real.addTab(scrolled(self.drillp.build()), '⑤ Khoan')                  # cuon: khong ep be rong toi thieu len khung phai (thanh keo)
+        t_real.addTab(wrapped(self._real_cli_page()), '⑥ Lệnh CLI')
+        from gui import proc_console
+        esc = QtWidgets.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_Escape), self)
+        esc.setContext(QtCore.Qt.ApplicationShortcut)
+        esc.activated.connect(lambda: [r.stop_now() for r in proc_console.RUNNERS if r.running()])
+        tabs.addTab(mother('THỰC TẾ · PLC thật (1 kết nối MC)', REAL, t_real), 'VẬN HÀNH')
         tabs.tabBar().setExpanding(True)
-        self.operate = Operate(self)                                 # van hanh: mo phong chu trinh thay khoan Gx -> Gy
-        ow, ow_v = page()
-        ow_v.addWidget(self.operate.build())
-        ow_v.addStretch(1)
-        tabs.addTab(scrolled(ow), 'VẬN HÀNH')
-        tabs.setStyleSheet('QTabBar::tab { padding: 5px 4px; font-weight: bold; color: #44546a; background: #e6ebf3; '
-                           'border: 1px solid #c3cddd; border-bottom: none; }'
-                           'QTabBar::tab:selected { background: #ffffff; color: #1f4e8c; border-top: 3px solid #2f6fd1; }'
-                           'QTabBar::tab:!selected:hover { background: #f1f4f9; }'
-                           'QTabWidget::pane { border: 1px solid #c3cddd; top: -1px; }')
+        tabs.setObjectName('mainTabs')                               # style chi cho thanh tab me, khong lan sang tab con
+        tabs.setStyleSheet('QTabWidget#mainTabs > QTabBar::tab { padding: 5px 4px; font-weight: bold; color: #44546a; '
+                           'background: #e6ebf3; border: 1px solid #c3cddd; border-bottom: none; }'
+                           'QTabWidget#mainTabs > QTabBar::tab:selected { background: #ffffff; color: #1f4e8c; '
+                           'border-top: 3px solid #2f6fd1; }'
+                           'QTabWidget#mainTabs > QTabBar::tab:!selected:hover { background: #f1f4f9; }'
+                           'QTabWidget#mainTabs::pane { border: 1px solid #c3cddd; top: -1px; }')
         for cb in tabs.findChildren(QtWidgets.QComboBox):            # combo khong ep bo cuc rong theo muc dai nhat
             cb.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
             cb.setMinimumContentsLength(5)
         self.tabs = tabs
         return tabs
+
+    def _real_cli_page(self):
+        """VAN HANH > Lenh CLI: cac lenh chay THAT hien co (chi hien de copy; GUI KHONG chay --real)."""
+        w = QtWidgets.QWidget()
+        vl = QtWidgets.QVBoxLayout(w)
+        vl.setContentsMargins(4, 4, 4, 4)
+        cmds = [('Chạy danh sách điểm (có preview + xác nhận home, giới hạn mềm, override_max)',
+                 r'.venv\Scripts\python.exe plc_link\ptp_list.py --seq "P x,y,z; L x,y,z" --override 0.35 --real --confirm-home'),
+                ('Thay mũi: nạp lỗ G1, từng bước', r'.venv\Scripts\python.exe tools\tool_cycle_run.py --mode load --slot 1 '
+                 '--override 0.35 --real --confirm-home --step'),
+                ('Thay mũi: trả lỗ G2 rồi nạp lỗ G1', r'.venv\Scripts\python.exe tools\tool_cycle_run.py --mode swap --from-slot 2 '
+                 '--slot 1 --override 0.35 --real --confirm-home --step'),
+                ('Calibration nạp tại G2 (xem tab CALIBRATION)', r'.\calib.bat nap confirm --slot 2 --override 0.35 --real --confirm-home')]
+        mono = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont)
+        for title, cmd in cmds:
+            lb = QtWidgets.QLabel(title)
+            lb.setWordWrap(True)
+            ed = QtWidgets.QLineEdit(cmd)
+            ed.setReadOnly(True)
+            ed.setFont(mono)
+            ed.setCursorPosition(0)
+            b = QtWidgets.QPushButton('Copy')
+            b.clicked.connect(lambda _=False, c=cmd: QtWidgets.QApplication.clipboard().setText(c))
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(ed, 1)
+            row.addWidget(b)
+            vl.addWidget(lb)
+            vl.addLayout(row)
+        note = QtWidgets.QLabel('Chạy trong PowerShell tại PC_Code. GUI chỉ hiện lệnh, không gửi lệnh chạy thật. '
+                                'Không dùng plc_job.py cho máy thật (bỏ qua giới hạn mềm và override_max). '
+                                'PLC chỉ nhận 1 kết nối MC: ngắt "Kết nối PLC" của tab này trước khi chạy CLI '
+                                '(GUI vẫn nhận xung qua UDP). Chưa có ở GUI: camera thật, chạy job khoan tự động thật.')
+        note.setWordWrap(True)
+        note.setStyleSheet('color: #666; font-size: 11px')
+        vl.addWidget(note)
+        return w
 
     # ------------------------------------------------------------- cap nhat ----
     def set_badge(self, text, color):
@@ -1300,9 +1401,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status.showMessage(self.gpu)
 
     def closeEvent(self, e):
+        from gui import proc_console
+        if proc_console.real_busy():
+            r = QtWidgets.QMessageBox.question(
+                self, 'Đang chạy THẬT', 'Đang chạy trên máy THẬT. Đóng GUI sẽ gửi THOÁT (dừng spindle + 4 trục tại chỗ, '
+                'không về home). Vẫn đóng?')
+            if r != QtWidgets.QMessageBox.Yes:
+                e.ignore()
+                return
+        self.toolp.shutdown()
+        self.drillp.shutdown()
         self.preview.shutdown()
         self.operate.shutdown()
+        self.cam_console.shutdown()
         self.pulse.shutdown()
+        self.calib.shutdown()
         if self.drive_win:
             self.drive_win.close()
         self.plotter.close()

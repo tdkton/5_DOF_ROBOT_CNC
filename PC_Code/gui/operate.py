@@ -8,7 +8,7 @@ so sanh trang thai mong doi voi trang thai quan sat cua mo phong (co the chen lo
 Chua co camera / thi giac that: day KHONG phai nhan dang anh.
 Kieu "PTP": home->cho, cho->cho, ve home la PTP; xuong / len lo luon la duong thang dung.
 Kieu "Duong thang": MOI doan (ke ca home->cho va ve home) la duong thang Descartes.
-Quy dao do robot/planner.py + robot/tool_change.py lap (override co dinh 0.25, gioi han mem cua PC; mui khoan luon thang dung,
+Quy dao do robot/planner.py + robot/tool_change.py lap (override co dinh 0.35, gioi han mem cua PC; mui khoan luon thang dung,
 khong con tu the mui nam ngang). Thoi gian cho quay (dwell) la gia dinh de hien thi; spindle chua dieu khien duoc tu PLC (xem CLAUDE.md muc 2).
 Khong kiem va cham mesh o day (xem docs/ga_dao.md 6d); planner / ptp_list KHONG biet cot camera o (600, 0).
 """
@@ -28,7 +28,7 @@ from robot.kinematics import Robot
 
 from .widgets import collapsible
 
-OVERRIDE = 0.25                      # co dinh, theo CLAUDE.md muc 2
+OVERRIDE = 0.35                      # co dinh (2026-12-22 nang 0.25 -> 0.35 theo yeu cau)
 CLEAR_WARN = 50.0                    # mm, nguong canh bao khe ho robot - camera (nguoi dung dat 2026-11-29)
 SPEEDS = [0.5, 1, 2, 5, 10]
 COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6']        # G1..G4
@@ -139,10 +139,13 @@ class Operate(QtCore.QObject):
         self.chk_drill.setChecked(True)
         self.chk_return = QtWidgets.QCheckBox('Trả dao về đúng lỗ sau khi khoan (nhả: căn góc → ép → xoay ngược → nâng)')
         self.chk_return.setChecked(True)
-        self.cb_dia = QtWidgets.QComboBox()
-        for dia in (2.0, 2.5, 3.0, 3.5):
-            self.cb_dia.addItem(f'{dia:g} mm', dia)
-        self.cb_dia.setCurrentIndex(1)
+        self.cb_dia = QtWidgets.QComboBox()                              # chi hien thi: luon = mui cua "Dao can nap" ([drill_set] = drill_materials.yaml)
+        for k, dia in enumerate(vtool.load_diameters()):
+            self.cb_dia.addItem(f'G{k + 1}: {dia:g} mm', dia)
+        self.cb_dia.setEnabled(False)
+        self.cb_dia.setToolTip('Khoan thử dùng mũi đang gắn (dao vừa nạp): đường kính + chiều dài nhô ra theo drill_materials.yaml')
+        self.cb_new.currentIndexChanged.connect(lambda _i: self.cb_dia.setCurrentIndex(max(self.cb_new.currentData(), 0)))
+        self.cb_dia.setCurrentIndex(max(self.cb_new.currentData(), 0))
         for x in (self.chk_yaml, self.chk_drill, self.chk_return):
             x.setStyleSheet(small)
         self.chk_home = QtWidgets.QCheckBox('Về home ở cuối')
@@ -400,17 +403,20 @@ class Operate(QtCore.QObject):
 
         def drill_phase():
             nonlocal t_off
-            dia = self.cb_dia.currentData()
+            bit = vtool.tool_bit(held)                                   # mui dang gan (held = dao vua nap)
+            dia = bit.diameter_mm
             rpm, feed = yc.drill_params(dia)
             wa = work_area.load_cfg()
+            z_eef = wa.fixture_h + bit.protrusion_mm                     # planner dieu khien EEF = mat kep: cong phan mui nho ra
             plan0 = P.plan
             if feed is not None:
                 P.plan = dc_replace(plan0, feed=feed)
             try:
-                dwell(f'Khởi động spindle {rpm:g} v/ph (mũi {dia:g} mm)', 2, held, held, occ, occ, dt=yc.drilling.spin_up_s)
+                dwell(f'Khởi động spindle {rpm:g} v/ph (mũi G{held + 1} {dia:g} mm, nhô {bit.protrusion_mm:g} mm)', 2, held, held, occ, occ,
+                      dt=yc.drilling.spin_up_s)
                 spin_ref[0] = 2
                 for i, (x, y_) in enumerate(DRILL_HOLES, 1):
-                    ms, _ = P.hole(q, x, y_, wa.fixture_h, DRILL_DEPTH, i)
+                    ms, _ = P.hole(q, x, y_, z_eef, DRILL_DEPTH, i)
                     for m in ms:
                         if m.tr is None:
                             dwell(m.name, 2, held, held, occ, occ, dt=m.wait)

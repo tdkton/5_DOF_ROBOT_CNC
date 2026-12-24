@@ -6,6 +6,7 @@ Chi quay THUAN (chieu siet ren): quay nguoc o toc do khoan co the lam long mui /
 Logic + luong giu ket noi o plc_link/spindle_session.py (da kiem tren PLC gia lap: tools/test_spindle_session.py). CHUA thu tren thiet bi that.
 """
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -33,6 +34,12 @@ def _imports():
     return spindle_session
 
 
+def _robot_reset():
+    _imports()
+    import robot_reset
+    return robot_reset
+
+
 class SpindleTestPanel(QtCore.QObject):
     def __init__(self, pulse):
         super().__init__(pulse)
@@ -45,6 +52,11 @@ class SpindleTestPanel(QtCore.QObject):
         self.max_rpm = float(self.cfg.spindle.max_rpm)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
+        self.rr_thread = None
+        self.rr_out = None
+        self.rr_real = False
+        self.rr_timer = QtCore.QTimer(self)
+        self.rr_timer.timeout.connect(self._rr_poll)
 
     # ------------------------------------------------------------------ giao dien ----
     def build(self):
@@ -57,7 +69,7 @@ class SpindleTestPanel(QtCore.QObject):
         note = QtWidgets.QLabel(
             f'Nhập tốc độ 0 … {self.max_rpm:g} v/ph (= spindle.max_rpm trong config.yaml), bấm Chạy. Chỉ quay THUẬN (chiều siết ren). '
             'Muốn đổi tốc độ khi đang quay: spindle DỪNG rồi chạy lại ở tốc độ mới (không đổi nóng). Mặc định là MÔ PHỎNG.<br>'
-            '<b>PLC thật cần:</b> 08_P_SPINDLE đã nạp + RUN; servo đã Servo ON (PLC chưa có lệnh Servo ON); '
+            '<b>PLC thật cần:</b> P_SPINDL (08_P_SPINDLE) đã nạp + RUN; PLC tự bật Servo ON (Y021) khi M100 = 1 và không có lỗi chốt M139 (nút "Reset robot" xóa chốt); '
             'Pr.8 / Pr.31 của QD75MH4 ≥ tốc độ đơn vị/s hiện bên dưới (GUI không đọc được Pr.31); GX Works2 / ptp_list không giữ kết nối MC.')
         note.setWordWrap(True)
         note.setStyleSheet('font-size: 11px; font-weight: normal')
@@ -109,10 +121,16 @@ class SpindleTestPanel(QtCore.QObject):
         g.addWidget(self.b_run, 6, 0, 1, 2)
         g.addWidget(self.b_stop, 6, 2, 1, 1)
         g.addWidget(self.b_reset, 6, 3, 1, 1)
+        self.b_rreset = QtWidgets.QPushButton('Reset robot (xóa chốt lỗi M139)')
+        self.b_rreset.setToolTip('Gửi 1 lệnh RESET robot (D320 = 4) tới PLC rồi đọc lại M120..M128, M139, Y021, Md.26. Chỉ xóa chốt lỗi, KHÔNG chuyển động. '
+                                 'Từ chối nếu M110 / M111 chưa = 1 (ép bằng Device Test) hoặc robot đang chạy quỹ đạo. '
+                                 'Theo ô "Gửi xuống PLC THẬT" ở trên: tắt = PLC giả, bật = PLC thật (hỏi gõ XAC NHAN).')
+        self.b_rreset.clicked.connect(self.robot_reset_clicked)
+        g.addWidget(self.b_rreset, 7, 0, 1, 4)
         self.lbl = QtWidgets.QLabel('Chưa chạy.')
         self.lbl.setWordWrap(True)
         self.lbl.setStyleSheet(GREY)
-        g.addWidget(self.lbl, 7, 0, 1, 4)
+        g.addWidget(self.lbl, 8, 0, 1, 4)
         self.sp.valueChanged.connect(self._sp_changed)
         self.slider.valueChanged.connect(lambda v: self.sp.setValue(v))
         self._sp_changed(self.sp.value())
@@ -248,6 +266,67 @@ class SpindleTestPanel(QtCore.QObject):
                                                  'Gửi RESET tới 08_P_SPINDLE trên PLC THẬT. Gõ XAC NHAN để chạy:')
         return ok and txt.strip() == 'XAC NHAN'
 
+    # ------------------------------------------------------------------ reset robot ----
+    def robot_reset_clicked(self):
+        if self.rr_thread is not None and self.rr_thread.is_alive():
+            return
+        if self.active():
+            return self._alarm('đang có phiên spindle giữ kết nối PLC: bấm ■ DỪNG trước (PLC chỉ cho 1 kết nối MC).')
+        real = self.chk_real.isChecked()
+        if real:
+            jp = getattr(self.p, 'jogp', None)
+            if self.p.live or (jp is not None and jp._busy()):
+                return self._alarm('đang giữ kết nối MC bởi chế độ theo dõi / JOG: tắt nó trước (PLC chỉ cho 1 kết nối).')
+            txt, ok = QtWidgets.QInputDialog.getText(
+                self.win, 'RESET ROBOT TRÊN PLC THẬT',
+                'Gửi 1 lệnh RESET robot (D320 = 4) tới PLC THẬT để xóa chốt lỗi E-stop / cửa / alarm / M139. Không chuyển động trục.\n'
+                'Chỉ làm khi nguyên nhân đã hết (M110, M111 đã ép = 1). Gõ XAC NHAN để gửi:')
+            if not (ok and txt.strip() == 'XAC NHAN'):
+                self.lbl.setText('Đã hủy (không gõ XAC NHAN).')
+                self.lbl.setStyleSheet(GREY)
+                return
+        rr = _robot_reset()
+        opener = self._open_real if real else self._open_fake
+        out = {'done': False, 'res': None, 'err': None}
+
+        def work():
+            close = None
+            try:
+                link, close = opener()
+                out['res'] = rr.reset_robot(link)
+            except Exception as e:                                    # noqa: BLE001
+                out['err'] = f'{type(e).__name__}: {e}'
+            finally:
+                try:
+                    if close:
+                        close()
+                except Exception:                                     # noqa: BLE001
+                    pass
+                out['done'] = True
+        self.rr_out, self.rr_real = out, real
+        self.rr_thread = threading.Thread(target=work, daemon=True)
+        self.rr_thread.start()
+        self.b_rreset.setEnabled(False)
+        self.lbl.setText('Đang nối PLC thật và gửi RESET robot...' if real else 'Mô phỏng: gửi RESET robot tới PLC giả...')
+        self.lbl.setStyleSheet(RED if real else GREY)
+        self.rr_timer.start(100)
+
+    def _rr_poll(self):
+        out = self.rr_out
+        if out is None or not out['done']:
+            return
+        self.rr_timer.stop()
+        self.b_rreset.setEnabled(True)
+        src = 'PLC THẬT' if self.rr_real else 'MÔ PHỎNG'
+        if out['err']:
+            self.lbl.setText(f'[{src}] LỖI khi reset robot: {out["err"]}')
+            self.lbl.setStyleSheet(RED)
+            return
+        res = out['res']
+        rr = _robot_reset()
+        self.lbl.setText(f'[{src}] {res["msg"]}\n' + rr.format_state(res['after']))
+        self.lbl.setStyleSheet(GREEN if res['ok'] else RED)
+
     # ------------------------------------------------------------------ cap nhat ----
     def _tick(self):
         s = self.sess.snapshot() if self.sess is not None else None
@@ -287,6 +366,9 @@ class SpindleTestPanel(QtCore.QObject):
     def shutdown(self):
         """Dong cua so / thoat: neu con phien thi DUNG spindle roi ngat (cho toi 20 s)."""
         self.timer.stop()
+        self.rr_timer.stop()
+        if self.rr_thread is not None and self.rr_thread.is_alive():
+            self.rr_thread.join(5.0)
         if self.sess is not None and self.sess.is_alive():
             self.sess.request_stop()
             self.sess.join(20.0)

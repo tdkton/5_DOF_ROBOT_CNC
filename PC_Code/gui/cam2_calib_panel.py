@@ -61,8 +61,8 @@ Thiếu cái nào: dán lại / chỉnh đèn / lau ống kính rồi chụp l�
 <li><b>Từ giờ tới hết bước 4: KHÔNG chạm vào camera, cột, gá, giấy marker.</b></li></ol>""",
     """<b>Bước 3 – Robot chạm từng marker</b> (wizard tự chọn id 0 → 11; bấm dòng trong bảng để chọn id khác)<ol>
 <li>Nhập <b>Độ nhô chốt</b> (mm) ở ô bên dưới.</li>
-<li>Khung <b>Đưa robot tới</b>: bấm 1 lần ở mô phỏng để xem đường đi, rồi bật <b>Gửi xuống PLC THẬT</b> ở tab JOG và bấm lại
-→ đầu chốt lên cách mặt gá 10 cm (hỏi XAC NHAN). Không kiểm va chạm cột camera.</li>
+<li>Khung <b>Đưa robot tới</b>: bấm 1 lần ở mô phỏng để xem đường đi, rồi tích <b>Robot THẬT</b> ngay trong khung (cùng ô
+"Gửi xuống PLC THẬT" ở tab JOG) và bấm lại → đầu chốt lên cách mặt gá 10 cm (hỏi XAC NHAN, cần D325 = 3). Không kiểm va chạm cột camera.</li>
 <li>Bấm <b>→ Mở tab JOG</b>. Với marker có <span style="color:#f9a825"><b>vòng vàng</b></span> trên ảnh:
 JOG X, Y tới trên tâm dấu +; hạ Z <b>10 → 2 → 0,2 mm</b> (luôn đi −Z) tới khi đầu chốt <b>cách giấy 0,2–1 mm, chưa chạm</b>;
 chỉnh X, Y bước 0,2 mm cho đầu chốt <b>trúng tâm +</b> (nhìn từ 2 phía vuông góc).</li>
@@ -122,6 +122,7 @@ class Cam2CalibPanel(QtCore.QObject):
         self.mode = 'real'
         self.cur_id = None
         self.ov = []
+        self.ov_wa, self.wa_ctx, self.wa_k = [], None, 0          # lop ve vung lam viec tren ga (plate.py)
         self.cam_ok = False
         self.errs = {}
         self.live, self.live_n, self.live_k = None, -1, 0
@@ -171,6 +172,12 @@ class Cam2CalibPanel(QtCore.QObject):
         self.b_live.setCheckable(True)
         self.b_live.toggled.connect(self.toggle_live)
         hb.addWidget(self.b_live, 2, 0, 1, 2)
+        self.cb_wa = QtWidgets.QCheckBox('Vẽ vùng làm việc lên gá trắng')
+        self.cb_wa.setToolTip('Tìm mặt gá trắng 400x200 có 4 kẹp tím ở góc, vẽ vùng robot với tới (xanh), lề an toàn (cam đứt) '
+                              'và 12 ô gợi ý dán marker chạm (xanh dương). Chưa hiệu chuẩn robot-camera: ƯỚC LƯỢNG theo gá, '
+                              'giả định gá đặt đúng vị trí CAD (tâm X 0, Y 390).')
+        self.cb_wa.toggled.connect(self._wa_toggled)
+        hb.addWidget(self.cb_wa, 3, 0, 1, 2)
         for i in range(hb.count()):                             # nut co lai duoc khi keo hep (chu bi cat, khong khoa splitter)
             b = hb.itemAt(i).widget()
             b.setMinimumWidth(30)
@@ -178,6 +185,12 @@ class Cam2CalibPanel(QtCore.QObject):
         self.lbl_img.setMinimumWidth(0)
         self.lbl_img.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         lv.addLayout(hb)
+        self.lbl_wa = QtWidgets.QLabel('')
+        self.lbl_wa.setWordWrap(True)
+        self.lbl_wa.setMinimumWidth(0)
+        self.lbl_wa.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        self.lbl_wa.setVisible(False)
+        lv.addWidget(self.lbl_wa)
         sp.addWidget(left)
 
         # phai: chia doc keo tha duoc (trang thai + buoc | huong dan | thao tac | log), moi phan tu cuon
@@ -397,14 +410,88 @@ class Cam2CalibPanel(QtCore.QObject):
             g.addWidget(s, 1, i)
         h = QtWidgets.QHBoxLayout()
         self.b_goto = self._btn('Đưa robot tới', self.goto_above, '#6a1b9a',
-                                'Nâng thẳng lên (nếu đang thấp hơn) rồi PTP tới điểm. PLC thật chỉ khi ô "Gửi xuống PLC THẬT" ở tab JOG đang bật '
+                                'Nâng thẳng lên (nếu đang thấp hơn) rồi PTP tới điểm. PLC thật chỉ khi ô "Robot THẬT" bên dưới đang bật '
                                 '(hỏi XAC NHAN, cần D325 = 3). Không kiểm va chạm cột camera.')
         h.addWidget(self.b_goto)
+        h.addWidget(self._btn('Về HOME', self.go_home, '#37474f',
+                              'Nâng thẳng tới độ cao "Cao trên mặt gá" (nếu đang thấp hơn) rồi PTP về HOME (mọi khớp = 0). '
+                              'Mô phỏng / robot THẬT theo ô bên dưới (hỏi XAC NHAN, cần D325 = 3). Không kiểm va chạm cột camera.'))
         h.addWidget(self._btn('Lấy X, Y từ ô X, Y ở trên', lambda: (self.sp_gx.setValue(self.sp_x.value()), self.sp_gy.setValue(self.sp_y.value()))))
         g.addLayout(h, 2, 0, 1, 4)
+        self.chk_real = QtWidgets.QCheckBox('Robot THẬT: gửi lệnh xuống PLC (nguy hiểm: robot chuyển động thật)')
+        self.chk_real.setStyleSheet('color:#a00000; font-weight:bold')
+        self.chk_real.setToolTip('Chính là ô "Gửi xuống PLC THẬT" ở VẬN HÀNH › JOG (đồng bộ 2 chiều): "Đưa robot tới" và JOG '
+                                 'gửi xuống PLC thật, mỗi lần hỏi gõ XAC NHAN, cần D325 = 3. PLC chỉ 1 kết nối MC: '
+                                 'đóng GX Works / MR Configurator2, tắt "Theo dõi PLC thật".')
+        self.chk_real.toggled.connect(self._real_req)
+        g.addWidget(self.chk_real, 3, 0, 1, 3)
+        self.b_home = self._btn('Xác nhận gốc', self.confirm_home, '#b00020',
+                                'Báo D325 = 1 (chưa xác nhận gốc): robot đang ở GỐC thì bấm, gõ XAC NHAN. Chỉ gửi CONFIRM, robot không chạy. '
+                                'Cùng nút ở VẬN HÀNH › JOG.')
+        g.addWidget(self.b_home, 3, 3)
         self.lbl_goto = self._res()
-        g.addWidget(self.lbl_goto, 3, 0, 1, 4)
+        g.addWidget(self.lbl_goto, 4, 0, 1, 4)
+        QtCore.QTimer.singleShot(0, self._link_real)          # tab JOG tao sau tab CALIBRATION
         return box
+
+    # ---- robot that (dung chung o chk_real cua JogPanel: giu nguyen cac chan an toan cua JOG)
+    def _jogp(self):
+        return getattr(getattr(self.win, 'pulse', None), 'jogp', None)
+
+    def _link_real(self):
+        jp = self._jogp()
+        if jp is None:
+            return
+        jp.chk_real.toggled.connect(self._real_sync)
+        self._real_sync()
+
+    def _real_sync(self, *_):
+        jp = self._jogp()
+        on = bool(jp is not None and jp.chk_real.isChecked())
+        self.chk_real.blockSignals(True)
+        self.chk_real.setChecked(on)
+        self.chk_real.blockSignals(False)
+
+    def confirm_home(self):
+        jp = self._jogp()
+        if jp is None:
+            return
+        if not jp.chk_real.isChecked():
+            QtWidgets.QMessageBox.information(self.win, 'Xác nhận gốc', 'Tích ô "Robot THẬT" trước (xác nhận gốc nói chuyện với PLC thật).')
+            return
+        ok, msg = jp.confirm_home_real(self.win)
+        self.say(f'Xác nhận gốc: {msg}')
+        self.lbl_goto.setText(f'<span style="color:{GREEN if ok else RED}">{msg}</span>')
+
+    def _real_req(self, on):
+        jp = self._jogp()
+        try:
+            if jp is None:
+                QtWidgets.QMessageBox.information(self.win, 'Robot thật', 'Chưa có tab VẬN HÀNH › JOG.')
+                return
+            if not on:
+                jp.chk_real.setChecked(False)
+                return
+            if self.mode == 'tap':
+                QtWidgets.QMessageBox.warning(self.win, 'Robot thật', 'Đang dùng ẢNH TẬP (giả lập): chụp ảnh camera 2 thật trước.')
+                return
+            if not jp.chk_real.isEnabled():
+                QtWidgets.QMessageBox.warning(self.win, 'Robot thật', 'Ô PLC thật ở JOG đang bị khóa (đang chạy calib / JOG / việc khác giữ kết nối MC).')
+                return
+            if QtWidgets.QMessageBox.warning(
+                    self.win, 'Robot THẬT',
+                    'Bật chế độ robot THẬT cho Camera 2 (và tab JOG)?\n\n'
+                    '- Servo không có alarm (xem MR Configurator2), gốc đã xác nhận (D325 = 3).\n'
+                    '- Đóng GX Works / MR Configurator2, tắt "Theo dõi PLC thật" (PLC chỉ 1 kết nối MC).\n'
+                    '- Spindle tắt, không ai trong vùng robot, tay cạnh nút dừng khẩn.\n'
+                    '- Không kiểm va chạm cột camera / gá / dây.\n\n'
+                    'Mỗi lần chạy vẫn hỏi gõ XAC NHAN.',
+                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
+                return
+            jp.chk_real.setChecked(True)                         # cac kiem tra cua JOG (ket noi MC dang bi giu...) chay o day
+            self.say('Robot THẬT: bật' if jp.chk_real.isChecked() else 'Robot THẬT: không bật được (xem thông báo ở tab JOG).')
+        finally:
+            self._real_sync()
 
     def goto_above(self):
         jp = getattr(getattr(self.win, 'pulse', None), 'jogp', None)
@@ -415,9 +502,10 @@ class Cam2CalibPanel(QtCore.QObject):
         p = [self.sp_gx.value(), self.sp_gy.value(), z_tip + self.sp_pin.value()]     # Z mat kep = Z dau chot + do nho
         real = jp.chk_real.isChecked()
         if self.mode == 'tap' and real:
-            self.lbl_goto.setText(f'<span style="color:{RED}">Đang dùng ảnh tập: tắt "Gửi xuống PLC THẬT" ở JOG trước.</span>')
+            self.lbl_goto.setText(f'<span style="color:{RED}">Đang dùng ảnh tập: tắt ô "Robot THẬT" trước.</span>')
             return
-        err = jp.goto_point(p, f'(đầu chốt cao {self.sp_gh.value():g} mm trên mặt gá)')
+        err = jp.check_target(p[0], p[1], z_tip, self.sp_gplate.value(), self.win, 'đầu chốt')
+        err = err or jp.goto_point(p, f'(đầu chốt cao {self.sp_gh.value():g} mm trên mặt gá)')
         mode = 'PLC THẬT' if real else 'mô phỏng'
         if err:
             self.lbl_goto.setText(f'<span style="color:{RED}">Không đi được ({mode}): {err}</span>')
@@ -425,6 +513,36 @@ class Cam2CalibPanel(QtCore.QObject):
             self.lbl_goto.setText(f'<span style="color:{GREEN}">Đang đi tới X {p[0]:.1f}, Y {p[1]:.1f}, Z mặt kẹp {p[2]:.1f} mm '
                                   f'(đầu chốt z {z_tip:.1f}) · {mode}. Xong thì mở tab JOG, hạ dần.</span>')
         self.say(f'Đưa robot tới ({p[0]:.1f}, {p[1]:.1f}, {p[2]:.1f}) [{mode}]: {err or "bắt đầu"}')
+        if real and not err and jp._busy():
+            jp.job.done.connect(self._goto_real_done)         # ket qua chay that (loi PLC / D325...) hien ca o day
+
+    def go_home(self):
+        jp = self._jogp()
+        if jp is None:
+            self.lbl_goto.setText(f'<span style="color:{RED}">Chưa có tab JOG (VẬN HÀNH).</span>')
+            return
+        real = jp.chk_real.isChecked()
+        if self.mode == 'tap' and real:
+            self.lbl_goto.setText(f'<span style="color:{RED}">Đang dùng ảnh tập: tắt ô "Robot THẬT" trước.</span>')
+            return
+        z_lift = self.sp_gplate.value() + self.sp_gh.value() + self.sp_pin.value()      # z mat kep
+        err = jp.goto_home(z_lift)
+        mode = 'PLC THẬT' if real else 'mô phỏng'
+        if err:
+            self.lbl_goto.setText(f'<span style="color:{RED}">Không về HOME được ({mode}): {err}</span>')
+        else:
+            self.lbl_goto.setText(f'<span style="color:{GREEN}">Đang về HOME (nâng tới z mặt kẹp {z_lift:.0f} nếu thấp hơn) · {mode}.</span>')
+            if real and jp._busy():
+                jp.job.done.connect(self._goto_real_done)
+        self.say(f'Về HOME [{mode}]: {err or "bắt đầu"}')
+
+    def _goto_real_done(self, q, err):
+        if err is not None:
+            self.lbl_goto.setText(f'<span style="color:{RED}"><b>Robot THẬT không chạy / dừng:</b> {err}</span>')
+            self.say(f'Robot THẬT LỖI: {err}')
+        else:
+            self.lbl_goto.setText(f'<span style="color:{GREEN}">Robot THẬT chạy xong (Đưa robot tới: mở tab JOG, hạ dần).</span>')
+            self.say('Robot THẬT: xong')
 
     # ---- buoc 4
     def _p4(self):
@@ -498,6 +616,7 @@ class Cam2CalibPanel(QtCore.QObject):
         self.b_truth.setVisible(truth is not None)
         self._set_img_label()
         self._overlay()
+        self._wa_draw(img)
 
     def _set_img_label(self):
         img, kind = self.img, self.kind
@@ -584,6 +703,93 @@ class Cam2CalibPanel(QtCore.QObject):
             it = self.view.scene().addLine(a + 0.5, b + 0.5, c + 0.5, d + 0.5, pen)
             it.setZValue(9)
             self.ov.append(it)
+
+    # ---- lop vung lam viec tren ga trang (robot/cam2/plate.py)
+    def _clear_wa(self):
+        for it in self.ov_wa:
+            self.view.scene().removeItem(it)
+        self.ov_wa = []
+
+    def _wa_path(self, pts, color, width=2, fill=None, dash=False, closed=True):
+        path = QtGui.QPainterPath()
+        path.moveTo(*pts[0])
+        for x, y in pts[1:]:
+            path.lineTo(x, y)
+        if closed:
+            path.closeSubpath()
+        pen = QtGui.QPen(QtGui.QColor(color), width)
+        pen.setCosmetic(True)
+        if dash:
+            pen.setStyle(QtCore.Qt.DashLine)
+        it = self.view.scene().addPath(path, pen, QtGui.QBrush(QtGui.QColor(fill)) if fill else QtGui.QBrush())
+        it.setZValue(6)
+        self.ov_wa.append(it)
+
+    def _wa_toggled(self, on):
+        self.lbl_wa.setVisible(on)
+        self.wa_ctx = None                                       # doc lai cau hinh / intrinsics moi lan bat
+        if not on:
+            self._clear_wa()
+            self.lbl_wa.setText('')
+            return
+        if self.live is None and self.img is not None:
+            self._wa_draw(self.img)
+        elif self.live is None:
+            self.lbl_wa.setText('Chụp / mở ảnh hoặc bật xem trực tiếp để vẽ vùng làm việc.')
+
+    def _wa_draw(self, img, keep_old=False):
+        """Tim ga trong anh, ve vung lam viec (pixel anh, da tinh meo ong kinh). keep_old: giu lop cu neu khung nay khong tim thay."""
+        if not self.cb_wa.isChecked() or img is None:
+            return
+        from robot.cam2 import plate as pl
+        try:
+            if self.wa_ctx is None:
+                pc = pl.load_plate_cfg()
+                self.wa_ctx = (pc, pl.load_intrinsics(), pl.work_polys(pc))
+            pc, intr, pg = self.wa_ctx
+            res = pl.find_plate(img, intr, pc)
+            proj, srcn = pl.projector(res)
+        except Exception as e:                                   # noqa: BLE001
+            self._clear_wa()
+            self.lbl_wa.setText(f'Vùng làm việc: lỗi {type(e).__name__}: {e}')
+            self.lbl_wa.setStyleSheet(f'color:{RED}')
+            return
+        if proj is None:
+            if not (keep_old and self.ov_wa):
+                self._clear_wa()
+            self.lbl_wa.setText(f'Không vẽ được vùng làm việc: {res.msg}' + (' (đang giữ hình cũ)' if keep_old and self.ov_wa else ''))
+            self.lbl_wa.setStyleSheet(f'color:{AMBER}; font-weight:bold')
+            return
+        self._clear_wa()
+        if res.ok and res.corners_px is not None:
+            self._wa_path(res.corners_px.tolist(), '#e040fb', 2)
+        if len(pg['area']):
+            self._wa_path(proj(pl.densify(pg['area'])).tolist(), '#1b8f1b', 3, fill=QtGui.QColor(60, 200, 60, 80))
+        if pg.get('inner') is not None and len(pg['inner']):
+            self._wa_path(proj(pl.densify(pg['inner'], 3.0)).tolist(), '#ff9800', 2, dash=True)
+        for k, (x, y) in enumerate(pg['suggest']):
+            sq = [[x - 19, y - 19], [x + 19, y - 19], [x + 19, y + 19], [x - 19, y + 19]]
+            self._wa_path(proj(pl.densify(sq, 4)).tolist(), '#1565c0', 2)
+            c = proj([[x, y]])[0]
+            t = self.view.scene().addSimpleText(str(k))
+            t.setBrush(QtGui.QColor('#1565c0'))
+            fnt = t.font()
+            fnt.setBold(True)
+            fnt.setPointSize(14)
+            t.setFont(fnt)
+            t.setPos(c[0] + 20, c[1] - 40)
+            t.setZValue(6)
+            self.ov_wa.append(t)
+        if srcn == 'calib':
+            txt = 'Vùng làm việc theo HIỆU CHUẨN robot–camera (bước 4).'
+        else:
+            txt = (f'Vùng làm việc ƯỚC LƯỢNG theo gá (giả định gá đúng vị trí CAD) · kẹp tím {res.purple}/4 · '
+                   f'cam cao {res.cam_height_mm:.0f} mm trên mặt gá · nghiêng {res.tilt_deg:.1f}° · {res.mm_per_px:.2f} mm/px · '
+                   f'khớp {res.fit_px:.1f} px')
+        if res.msg and srcn == 'calib':
+            txt += f' · gá: {res.msg}'
+        self.lbl_wa.setText('▦ ' + txt)
+        self.lbl_wa.setStyleSheet(f'color:{GREEN}')
 
     def _overlay(self):
         self._clear_ov()
@@ -694,12 +900,14 @@ class Cam2CalibPanel(QtCore.QObject):
         if msg:
             self.say(msg)
         self._clear_ov()
+        self._clear_wa()
         if not restore:
             return
         if self.img is not None:                                 # tra lai anh tinh (dung de tim marker / bam chon)
             self.view.set_image(self.img)
             self._set_img_label()
             self._overlay()
+            self._wa_draw(self.img)
         else:
             self.lbl_img.setText('Chưa có ảnh')
 
@@ -736,6 +944,8 @@ class Cam2CalibPanel(QtCore.QObject):
             sh = src.sharpness(f, self.cc.dictionary)[0]
             self.lbl_img.setText(f'● TRỰC TIẾP · {w}x{h} · {len(det)} marker {sorted(det)} · nét {sh:.0f}')
             self.lbl_img.setStyleSheet('color:#c62828; font-weight:bold')
+        if self.cb_wa.isChecked() and self.live_k % 10 == 2:      # tim ga ~2 lan/giay (~60 ms moi lan)
+            self._wa_draw(f, keep_old=True)
 
     def find_cam(self):
         self.stop_live()
@@ -1055,6 +1265,7 @@ class Cam2CalibPanel(QtCore.QObject):
             f'Sai số chiếu lại {rep["reproj_px"]:.2f} px · khớp max {rep["fit_mm"]["max"]:.2f} mm<br>'
             + (f'<b>Kiểm tra: rms {hm["rms"]:.2f} mm · max {hm["max"]:.2f} mm</b> (ngưỡng {self.cc.max_error_mm:g})<br>' if hm else
                'Không có điểm kiểm tra (cần ≥ 9 cặp)<br>')
+            + self._model_line(rep)
             + f'Mặt gá z {rep["plate_z"]:.2f} mm · {rep["mm_per_px"]:.2f} mm/px · bù affine {"có" if rep["affine"] else "không"} · {note}'
             + f'<br>Lưu: {where}')
         self.say(f'Tính: {"ĐẠT" if ok else "KHÔNG ĐẠT"}, kiểm tra max {hm["max"] if hm else float("nan"):.2f} mm → {where}')
@@ -1064,6 +1275,24 @@ class Cam2CalibPanel(QtCore.QObject):
         self._refresh_state()
         if ok and not practice:
             self._reload_drill()
+
+    @staticmethod
+    def _model_line(rep):
+        """Dong so sanh 2 mo hinh: PHANG (homography mat ga + thi sai) va KHONG GIAN (PnP)."""
+        def hm(r):
+            h = r.get('holdout_mm') or r.get('fit_mm')
+            return f'{h["max"]:.2f}' if h else '?'
+        txt = 'Mô hình: <b>' + ('PHẲNG (homography mặt gá + thị sai)' if rep.get('model') == 'plane' else 'KHÔNG GIAN (PnP)') + '</b>'
+        if 'plane' in rep and 'pose' in rep:
+            txt += f' · kiểm tra max: phẳng {hm(rep["plane"])} / không gian {hm(rep["pose"])} mm'
+        if rep.get('model') == 'plane':
+            txt += f' · camera cao {rep.get("cam_height_mm", float("nan")):.0f} mm trên mặt gá'
+            if rep.get('mirror'):
+                txt += (' · <b style="color:#ef6c00">hệ X robot bị GƯƠNG so với camera</b> '
+                        '(kiểm tra chiều trục X / J1 của robot)')
+        elif rep.get('plane_error'):
+            txt += f' · phẳng lỗi: {rep["plane_error"]}'
+        return txt + '<br>'
 
     def _reload_drill(self):
         dp = getattr(self.win, 'drillp', None)

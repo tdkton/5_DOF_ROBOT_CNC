@@ -114,6 +114,7 @@ class Preview(QtCore.QObject):
         self.data = d
         self.tip_cad = w.cfg.from_world(d['tip'])
         self._draw()
+        self.set_trail()
         meta = d['meta']
         n = len(d['t'])
         self.sl.blockSignals(True)
@@ -129,10 +130,41 @@ class Preview(QtCore.QObject):
         if meta['id'] != self.seen_id and fresh:
             self.seen_id = meta['id']
             tabs, page = getattr(w, 'tabs', None), getattr(self, 'page_widget', None)
-            if tabs is not None and page is not None:
+            if tabs is not None and page is not None and not getattr(w, 'hold_tab', False):   # dang chay CLI tu GUI: giu tab lenh
                 tabs.setCurrentWidget(page)
             w.status.showMessage(f'Có quỹ đạo xem trước mới, id {meta["id"]}: xem rồi mới xác nhận ở CLI', 8000)
         self.seen_id = meta['id']
+
+    def set_trail(self):
+        """Vet mui dao (trail cua khung 3D) = duong mui dao cua quy dao gia lap moi nhat (CALIBRATION / VAN HANH / ptp_list)."""
+        w, tip = self.win, self.tip_cad
+        if tip is None or len(tip) < 2 or not hasattr(w, 'trail_mesh'):
+            return
+        if not w.cb_trail.isChecked():
+            w.cb_trail.setChecked(True)                        # toggled -> _clear_trail, ve lai ngay sau
+        w.trail = [np.asarray(p, float).copy() for p in tip]
+        w.trail_mesh.copy_from(pv.lines_from_points(np.asarray(tip, float)))
+        w.plotter.render()
+
+    def show_if_new(self, mtime0):
+        """Goi khi mot lan chay GIA LAP tu GUI ket thuc: neu file xem truoc da doi so voi mtime0 -> nap, mo tab XEM TRUOC.
+        -> True neu da mo."""
+        m = self.io.mtime_ns()
+        if m is None or m == mtime0:
+            return False
+        if m != self.mtime:
+            try:
+                d = self.io.read()
+            except Exception:                                  # noqa: BLE001
+                return False
+            self.mtime = m
+            self.load(d)
+        else:
+            self.set_trail()
+        tabs, page = getattr(self.win, 'tabs', None), getattr(self, 'page_widget', None)
+        if tabs is not None and page is not None:
+            tabs.setCurrentWidget(page)
+        return True
 
     def _text(self, meta):
         lo, hi = meta.get('soft_min_deg', []), meta.get('soft_max_deg', [])

@@ -297,6 +297,23 @@ class DepthDialog(QtWidgets.QDialog):
             + ('<br><b style="color:#c62828">' + '<br>'.join(bad) + '</b>' if bad else ''))
 
 
+class _WpJob(QtCore.QThread):
+    """Chay workpiece.detect o luong nen (~0,5 s / anh 1920x1080) de khong dung anh truc tiep."""
+    done = QtCore.Signal(object, object, str)            # WpResult, anh, nguon ('live' / 'still')
+
+    def __init__(self, img, src, parent=None):
+        super().__init__(parent)
+        self.img, self.src = img, src
+
+    def run(self):
+        from robot.cam2 import workpiece as wp
+        try:
+            r = wp.detect(self.img)
+        except Exception as e:                                       # noqa: BLE001
+            r = wp.WpResult(False, f'{type(e).__name__}: {e}')
+        self.done.emit(r, self.img, self.src)
+
+
 # ------------------------------------------------------------------ panel ----
 class DrillPanel(QtCore.QObject):
     COLS = ['#', 'Mũi', 'u (px)', 'v (px)', 'X (mm)', 'Y (mm)', 'Độ sâu', 'Nhô (mm)', 'Đáy z', 'n (v/ph)', 'F (mm/ph)', 'Trạng thái']
@@ -310,6 +327,14 @@ class DrillPanel(QtCore.QObject):
         self.model = None
         self.img_scale = 1.0              # model.W / rong anh
         self.region_item = None
+        self.img_kind = 'none'            # none / sim / file / real (anh chup giu) / live
+        self.frame = None                 # anh tinh dang hien (BGR) - anh chup that dung cho job
+        self.live, self.live_n, self.live_resume = None, -1, False
+        self.t_live = QtCore.QTimer(self)
+        self.t_live.timeout.connect(self._live_tick)
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.stop_live)
 
     # -------------------------------------------------------------- dung giao dien
     def build(self):
@@ -339,14 +364,24 @@ class DrillPanel(QtCore.QObject):
         self.view.hover.connect(self._hover)
         self.view.menu.connect(self._menu)
         self.view.scene().selectionChanged.connect(self._scene_sel)
+        self.view.installEventFilter(self)               # vao tab: tu mo camera that; roi tab: nha camera
         lv.addWidget(self.view, 1)
+        self.lbl_src = QtWidgets.QLabel('–')
+        lv.addWidget(self.lbl_src)
         self.lbl_hover = QtWidgets.QLabel('–')
         self.lbl_hover.setStyleSheet('font-family: Consolas, monospace')
         lv.addWidget(self.lbl_hover)
         src = QtWidgets.QHBoxLayout()
+        self.b_live = self._btn('▶ Xem trực tiếp', None, '#00695c',
+                                tip='Camera 2 THẬT (cam2_config.yaml camera.index, khóa nét / sáng, MJPG). Tự tắt khi rời tab.')
+        self.b_live.setCheckable(True)
+        self.b_live.toggled.connect(self.toggle_live)
+        src.addWidget(self.b_live)
+        src.addWidget(self._btn('📷 Chụp camera 2', self.grab_real, '#1565c0',
+                                tip='Lấy ảnh camera THẬT (trung bình average_frames khung) và GIỮ ảnh để đặt điểm khoan.\n'
+                                    'Sau khi chụp KHÔNG xê dịch phôi.'))
         src.addWidget(self._btn('Ảnh giả lập', self.load_sim))
         src.addWidget(self._btn('Mở ảnh…', self.open_image))
-        src.addWidget(self._btn('Chụp camera 2', self.grab_real, tip='Mở camera THẬT (cam2_config.yaml camera.index). Chưa thử trên máy.'))
         src.addWidget(self._btn('Vừa khung', lambda: self.view.fitInView(self.view.pix, QtCore.Qt.KeepAspectRatio)))
         src.addStretch(1)
         lv.addLayout(src)
@@ -388,9 +423,43 @@ class DrillPanel(QtCore.QObject):
         f.addWidget(QtWidgets.QLabel('Override:'), 2, 2)
         f.addWidget(self.sp_ov, 2, 3)
         f.addWidget(self.cb_step, 3, 0, 1, 2)
+        self.b_wp = self._btn('🔍 Nhận diện phôi', self.detect_workpiece, '#6a1b9a',
+                              'So ảnh đang hiện với ảnh GÁ TRỐNG: khoanh phôi trên gá trắng, gợi ý vật liệu (ván ép / PVC foam). '
+                              'Chỉ GỢI Ý: kiểm tra lại ô Vật liệu (sai vật liệu = sai n, F).')
+        self.b_wpref = self._btn('Chụp gá trống', self.save_wp_reference,
+                                 tip='Gá KHÔNG có phôi: lưu ảnh tham chiếu (calibration/cam2/material_empty.png). '
+                                     'Chụp lại khi dời camera / đổi đèn nhiều.')
+        self.cb_wp_auto = QtWidgets.QCheckBox('Tự nhận diện (sau khi chụp + ~2 s/lần khi xem trực tiếp)')
+        self.cb_wp_auto.setChecked(True)
+        self.b_wpsave = self._btn('Lưu mẫu', self.save_wp_sample,
+                                  tip='Lưu ảnh hiện tại làm MẪU có nhãn = vật liệu đang chọn ở ô Vật liệu (chọn ĐÚNG trước khi bấm). '
+                                      'calibration/cam2/material_samples/. Càng nhiều mẫu (vị trí, giờ trong ngày) càng đo được độ chính xác thật.')
+        self.b_wpeval = self._btn('Kiểm độ chính xác', self.eval_wp_samples,
+                                  tip='Chạy nhận diện trên mọi mẫu đã lưu -> % đúng (độ chính xác THẬT trên mẫu của máy này).')
+        self.lbl_wp_big = QtWidgets.QLabel('Vật liệu: –')
+        self.lbl_wp_big.setAlignment(QtCore.Qt.AlignCenter)
+        self.lbl_wp_big.setStyleSheet('font-size: 20px; font-weight: bold; color: #777; padding: 4px; border: 2px solid #ccc; border-radius: 4px')
+        self.lbl_wp_big.setToolTip('Độ tin cậy = xác suất loại thắng (ngưỡng mềm, cả vùng + chia ô ~40 mm) × mức ô đồng ý. '
+                                   'Khi xem trực tiếp: trung bình 5 lần gần nhất. KHÔNG phải độ chính xác đo trên mẫu: xem nút "Kiểm độ chính xác".')
+        f.addWidget(self.b_wp, 4, 0, 1, 2)
+        f.addWidget(self.b_wpref, 4, 2, 1, 2)
+        f.addWidget(self.cb_wp_auto, 5, 0, 1, 2)
+        f.addWidget(self.b_wpsave, 5, 2)
+        f.addWidget(self.b_wpeval, 5, 3)
+        f.addWidget(self.lbl_wp_big, 6, 0, 1, 4)
+        self.lbl_wp = QtWidgets.QLabel('Nhận diện phôi: chưa chạy.')
+        self.lbl_wp.setWordWrap(True)
+        f.addWidget(self.lbl_wp, 7, 0, 1, 4)
+        self.wp_items = []
+        self.wp_poly_px, self.wp_img_w, self.wp_zone_item = None, 0, None     # vien phoi (anh goc) + vung lam viec tren phoi
+        self.wp_job = None
+        self.wp_hist = []                 # p_ply cac lan gan nhat khi xem truc tiep (lam muot)
+        self.wp_last_t = 0.0
         rv.addWidget(g)
         for x in (self.cb_mat, self.sp_plate, self.sp_thick):
             (x.currentIndexChanged if isinstance(x, QtWidgets.QComboBox) else x.valueChanged).connect(self.refresh)
+        for x in (self.sp_plate, self.sp_thick):
+            x.valueChanged.connect(lambda *_: self._draw_wp_zone())
 
         gt = QtWidgets.QGroupBox('Chỉnh tay camera 2 (áp lên X, Y sau hiệu chuẩn)')
         ft = QtWidgets.QGridLayout(gt)
@@ -452,13 +521,14 @@ class DrillPanel(QtCore.QObject):
         split.setSizes([700, 560])
 
         self.reload_model()
-        self.load_sim()
+        self._first_image()
         self._on_state(False)
         return w
 
     def _btn(self, text, slot, color=None, tip=''):
         b = QtWidgets.QPushButton(text)
-        b.clicked.connect(slot)
+        if slot is not None:
+            b.clicked.connect(slot)
         if color:
             b.setStyleSheet(f'QPushButton {{ background: {color}; color: white; font-weight: bold; padding: 6px }}'
                             'QPushButton:disabled { background: #bbb; }')
@@ -492,7 +562,31 @@ class DrillPanel(QtCore.QObject):
             self.lbl_model.setText('<b style="color:#b00020">Camera 2: CHƯA HIỆU CHUẨN – đang dùng mô hình GIẢ LẬP '
                                    '(config.ini [camera_work]). X, Y chỉ để thử, KHÔNG khoan thật theo số này.</b>')
 
-    def _set_image(self, bgr):
+    def _first_image(self):
+        """Da hieu chuan + co camera: cho camera that (tu mo khi vao tab). Chua: anh gia lap."""
+        if self.model.source == 'calib' and load_cam2().index is not None:
+            self._set_image(np.full((self.model.H, self.model.W, 3), 60, np.uint8), 'none')
+            self.live_resume = True
+            self.say('Camera 2 đã hiệu chuẩn: vào tab sẽ tự mở camera thật (▶). Bấm 📷 Chụp để giữ ảnh rồi kéo thả điểm.')
+        else:
+            self.load_sim()
+
+    def _src_label(self):
+        t = {'none': ('Chưa có ảnh – bấm ▶ Xem trực tiếp hoặc 📷 Chụp camera 2', '#777'),
+             'sim': ('Ảnh GIẢ LẬP – chỉ để thử, không khoan thật theo ảnh này', '#b00020'),
+             'file': ('Ảnh mở từ file', '#ef6c00'),
+             'real': ('Ảnh camera 2 THẬT (đã chụp, giữ) – không xê dịch phôi', '#2e7d32'),
+             'live': ('● TRỰC TIẾP camera 2 – bấm 📷 Chụp để giữ ảnh trước khi khoan', '#c62828')}[self.img_kind]
+        self.lbl_src.setText(t[0])
+        self.lbl_src.setStyleSheet(f'color:{t[1]}; font-weight:bold')
+
+    def _set_image(self, bgr, kind='file'):
+        if kind != 'live' or self.img_kind != 'live':
+            self._clear_wp()
+            self.wp_poly_px = None
+            self._draw_wp_zone()
+        self.frame, self.img_kind = bgr, kind
+        self._src_label()
         self.view.set_image(bgr)
         self.img_scale = self.model.W / bgr.shape[1]
         if abs(bgr.shape[0] * self.img_scale - self.model.H) > 2:
@@ -503,30 +597,387 @@ class DrillPanel(QtCore.QObject):
     def load_sim(self):
         try:
             from robot.cam2.source import sim_image
-            self._set_image(sim_image())
+            self.stop_live()
+            self.live_resume = False
+            self._set_image(sim_image(), 'sim')
         except Exception as e:                                       # noqa: BLE001
             self.say(f'Không tạo được ảnh giả lập: {type(e).__name__}: {e}')
-            self._set_image(np.full((self.model.H, self.model.W, 3), 90, np.uint8))
+            self._set_image(np.full((self.model.H, self.model.W, 3), 90, np.uint8), 'sim')
 
     def open_image(self):
         fn, _ = QtWidgets.QFileDialog.getOpenFileName(self.win, 'Ảnh camera 2', str(ROOT), 'Ảnh (*.png *.jpg *.jpeg *.bmp)')
         if fn:
             from robot.cam2.source import read_file
-            self._set_image(read_file(fn))
+            self.stop_live()
+            self.live_resume = False
+            self._set_image(read_file(fn), 'file')
 
-    def grab_real(self):
+    def _cam_cfg(self):
         cc = load_cam2()
         if cc.index is None:
-            QtWidgets.QMessageBox.information(self.win, 'Camera 2', 'cam2_config.yaml: camera.index = null.\nChọn chỉ số camera 2 trước '
-                                              '(tools\\cam2_tool.py list).')
+            QtWidgets.QMessageBox.information(self.win, 'Camera 2', 'cam2_config.yaml: camera.index = null.\nChọn camera 2 ở '
+                                              'HIỆU CHUẨN › Camera 2 bước 0 trước.')
+            return None
+        return cc
+
+    def grab_real(self):
+        """Anh tinh camera that: lay tu luong truc tiep neu dang xem, khong thi mo camera chup 1 lan."""
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            if self.live is not None:
+                img = self.live.average()
+                cc = self.live.cc
+            else:
+                cc = self._cam_cfg()
+                if cc is None:
+                    return
+                from robot.cam2.source import grab_real
+                img = grab_real(cc)
+        except Exception as e:                                       # noqa: BLE001
+            QtWidgets.QApplication.restoreOverrideCursor()
+            QtWidgets.QMessageBox.warning(self.win, 'Camera 2', f'Không chụp được (tab Camera 2 đang xem trực tiếp?): '
+                                          f'{type(e).__name__}: {e}')
             return
-        if QtWidgets.QMessageBox.question(self.win, 'Camera 2', f'Mở camera chỉ số {cc.index} để chụp?') != QtWidgets.QMessageBox.Yes:
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self.stop_live()
+        self.live_resume = False
+        self._set_image(img, 'real')
+        try:
+            path = JOB_FILE.with_suffix('.png')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            import cv2
+            cv2.imwrite(str(path), img)
+            saved = f' · lưu {path.name}'
+        except Exception:                                            # noqa: BLE001
+            saved = ''
+        self.say(f'Đã chụp camera {cc.index} ({img.shape[1]}x{img.shape[0]}, TB {cc.average_frames} khung){saved}. '
+                 'Kéo thả điểm khoan; KHÔNG xê dịch phôi.')
+        if self.cb_wp_auto.isChecked():
+            self._wp_start(img, 'still')
+
+    # ---- xem truc tiep (camera that)
+    def eventFilter(self, obj, ev):
+        if obj is self.view:
+            if ev.type() == QtCore.QEvent.Show and self.live_resume and self.live is None:
+                QtCore.QTimer.singleShot(200, self._auto_live)
+            elif ev.type() == QtCore.QEvent.Hide and self.live is not None:
+                self.stop_live('Đã tắt xem trực tiếp (rời tab Khoan).', resume=True)
+        return False
+
+    def _auto_live(self):
+        if self.view.isVisible() and self.live_resume and self.live is None and self.b_live.isEnabled():
+            self.b_live.setChecked(True)
+
+    def toggle_live(self, on):
+        if not on:
+            self.stop_live(resume=False)
+            return
+        if self.live is not None:
+            return
+        cc = self._cam_cfg()
+        if cc is None:
+            self._live_btn(False)
             return
         try:
-            from robot.cam2.source import grab_real
-            self._set_image(grab_real(cc))
+            from robot.cam2.source import LiveCamera
+            self.live = LiveCamera(cc)
         except Exception as e:                                       # noqa: BLE001
-            QtWidgets.QMessageBox.warning(self.win, 'Camera 2', f'{type(e).__name__}: {e}')
+            self.live = None
+            self._live_btn(False)
+            self.live_resume = False
+            self.say(f'Không mở được camera {cc.index}: {type(e).__name__}: {e} (tab Camera 2 đang xem trực tiếp?)')
+            return
+        self.live_n = -1
+        self.live_resume = True
+        self._live_btn(True)
+        self.t_live.start(50)
+        f = 'tự động' if cc.focus is None else f'khóa {cc.focus:g}'
+        e = 'tự động' if cc.exposure is None else f'khóa {cc.exposure:g}'
+        self.say(f'Xem trực tiếp camera {cc.index} · nét {f} · phơi sáng {e}.')
+
+    def _live_btn(self, on):
+        self.b_live.blockSignals(True)
+        self.b_live.setChecked(on)
+        self.b_live.blockSignals(False)
+        self.b_live.setText('■ Dừng xem trực tiếp' if on else '▶ Xem trực tiếp')
+
+    def stop_live(self, msg='', resume=None):
+        """Nha camera. Anh cuoi giu tren man hinh (kieu 'real' neu da co khung). resume: tu mo lai khi vao tab."""
+        self.t_live.stop()
+        if resume is not None:
+            self.live_resume = resume
+        lv, self.live = self.live, None
+        if lv is None:
+            return
+        f, _ = lv.latest()
+        lv.stop()
+        self._live_btn(False)
+        if f is not None and self.img_kind == 'live':
+            self.frame, self.img_kind = f, 'real'
+            self._src_label()
+        if msg:
+            self.say(msg)
+
+    def _live_tick(self):
+        lv = self.live
+        if lv is None:
+            return
+        if not lv.running:
+            err = lv.error
+            self.stop_live(resume=False)
+            self.say(f'Xem trực tiếp dừng: {err}')
+            return
+        f, n = lv.latest()
+        if f is None or n == self.live_n:
+            return
+        first = self.live_n < 0
+        self.live_n = n
+        h, w = f.shape[:2]
+        if first or self.frame is None or self.frame.shape[:2] != (h, w):
+            self._set_image(f, 'live')                               # lan dau: dat ti le + ve vung khoan
+        else:
+            qi = QtGui.QImage(np.ascontiguousarray(f).data, w, h, 3 * w, QtGui.QImage.Format_BGR888).copy()
+            self.view.pix.setPixmap(QtGui.QPixmap.fromImage(qi))
+            self.frame = f
+            if self.img_kind != 'live':
+                self.img_kind = 'live'
+                self._src_label()
+        import time
+        if self.cb_wp_auto.isChecked() and time.time() - self.wp_last_t > 2.0 and (self.wp_job is None or not self.wp_job.isRunning()):
+            from robot.cam2 import workpiece as wp
+            if wp.REF_PNG.exists():
+                self.wp_last_t = time.time()
+                self._wp_start(f.copy(), 'live')
+
+    # ---- nhan dien phoi (robot/cam2/workpiece.py)
+    def _real_still(self, why):
+        """Anh camera that de nhan dien: dang xem truc tiep -> lay TB tu luong; anh tinh that -> dung luon; khac -> None."""
+        if self.live is not None:
+            try:
+                return self.live.average()
+            except Exception as e:                                   # noqa: BLE001
+                self.say(f'{why}: không lấy được khung hình: {e}')
+                return None
+        if self.img_kind == 'real' and self.frame is not None:
+            return self.frame
+        QtWidgets.QMessageBox.information(self.win, why, 'Cần ảnh camera 2 THẬT: bấm ▶ Xem trực tiếp hoặc 📷 Chụp camera 2.')
+        return None
+
+    def save_wp_reference(self):
+        img = self._real_still('Chụp gá trống')
+        if img is None:
+            return
+        if QtWidgets.QMessageBox.question(self.win, 'Chụp gá trống', 'Gá đang TRỐNG (không phôi, không vật lạ trên mặt trắng)?\n'
+                                          'Lưu ảnh này làm tham chiếu nhận diện phôi.') != QtWidgets.QMessageBox.Yes:
+            return
+        from robot.cam2 import workpiece as wp
+        ok, msg = wp.save_reference(img)
+        self.lbl_wp.setText(('✔ ' if ok else '✖ ') + msg)
+        self.lbl_wp.setStyleSheet(f'color:{"#2e7d32" if ok else "#b00020"}')
+        self.say(f'Gá trống: {msg}')
+
+    def _clear_wp(self):
+        for it in self.wp_items:
+            self.view.scene().removeItem(it)
+        self.wp_items = []
+
+    def detect_workpiece(self):
+        img = self._real_still('Nhận diện phôi')
+        if img is None:
+            return
+        self.wp_hist = []
+        self._wp_start(img, 'still')
+
+    def _wp_start(self, img, src):
+        if self.wp_job is not None and self.wp_job.isRunning():
+            if src == 'live':
+                return
+            self.wp_job.wait(3000)
+        self.wp_job = _WpJob(img, src, self)
+        self.wp_job.done.connect(self._wp_done)
+        self.wp_job.start()
+        if src == 'still':
+            self.lbl_wp.setText('Đang nhận diện…')
+
+    def _wp_done(self, r, img, src):
+        from robot.cam2 import workpiece as wp
+        if src == 'live' and self.img_kind != 'live':
+            return                                                   # da chup giu anh khac: bo ket qua cu
+        ft = r.feats
+        if src == 'live' and r.ok and 'p_ply' in ft:                 # lam muot theo thoi gian
+            self.wp_hist = (self.wp_hist + [ft['p_ply']])[-5:]
+            pp = float(np.mean(self.wp_hist))
+        else:
+            if src == 'live':
+                self.wp_hist = []
+            pp = ft.get('p_ply')
+        mat, conf = r.material, r.conf
+        if r.ok and pp is not None and mat:
+            agree = 0.5 + 0.5 * ft.get('agree', 1.0)
+            cand = 'plywood' if pp >= 0.5 else 'pvc_foam'
+            conf = (pp if cand == 'plywood' else 1 - pp) * agree
+            mat = cand if conf >= 0.6 else ''
+        self._clear_wp()
+        k = self.view.scene().sceneRect().width() / img.shape[1]
+        col = {'plywood': '#ff8f00', 'pvc_foam': '#0091ea'}.get(mat, '#d50000')
+        name = wp.LABELS.get(mat, mat)
+        if r.ok:
+            pen = QtGui.QPen(QtGui.QColor('#ff1744'), 2)                 # vien phoi: DO (sat canh, workpiece._refine_poly)
+            pen.setCosmetic(True)
+            poly = QtGui.QPolygonF([QtCore.QPointF(x * k + 0.5, y * k + 0.5) for x, y in r.poly_px])
+            it = self.view.scene().addPolygon(poly, pen)
+            it.setZValue(6)
+            tx = self.view.scene().addSimpleText(f'{name} {conf * 100:.0f}%' if mat else 'không rõ')
+            tx.setBrush(QtGui.QColor(col))
+            f_ = tx.font()
+            f_.setPointSize(28)
+            f_.setBold(True)
+            tx.setFont(f_)
+            c = r.poly_px.mean(0) * k
+            tx.setPos(c[0] - tx.boundingRect().width() / 2, c[1] - tx.boundingRect().height() / 2)
+            tx.setZValue(7)
+            self.wp_items = [it, tx]
+        self.wp_poly_px = np.asarray(r.poly_px, float).copy() if r.ok else None
+        self.wp_img_w = img.shape[1]
+        self._draw_wp_zone()
+        self.refresh()
+        if r.ok and mat:
+            big = f'{name}: {conf * 100:.0f}%'
+            sty = f'color: white; background: {col}; border: 2px solid {col}'
+            if src == 'still' or len(self.wp_hist) >= 3:             # truc tiep: doi it nhat 3 lan cho on dinh moi doi o Vat lieu
+                i = self.cb_mat.findData(mat)
+                if i >= 0 and i != self.cb_mat.currentIndex() and self.cb_mat.isEnabled():
+                    old = self.cb_mat.currentText()
+                    self.cb_mat.setCurrentIndex(i)
+                    self.say(f'Vật liệu: {old} → {self.cb_mat.currentText()} (nhận diện {conf * 100:.0f}%, KIỂM TRA LẠI).')
+        elif r.ok:
+            big, sty = 'Vật liệu: không rõ – chọn tay', 'color: #b00020; border: 2px solid #b00020'
+        else:
+            big, sty = 'Không thấy phôi', 'color: #777; border: 2px solid #ccc'
+        self.lbl_wp_big.setText(big + (f'  ·  TB {len(self.wp_hist)} lần' if src == 'live' and self.wp_hist else ''))
+        self.lbl_wp_big.setStyleSheet('font-size: 20px; font-weight: bold; padding: 4px; border-radius: 4px; ' + sty)
+        det = ''
+        if 'p_ply' in ft:
+            det = (f'ván ép {pp * 100:.0f}% · PVC {(1 - pp) * 100:.0f}%' + (f' · {ft["agree"] * 100:.0f}% của {ft["tiles"]} ô đồng ý'
+                                                                           if 'tiles' in ft else ''))
+        self.lbl_wp.setText(r.msg + (f'<br><small>{det}</small>' if det else '') + (f' ({r.note})' if r.note else ''))
+        self.lbl_wp.setStyleSheet(f'color:{"#2e7d32" if r.ok and mat else "#ef6c00" if r.ok else "#b00020"}')
+        if src == 'still':
+            fd = (f' · C {ft["C"]:.1f}, b {ft["b"]:.1f}, L {ft["L"]:.0f}, vân {ft["tex"]:.1f}, hướng {ft["coh"]:.2f}' if 'C' in ft else '')
+            self.say(f'Nhận diện phôi: {r.msg}{fd}' + (f' [{r.note}]' if r.note else ''))
+
+    # ---- vung lam viec tren phoi (xanh nuoc) = phoi lui vao edge_margin_mm  GIAO  vung khoan robot (in_region)  GIAO  khung anh
+    def _piece_xy(self, z):
+        """Dinh da giac phoi (N dinh, anh) -> toa do robot (mm) tai mat phoi z, hoac None."""
+        if self.wp_poly_px is None or not self.wp_img_w:
+            return None
+        uv = self.wp_poly_px * (self.model.W / self.wp_img_w)
+        xy = self.model.to_robot(uv, z)
+        return xy if np.isfinite(xy).all() else None
+
+    @staticmethod
+    def _inside_dist(P, poly):
+        """Khoang cach (mm) tu diem toi mep da giac BAT KY (loi hoac lom, vd. chu L), duong = ben trong.
+        = khoang cach toi doan canh gan nhat, dau theo phep thu tia (chan / le)."""
+        poly = np.asarray(poly, float)
+        P = np.asarray(P, float)
+        d = np.full(len(P), np.inf)
+        inside = np.zeros(len(P), bool)
+        for i in range(len(poly)):
+            a, b = poly[i], poly[(i + 1) % len(poly)]
+            ab = b - a
+            t = np.clip(((P - a) @ ab) / max(ab @ ab, 1e-12), 0.0, 1.0)
+            d = np.minimum(d, np.linalg.norm(P - (a + t[:, None] * ab), axis=1))
+            cross = (a[1] > P[:, 1]) != (b[1] > P[:, 1])
+            with np.errstate(divide='ignore', invalid='ignore'):
+                xi = a[0] + (P[:, 1] - a[1]) * ab[0] / ab[1]
+            inside ^= cross & (P[:, 0] < xi)
+        return np.where(inside, d, -d)
+
+    def _edge_margin(self):
+        from robot.cam2 import workpiece as wp
+        return float(wp.load_wp_cfg().edge_margin_mm)
+
+    def _draw_wp_zone(self):
+        if self.wp_zone_item is not None:
+            self.view.scene().removeItem(self.wp_zone_item)
+            self.wp_zone_item = None
+        poly_xy = self._piece_xy(self.job().z_top) if self.model is not None else None
+        if poly_xy is None:
+            return
+        try:
+            import cv2
+            from robot.vision_work import in_region
+            step = 3
+            k = self.wp_img_w / self.model.W                            # pixel mo hinh -> pixel anh
+            x0, y0 = np.floor(self.wp_poly_px.min(0)).astype(int) - 4
+            x1, y1 = np.ceil(self.wp_poly_px.max(0)).astype(int) + 4
+            x0, y0 = max(x0, 0), max(y0, 0)
+            x1, y1 = min(x1, self.wp_img_w - 1), min(y1, int(round(self.model.H * k)) - 1)
+            us, vs = np.meshgrid(np.arange(x0, x1 + 1, step), np.arange(y0, y1 + 1, step))
+            uv = np.column_stack([us.ravel(), vs.ravel()]).astype(float)
+            xy = self.model.to_robot(uv / k, self.job().z_top)
+            ok = np.isfinite(xy).all(1)
+            m = np.zeros(len(xy), bool)
+            m[ok] = in_region(xy[ok], margin=0.0) & (self._inside_dist(xy[ok], poly_xy) >= self._edge_margin())
+            mask = m.reshape(us.shape).astype(np.uint8) * 255
+            cs, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            path = QtGui.QPainterPath()
+            for c in cs:
+                c = c.reshape(-1, 2) * step + np.array([x0, y0]) + 0.5
+                path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(*p) for p in c]))
+                path.closeSubpath()
+            pen = QtGui.QPen(QtGui.QColor('#00bcd4'), 2)
+            pen.setCosmetic(True)
+            self.wp_zone_item = self.view.scene().addPath(path, pen, QtGui.QBrush(QtGui.QColor(0, 188, 212, 60)))
+            self.wp_zone_item.setZValue(5.5)
+            self.wp_zone_item.setToolTip(f'Vùng làm việc trên phôi: cách mép phôi ≥ {self._edge_margin():g} mm, trong vùng khoan robot, '
+                                         'trong khung camera')
+            self.wp_area = float(m.sum()) * step * step
+        except Exception as e:                                       # noqa: BLE001
+            self.say(f'(không vẽ được vùng làm việc trên phôi: {e})')
+
+    def _piece_probs(self, j):
+        """-> list van de theo diem (chuoi rong = trong vung phoi) neu da nhan dien phoi, nguoc lai None."""
+        poly_xy = self._piece_xy(j.z_top)
+        if poly_xy is None or not j.points:
+            return None
+        d = self._inside_dist(np.array([[p.x, p.y] for p in j.points]), poly_xy)
+        mg = self._edge_margin()
+        return ['' if v >= mg else (f'ngoài phôi ({v:.1f} mm)' if v < 0 else f'sát mép phôi {v:.1f} < {mg:g} mm') for v in d]
+
+    def save_wp_sample(self):
+        img = self._real_still('Lưu mẫu')
+        if img is None:
+            return
+        mat = self.cb_mat.currentData()
+        if mat not in ('plywood', 'pvc_foam'):
+            QtWidgets.QMessageBox.information(self.win, 'Lưu mẫu', 'Nhận diện hiện chỉ có Ván ép và PVC foam.')
+            return
+        if QtWidgets.QMessageBox.question(self.win, 'Lưu mẫu', f'Phôi trên gá ĐÚNG là "{self.cb_mat.currentText()}"?\n'
+                                          'Ảnh được lưu làm mẫu có nhãn để đo độ chính xác.') != QtWidgets.QMessageBox.Yes:
+            return
+        from robot.cam2 import workpiece as wp
+        p = wp.save_sample(img, mat)
+        n = len(list(wp.SAMPLE_DIR.glob('*.png')))
+        self.say(f'Đã lưu mẫu {p.name} ({n} mẫu).')
+
+    def eval_wp_samples(self):
+        from robot.cam2 import workpiece as wp
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            rows, ok, n = wp.evaluate_samples()
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        if not n:
+            self.say('Chưa có mẫu: bấm "Lưu mẫu" với từng tấm phôi (chọn đúng vật liệu trước).')
+            return
+        bad = [r for r in rows if not r[4]]
+        txt = (f'Độ chính xác trên {n} mẫu: {ok}/{n} = {ok / n * 100:.0f}%'
+               + (' (ít mẫu: chưa đủ để tin; nên ≥ 10 mẫu mỗi vật liệu)' if n < 20 else ''))
+        self.say(txt + ''.join(f'\n  SAI: {r[0]} nhãn {r[1]} → {r[2] or "không rõ"} ({r[3] * 100:.0f}%)' for r in bad))
+        self.lbl_wp.setText(txt)
 
     def _draw_region(self):
         """Ve bien vung khoan (mat phoi) len anh."""
@@ -692,6 +1143,12 @@ class DrillPanel(QtCore.QObject):
             return
         j = self.job()
         rows, probs = dr.check_job(j, self.table_d) if j.points else ([], [])
+        pp = self._piece_probs(j) if rows else None
+        if pp:
+            for i, (row, w) in enumerate(zip(rows, pp)):
+                if w:
+                    row['problems'] = list(row['problems']) + [w]
+                    probs = list(probs) + [f'điểm {i + 1}: {w}']
         self.tb.setRowCount(len(j.points))
         for r, (p, it, row) in enumerate(zip(j.points, self.items, rows)):
             vals = [str(r + 1), f'G{p.slot} Ø{row["diameter"]:g}', f'{p.u:.1f}', f'{p.v:.1f}', f'{p.x:.2f}', f'{p.y:.2f}',
@@ -746,12 +1203,21 @@ class DrillPanel(QtCore.QObject):
     def run(self, real):
         j = self.job()
         rows, probs = dr.check_job(j, self.table_d)
+        pp = self._piece_probs(j)
+        if pp:
+            probs = list(probs) + [f'điểm {i + 1}: {w}' for i, w in enumerate(pp) if w]
         if probs:
             QtWidgets.QMessageBox.warning(self.win, 'Job chưa hợp lệ', '\n'.join(probs[:15]))
             return
         path = self.save_job(JOB_FILE)
         args = ['--job', str(path), '--override', f'{self.sp_ov.value():g}']
         if real:
+            if self.live is not None:                                # dong bang khung hien tai lam anh job
+                self.grab_real()
+            if self.img_kind not in ('real',):
+                QtWidgets.QMessageBox.warning(self.win, 'Không chạy thật', 'Ảnh đang hiện không phải ảnh camera 2 THẬT vừa chụp.\n'
+                                              'Bấm 📷 Chụp camera 2, đặt điểm rồi chạy.')
+                return
             if j.camera != 'calib':
                 QtWidgets.QMessageBox.warning(self.win, 'Không chạy thật', 'Camera 2 CHƯA hiệu chuẩn: tọa độ X, Y là từ mô hình giả lập.\n'
                                               'Hiệu chuẩn trước (docs/vision/camera2_huong_dan.md).')
@@ -803,4 +1269,7 @@ class DrillPanel(QtCore.QObject):
             self.lbl_state.setText(f'Bước {m.group(1)}/{m.group(2)}: {m.group(3)}')
 
     def shutdown(self):
+        self.stop_live()
+        if self.wp_job is not None:
+            self.wp_job.wait(3000)
         self.con.shutdown()

@@ -84,7 +84,7 @@ class PulseSim(QtCore.QObject):
             self.cb_demo.addItem(n, k)
         self.sp_ovr = QtWidgets.QSpinBox()
         self.sp_ovr.setRange(1, 100)
-        self.sp_ovr.setValue(25)                                  # override co dinh 0.25 ([safety_tier] override_max)
+        self.sp_ovr.setValue(25)                                  # override co dinh 0.35 ([safety_tier] override_max)
         self.sp_ovr.setSuffix(' % tốc độ')
         self.cb_speed = QtWidgets.QComboBox()
         for s_ in SPEEDS:
@@ -350,6 +350,13 @@ class PulseSim(QtCore.QObject):
             self.b_live.setChecked(False)
             self.b_live.blockSignals(False)
             self.lbl_live.setText('Đang chạy test spindle THẬT (giữ kết nối MC): bấm ■ DỪNG ở khung ④ rồi mới theo dõi PLC.')
+            return
+        from gui import proc_console
+        if proc_console.real_busy():                                   # CLI that (calib / thay mui) dang giu ket noi MC
+            self.b_live.blockSignals(True)
+            self.b_live.setChecked(False)
+            self.b_live.blockSignals(False)
+            self.lbl_live.setText('Đang chạy THẬT từ tab CALIBRATION / Thay mũi (giữ kết nối MC): dùng "Nhận từ ptp_list".')
             return
         self.stop()
         self._stop_preview()

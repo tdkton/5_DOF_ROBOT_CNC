@@ -11,7 +11,8 @@ import numpy as np
 import pyvista as pv
 
 DEFAULT_THEME = 'steel'
-PART_KEY = {'HTNC 800W-1500W': 'spindle', 'bottom': 'table', 'Motor_100w_separate': 'motor'}    # ten part CAD -> khoa mau (con lai: khoa = ten part)
+PART_KEY = {'HTNC 800W-1500W': 'spindle', 'bottom': 'table', 'Motor_100w_separate': 'motor',                 # ten part CAD -> khoa mau (con lai: khoa = ten part)
+            'spindel': 'spindle', 'ER11 Collect': 'spindle', 'hg-kr13_': 'motor'}                         # ROBOT_2: spindle + kep ER11 + dong co J4 (HG-KR13)
 
 # part -> {nhom: {so o luoi cua cac thanh phan}}.
 SPLIT_RULES = {
