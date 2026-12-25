@@ -60,6 +60,25 @@ def check_before(s):
     return None
 
 
+def motion_block(s):
+    """[ly do] KHONG duoc cho robot chuyen dong (rong = duoc), tu read_state. Dung TRUOC khi chay ma khong gui RESET (JOG, rut an toan):
+    RESET xoa chot loi, phai do nguoi van hanh lam rieng sau khi biet nguyen nhan."""
+    bad = []
+    lat = [f"M{m} {LATCH_NAMES[m]}" for m, v in s["latch"].items() if v]
+    if s["m139"] or lat:
+        bad.append("dang co loi chot (" + (", ".join(lat) or "M139") + "): tim nguyen nhan, xu ly, tu RESET robot roi moi chay")
+    if any(s["axis_err"]):
+        bad.append(f"QD75 bao loi truc D212..D215 = {s['axis_err']}: xu ly truoc")
+    if not (s["m100"] and s["m110"] and s["m111"]):
+        bad.append("mat an toan (M100 / M110 / M111 = 0)")
+    if s["d325"] != 3:
+        bad.append(f"D325 = {s['d325']} ({d.SYS.get(s['d325'], '?')}), can 3. Mat xac nhan goc khi robot KHONG o goc: khong xac nhan bua, "
+                   "dua robot ve goc bang tay")
+    if s["d210"] == 2:
+        bad.append("robot dang chay quy dao (D210 = 2)")
+    return bad
+
+
 def reset_robot(link, wait_s=1.5):
     """Gui 1 lenh RESET robot qua plc_job.Link `link` roi doc lai. Tra dict(sent, ok, msg, before, after).
     ok = M139 = 0 sau RESET. Khong nem ngoai le khi PLC tu choi: ghi vao msg."""

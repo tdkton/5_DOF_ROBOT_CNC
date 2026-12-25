@@ -116,7 +116,7 @@ class ToolChangePanel(QtCore.QObject):
                                 'Thông số quy trình lấy từ config.yaml tool_change (mouth_z_mm = 130 đo trên gá CŨ: calib lại '
                                 'trên gá mới trước khi chạy thật). Khi chạy THẬT, GUI tắt kết nối MC của mình và bật "Nhận từ '
                                 'ptp_list" để khung 3D theo robot. Lỗi giữa chừng: robot dừng tại chỗ, đầu kẹp có thể còn trong lỗ gá: '
-                                'đưa ra bằng JOG đúng hướng, RESET rồi mới chạy lại.')
+                                'tìm nguyên nhân rồi dùng nút "Rút an toàn…" đầu tab (hoặc JOG đúng hướng).')
         note.setWordWrap(True)
         note.setStyleSheet('color: #666; font-size: 11px')
         v.addWidget(note)

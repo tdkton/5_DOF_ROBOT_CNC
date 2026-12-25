@@ -30,6 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 for _p in (REPO / 'PC_Code', REPO / 'PC_Code' / 'plc_link', REPO / 'Shared', REPO / 'PLC_Simulation'):
     sys.path.insert(0, str(_p))
 from robot import config as rconfig, planner as pl, tool_cycle as tcy, vision_tool, yaml_cfg   # noqa: E402
+from robot.run_check import RunCheck                                             # noqa: E402  (kiem va cham chung, F2)
 from robot.kinematics import Robot                                               # noqa: E402
 import qd75_defs as d                                                            # noqa: E402
 import qd75_trajectory as qt                                                     # noqa: E402
@@ -53,6 +54,22 @@ def lift_out(planner, q, slot, protrusion, y):
     tip0 = p[2] - protrusion - hp['top']
     p[2] = z
     return planner.line(q, p, f'G{slot}.rut nang thang rut mui khoi lo (dau mui {tip0:+.0f} -> {z - protrusion - hp["top"]:+.0f} mm so voi mieng)')
+
+
+def cycle_held(cyc, kind, slot):
+    """Mui dang gan (0 / slot) trong tung buoc cua 1 chu ky nap / thao: doi SAU buoc xoay ren. -> (list, mui luc xong)."""
+    held, out = (slot if kind == 'unload' else 0), []
+    for s in cyc.steps:
+        out.append(held)
+        if s.kind == 'spindle' and s.op == 'turns':
+            held = slot if kind == 'load' else 0
+    return out, held
+
+
+def collide(planner, cfg_y, steps, held_at, z_top=None, drill_xy=()):
+    """F2: va cham ca ke hoach (mo hinh). -> [loi]."""
+    return RunCheck(planner.robot, planner.cfg, cfg_y, z_top).check(
+        [(s.move, abs(h)) for s, h in zip(steps, held_at) if s.move is not None], drill_xy)
 
 
 def check_tips(planner, steps, held_at, y, ztop=None):
@@ -92,11 +109,8 @@ def build_plan(planner, cfg_y, mode, slot, from_slot=None, drill=None, until=Non
         plan = [('load', slot)]
     for kind, sl in plan:
         c = tcy.build_tool_cycle(planner, q, sl - 1, kind, cfg_y)
-        held = sl if kind == 'unload' else 0
-        for s in c.steps:
-            held_at.append(held)
-            if s.kind == 'spindle' and s.op == 'turns':          # siet / nha xong
-                held = sl if kind == 'load' else 0
+        ha, held = cycle_held(c, kind, sl)
+        held_at += ha
         steps += c.steps
         problems += c.problems
         clear.append((f'{kind} G{sl}', c.clearance_mm))
@@ -153,6 +167,7 @@ def build_plan(planner, cfg_y, mode, slot, from_slot=None, drill=None, until=Non
     if c_home < y.clearance_min_mm:
         problems.append(f'{home.name}: khe ho than spindle - dinh ga = {c_home:.1f} mm < clearance_min_mm = {y.clearance_min_mm:g}')
     problems += check_tips(planner, steps, held_at, y, drill['ztop'] if drill else None)
+    problems += collide(planner, cfg_y, steps, held_at, drill['ztop'] if drill else None, drill['holes'] if drill else ())
     return steps, problems, dict(clearance=clear, home_clearance=c_home, q_end=q, held_at=held_at)
 
 
@@ -384,7 +399,7 @@ def report_failure(out, log=print):
     for n in out['notes']:
         log('  ! ' + n)
     log('  KHONG tu ve home, KHONG nha D520. Dau kep co the dang trong lo ga: dua robot ra khoi ga bang tay / jog dung huong, '
-        'kiem tra Md.20, roi RESET (plc_reset.py) truoc khi chay lai.')
+        'kiem tra Md.20. Rut ra: tools/retract.py (GUI: nut "Rut an toan") hoac JOG.')
 
 
 # ------------------------------------------------------------------ chuong trinh chinh ----

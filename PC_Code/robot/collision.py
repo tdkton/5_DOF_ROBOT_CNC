@@ -158,7 +158,12 @@ class CollisionWorld:
         for name, c, h, R in rack_boxes(self.rc):
             self._static.append((name, 'rack', c, h, R))
         self._wp = []
+        self.free = None
         self._build()
+
+    def set_free_columns(self, xy, r):
+        """Lo ga dao: diem cach truc dung tai xy (n,2) < r khong tinh khoang cach toi hop 'rack' (None = tat, mac dinh). Dung boi run_check."""
+        self.free = None if xy is None else (np.asarray(xy, float).reshape(-1, 2), float(r))
 
     # ---- vat can ----
     def set_workpiece(self, x, y, theta_deg, length, width, thickness, z_top=None):
@@ -182,6 +187,7 @@ class CollisionWorld:
     def _build(self):
         obs = self.obstacles()
         self.names = [o[0] for o in obs]
+        self.is_rack = np.array([o[1] == 'rack' for o in obs], bool)
         self.is_fix = np.array([o[1] == 'fix' for o in obs], bool)
         self.C = np.array([o[2] for o in obs], float).reshape(-1, 3)
         self.H = np.array([o[3] for o in obs], float).reshape(-1, 3)
@@ -220,6 +226,11 @@ class CollisionWorld:
                 P = W
                 if ex is not None and self.is_fix[k] and ex.any():
                     P = W[~ex]
+                    if len(P) == 0:
+                        continue
+                if self.free is not None and self.is_rack[k]:
+                    H, r = self.free
+                    P = P[(np.hypot(P[:, None, 0] - H[:, 0], P[:, None, 1] - H[:, 1]) >= r).all(axis=1)]
                     if len(P) == 0:
                         continue
                 res.append((name, int(k), float(signed_box_dist(P, self.C[k], self.H[k], self.R[k]).min())))

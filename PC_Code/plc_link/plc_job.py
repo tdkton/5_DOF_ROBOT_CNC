@@ -34,7 +34,7 @@ class JobError(RuntimeError):
 
 
 class Cancelled(RuntimeError):
-    """Nguoi van hanh go STOP (Link.cancel duoc dat): ben goi phai gui STOP roi quyet dinh ve home."""
+    """Nguoi van hanh go STOP (Link.cancel duoc dat): ben goi phai gui STOP, khong tu ve home (F4)."""
 
 
 def _w32(x):
@@ -195,7 +195,7 @@ class Link:
             raise JobError(f"Xung cuoi lech ke hoach: PLC {st['pos']} / ke hoach {end} (xung)")
         return dict(T=self.now() - t0, T_plan=tr.T, segs=len(segs), ref=qt.ref_axis(segs, drive), pos=st["pos"], err=err)
 
-    # ---- sau STOP: cho dung han, ve home ----
+    # ---- sau STOP: cho dung han (khong tu ve home: tools/retract.py) ----
     def settle(self, quiet=0.6, timeout=15.0):
         """Cho 4 truc dung han (xung khong doi quiet giay). -> xung theo khop. Giu heartbeat. Khong kiem cancel."""
         t_end, last, t_last = self.now() + timeout, None, self.now()
@@ -210,32 +210,17 @@ class Link:
             self.sleep(self.poll)
         raise TimeoutError("4 truc khong dung han sau STOP (xung van doi)")
 
-    def go_home(self, planner, tol=50, log=print):
-        """Sau STOP: doc vi tri that (Md.20), lap PTP tu do ve 0 (override cua planner), chay. Co the bi go STOP lan nua
-        (raise Cancelled). -> True neu da ve home, False neu da o home san."""
-        pos = self.settle()
-        log(f"  Vi tri sau STOP (xung, theo khop J1..J4): {[int(x) for x in pos]}, "
-            f"(do) {[round(float(x), 2) for x in np.degrees(self.drive.to_rad(pos))]}")
-        if np.abs(pos).max() <= tol:
-            log("  Da o home (trong dung sai), khong can chay ve.")
-            return False
-        m = planner.ptp_q(self.drive.to_rad(pos), np.zeros(4), "Ve home sau STOP", vibration=False)
-        if m.problems:
-            raise JobError("Khong lap duoc duong ve home an toan: " + " | ".join(m.problems))
-        self.reset()
-        r = self.run_move(m.tr, log=log)
-        log(f"  Ve home xong: {r['T']:.1f} s, lech xung cuoi {r['err'].max():.0f}")
-        return True
 
-
-def run_moves(link, moves, p0_joint, confirm_home=False, log=print):
+def run_moves(link, moves, p0_joint, confirm_home=False, log=print, reset=True):
     """Chay danh sach Move (planner.Move). Tra ve (so chuyen dong, tong thoi gian PLC).
 
     confirm_home=False (mac dinh): KHONG tu xac nhan goc. Khong co OPR thi Md.20 = 0 sau khi cap dien o bat ky dau,
     nen PLC se "dong y" robot o goc du no o cho khac. Chi nguoi van hanh moi xac nhan (--confirm-home); neu khong PLC
-    phai o trang thai SAN SANG (D325 = 3, M104) tu truoc, khong thi dung."""
+    phai o trang thai SAN SANG (D325 = 3, M104) tu truoc, khong thi dung.
+    reset=False (JOG): khong gui RESET, vi RESET xoa chot loi; noi goi tu kiem robot_reset.motion_block truoc."""
     link.start()
-    link.reset()
+    if reset:
+        link.reset()
     if confirm_home:
         link.confirm_home(np.asarray(p0_joint)[link.drive.axis_order])
     elif link.rd(d.D_SYS)[0] != 3:

@@ -68,9 +68,8 @@ def build_job_plan(planner, cfg_y, job, table):
     def cycle(kind, slot):
         nonlocal q, steps, problems
         c = tcy.build_tool_cycle(planner, q, slot - 1, kind, cfg_y)
-        h0 = held
         steps += c.steps
-        held_at.extend([h0] * len(c.steps))
+        held_at.extend(tcr.cycle_held(c, kind, slot)[0])
         problems += c.problems
         clear.append((f'{kind} G{slot}', c.clearance_mm))
         q = c.q_end
@@ -104,6 +103,7 @@ def build_job_plan(planner, cfg_y, job, table):
     c_home = tcy._clear_moves(planner, [home], tcy.rack_cfg(y), y)
     if c_home < y.clearance_min_mm:
         problems.append(f'{home.name}: khe ho than spindle - dinh ga = {c_home:.1f} mm < clearance_min_mm = {y.clearance_min_mm:g}')
+    problems += tcr.collide(planner, cfg_y, steps, held_at, job.z_top, [(p.x, p.y) for p in job.points])
     return steps, problems, dict(clearance=clear, home_clearance=c_home, held_end=held, held_at=held_at)
 
 

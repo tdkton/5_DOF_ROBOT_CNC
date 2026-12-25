@@ -523,20 +523,7 @@ class JogPanel(QtCore.QObject):
             from plc_comm import QPlc
             with QPlc() as plc:
                 link = pj.Link(plc.plc, drive)
-                q_now = drive.to_rad(link.status()['pos'])
-                if np.abs(q_now - q_plan).max() > np.radians(0.5):
-                    raise RuntimeError('vị trí thật đã đổi so với lúc lập kế hoạch (> 0,5 độ): bấm lại')
-
-                def feed(_st, link=link):
-                    if self._stop_req:
-                        link.feed = None
-                        link.stop()
-                        raise RuntimeError('DỪNG bởi người vận hành (Esc / nút DỪNG): đã gửi STOP')
-                link.feed = feed
-                pj.run_moves(link, moves, q_now, confirm_home=False, log=lambda *a: None)       # D325 phai = 3
-                link.feed = None
-                st = link.status()
-                return drive.to_rad(st['pos']), int(st['sys'])
+                return run_checked(link, moves, q_plan, lambda: self._stop_req)
         self.job = _RealJob(work, self)
         self.job.done.connect(self._real_done)
         self.job.start()
@@ -629,17 +616,28 @@ class JogPanel(QtCore.QObject):
         moves.append(m)
         return moves, ''
 
-    def goto_home(self, z_lift=None, why=''):
+    def goto_home(self, z_lift=None, why='', prot=None):
         """Ve HOME (mo phong / PLC that theo chk_real). z_lift: z mat kep nang thang toi truoc khi PTP
         (mac dinh mat ga Ga_phoi1 + 150 mm). -> '' neu da bat dau, nguoc lai ly do."""
         if z_lift is None:
             from robot import work_area as wa
             z_lift = float(wa.FIX_PLATE_TOP) + 150.0
-        return self.goto_point(None, why or f'(về HOME, nâng thẳng tới z {z_lift:.0f} trước)', home_lift=z_lift)
+        return self.goto_point(None, why or f'(về HOME, nâng thẳng tới z {z_lift:.0f} trước)', home_lift=z_lift, prot=prot)
 
-    def goto_point(self, p, why='', home_lift=None):
+    def _collide(self, pl_, q, moves, prot):
+        """F2: va cham theo mo hinh (robot/run_check.py). prot: do nho dung cu (mm, vd chot camera 2); None -> theo o "Mũi đang gắn"
+        (chua ro = mui dai nhat). Doan nang thang dau tien duoc mien quanh diem dang dung (co the dang cham mat ga)."""
+        from robot.run_check import RunCheck
+        p0 = np.asarray(_tip(pl_, q), float)
+        chk = RunCheck(pl_.robot, pl_.cfg, z_top=plate_z_now())
+        gate = getattr(self.win, 'gate', None)
+        held = gate.held if gate is not None else None
+        bad = chk.check([(moves[0], held)], drill_xy=[p0[:2]], rack_xy=p0, prot=prot) if moves else []
+        return bad + chk.check([(m, held) for m in moves[1:]], prot=prot)
+
+    def goto_point(self, p, why='', home_lift=None, prot=None):
         """Dua mui dao (mat kep) toi p (mm). Mo phong: chay tren man hinh. PLC THAT (o 'Gui xuong PLC THAT' bat): doc Md.20,
-        lap quy dao, qua cong chay that (xem truoc neu bat), chay; can D325 = 3, khong tu xac nhan goc. Planner KHONG biet cot camera o (600, 0).
+        lap quy dao, qua cong chay that (xem truoc neu bat), chay; can D325 = 3, khong tu xac nhan goc. Va cham theo mo hinh (cot camera, ga, phoi) -> tu choi.
         -> '' neu da bat dau, nguoc lai ly do."""
         if self._busy():
             return 'JOG đang bận'
@@ -669,6 +667,8 @@ class JogPanel(QtCore.QObject):
                 if e2:
                     err = (f'điểm ({p[0]:.1f}, {p[1]:.1f}, {p[2]:.1f}) tới được nhưng từ đó KHÔNG về HOME được '
                            f'(sát mép tầm với): {e2}. Chọn điểm gần robot hơn / thấp hơn')
+        if not err and moves:
+            err = ' | '.join(self._collide(pl_, q, moves, prot))
         if err:
             self._alarm(err)
             return err
@@ -696,7 +696,7 @@ class JogPanel(QtCore.QObject):
             return ''
         pv_id = self._publish(pl_, moves, title)
         prompt = (f'Robot THẬT sẽ đi từ ({p0[0]:.1f}, {p0[1]:.1f}, {p0[2]:.1f}) tới ({p[0]:.1f}, {p[1]:.1f}, {p[2]:.1f}) mm {why}: '
-                  f'{len(moves)} đoạn, {T:.1f} s, override {pl_.override:g}. PTP đi theo khớp; KHÔNG kiểm va chạm cột camera / gá / dây.')
+                  f'{len(moves)} đoạn, {T:.1f} s, override {pl_.override:g}. Đã kiểm va chạm theo mô hình (cột camera, gá, phôi); KHÔNG kiểm dây điện / vật lạ.')
         gate.task_lines = ['Spindle không quay, không ai trong vùng robot']
         gate.request(self, title, pv_id, prompt, on_yes=go,
                      on_cancel=lambda: self._ok('Đã huỷ (không bấm yes).'), alive=lambda: self.chk_real.isChecked())
@@ -735,6 +735,31 @@ class JogPanel(QtCore.QObject):
         self.timer.stop()
         if self.job is not None:
             self.job.wait(60000)
+
+
+def run_checked(link, moves, q_plan, stop_req):
+    """JOG / "Đi tới" THAT: doc trang thai TRUOC, co loi chot / chua SAN SANG -> tu choi, chua ghi gi. KHONG gui RESET / CONFIRM.
+    -> (q cuoi rad, D325)."""
+    import plc_job as pj
+    import robot_reset as rr
+    why = rr.motion_block(rr.read_state(link.mc))
+    if why:
+        raise RuntimeError('KHÔNG chạy, chưa gửi gì xuống PLC: ' + ' | '.join(why))
+    drive = link.drive
+    q_now = drive.to_rad(link.status()['pos'])
+    if np.abs(q_now - q_plan).max() > np.radians(0.5):
+        raise RuntimeError('vị trí thật đã đổi so với lúc lập kế hoạch (> 0,5 độ): bấm lại')
+
+    def feed(_st):
+        if stop_req():
+            link.feed = None
+            link.stop()
+            raise RuntimeError('DỪNG bởi người vận hành (Esc / nút DỪNG): đã gửi STOP')
+    link.feed = feed
+    pj.run_moves(link, moves, q_now, confirm_home=False, log=lambda *a: None, reset=False)       # D325 phai = 3
+    link.feed = None
+    st = link.status()
+    return drive.to_rad(st['pos']), int(st['sys'])
 
 
 def _tip(planner, q):

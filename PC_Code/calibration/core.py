@@ -100,6 +100,7 @@ class Session:
         self.sp, self.cfg_y = sp, cfg_y            # sp = Spindle (None: khong quay spindle)
         self.locked = False                        # D520 = 1 (cum ga dang khoa lien dong)
         self.approve = None                        # ham(moves, noi dung) -> True di / False o lai diem nay / None thoat (--gui-preview)
+        self.check = None                          # robot.run_check.RunCheck: kiem va cham moi doan (F2); None = khong kiem
         self.held = None                           # mui dang gan sau cung: 0 trong, 1..4, None = khong biet chac
 
     def ok_to_go(self, moves, label):
@@ -172,24 +173,43 @@ class Session:
                 if self.sim:
                     time.sleep(0.005)
 
-    def plan(self, kind, q, P, name):
+    def plan(self, kind, q, P, name, held=None):
         try:
             m = self.planner.ptp(q, P, name) if kind == 'ptp' else self.planner.line(q, P, name)
         except ValueError as e:
             return None, [str(e)]
-        return m, list(m.problems)
+        return m, list(m.problems) + (self.collide([m], held, P) if not m.problems else [])
+
+    def collide(self, moves, held, rack_xy=None):
+        """F2: va cham theo mo hinh; tam lo = X/Y dang can (rack_xy). Tinh o luong phu, luong nay giu heartbeat (PLC mat nhip sau 1 s)."""
+        if self.check is None:
+            return []
+        out = []
+
+        def work():
+            try:
+                out.append(self.check.check([(m, held) for m in moves], rack_xy=rack_xy))
+            except Exception as e:                              # noqa: BLE001  (khong kiem duoc = khong di)
+                out.append([f'khong kiem duoc va cham: {type(e).__name__}: {e}'])
+        th = threading.Thread(target=work, daemon=True)
+        th.start()
+        while th.is_alive():
+            self.link.beat()
+            self.link.sleep(0.05)
+            th.join(0.05)
+        return out[0] if out else ['khong kiem duoc va cham']
 
 
 def fmt(p):
     return f'X {p[0]:8.2f}  Y {p[1]:8.2f}  Z {p[2]:8.2f} mm'
 
 
-def plan_home(S, top_standby_z, log):
+def plan_home(S, top_standby_z, log, held=None):
     """Tu vi tri THAT: len thang toi z cho (neu thap hon) roi PTP ve home. -> [Move, ...] (1 hoac 2) hoac None (da in ly do)."""
     q, p = S.tip_actual()
     moves = []
     if p[2] < top_standby_z - 1.0:
-        m, bad = S.plan('line', q, np.array([p[0], p[1], top_standby_z]), 'V.1 len thang ra khoi ga')
+        m, bad = S.plan('line', q, np.array([p[0], p[1], top_standby_z]), 'V.1 len thang ra khoi ga', held)
         if m is None or bad:
             log('KHONG lap duoc duong len thang: ' + ' | '.join(bad))
             return None
@@ -198,6 +218,10 @@ def plan_home(S, top_standby_z, log):
     m = S.planner.ptp_q(q, np.zeros(4), 'V.2 PTP ve home', vibration=False)
     if m.problems:
         log('KHONG lap duoc duong ve home: ' + ' | '.join(m.problems))
+        return None
+    bad = S.collide([m], held, p)
+    if bad:
+        log('KHONG ve home: ' + ' | '.join(bad))
         return None
     return moves + [m]
 
@@ -255,11 +279,13 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=Fal
     cur_xy = np.asarray(xy_start, float).copy() if xy_start is not None else xy0.copy()
     rec = []
     i = 0
+    h_in = k + 1 if unload else 0                                # mui dang gan truoc / sau khi xoay ren (kiem va cham)
+    h_out = h_in if S.sp is None else (0 if unload else k + 1)
     pending = home_moves = None                                  # doan ke da lap (va da duyet) luc TT / XUONG
     while i < len(wps):
         w = wps[i]
         tgt = np.array([cur_xy[0], cur_xy[1], w['z']])
-        m, bad = (pending, []) if pending is not None else S.plan(w['how'], q, tgt, f'{w["key"]} {w["name"]}')
+        m, bad = (pending, []) if pending is not None else S.plan(w['how'], q, tgt, f'{w["key"]} {w["name"]}', h_out if w['key'] == 'W4' else h_in)
         pending = None
         if i == 0 and ask_first and m is not None and not bad:
             if not S.ok_to_go([m], f'PTP tu home toi W1 (G{k + 1}, bat dau {"NHA" if unload else "NAP"} mui).'):
@@ -319,9 +345,10 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=Fal
                 else:
                     return rec, False
             elif up in ('VE HOME', 'VE'):
-                hm = plan_home(S, z_st, log)
+                hm = plan_home(S, z_st, log, h_out if w['key'] == 'W4' else h_in)
                 if hm is None:
-                    return rec, False
+                    log(f'  o lai {w["key"]}: nhich lai (vd len cao hon) roi thu VE HOME, hoac STOP.')
+                    continue
                 go = S.ok_to_go(hm, f'Tu {w["key"]} VE HOME: ' + ' -> '.join(x.name for x in hm) + '.')
                 if go is None:
                     log('\nHUY (STOP / Esc). Robot dung nguyen cho, KHONG tu ve home.')
@@ -343,7 +370,7 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=Fal
                 spin_txt = f'XOAY {revs:g} vong {"thuan" if fwd else "nguoc"} ({verb}) roi ' if S.sp is not None and w['key'] == 'W3' else ''
                 if i + 1 < len(wps):
                     wn = wps[i + 1]
-                    nm, nbad = S.plan(wn['how'], q, np.array([p[0], p[1], wn['z']]), f'{wn["key"]} {wn["name"]}')
+                    nm, nbad = S.plan(wn['how'], q, np.array([p[0], p[1], wn['z']]), f'{wn["key"]} {wn["name"]}', h_out if wn['key'] == 'W4' else h_in)
                     if nm is None or nbad:
                         log(f'  KHONG lap duoc {wn["key"]}: ' + ' | '.join(nbad) + f'  -> o lai {w["key"]} (chua luu), nhich lai hoac VE HOME.')
                         continue
@@ -351,7 +378,7 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=Fal
                     pre = 'CAN GOC + khoa ga (D520 = 1) roi ' if S.sp is not None and wn['key'] == 'W3' else ''
                     txt = f'{w["key"]} -> {wn["key"]} {wn["name"]}: {spin_txt}{pre}di thang toi z = {wn["z"]:g} mm.'
                 else:
-                    nxt_moves = plan_home(S, z_st, log)
+                    nxt_moves = plan_home(S, z_st, log, h_out)
                     if nxt_moves is None:
                         log(f'  o lai {w["key"]} (chua luu).')
                         continue

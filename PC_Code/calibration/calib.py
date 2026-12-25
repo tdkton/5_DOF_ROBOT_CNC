@@ -297,6 +297,12 @@ def main(argv=None):
         problems.append(f'khe ho than spindle - dinh ga = {clr:.1f} mm < clearance_min_mm = {y.clearance_min_mm:g} (chuck_len_mm = {y.chuck_len_mm:g})')
     if y.press_mm > y.chuck_len_mm:
         problems.append(f'press_mm = {y.press_mm:g} > chuck_len_mm = {y.chuck_len_mm:g}: than spindle se cham dinh ga')
+    from robot.run_check import RunCheck
+    checker = RunCheck(planner.robot, cfg, cfg_y, mouth_z=top)          # F2: dung truoc khi noi PLC (lay mau mesh)
+    for st in STAGES[a.traj]:
+        if st in ('load', 'unload'):                                    # W1..W3 truoc khi xoay ren, W4.. sau khi xoay
+            h0, h1 = (0, a.slot) if st == 'load' else (a.slot, 0)
+            problems += checker.check([(m, h0 if i < 3 else h1) for i, m in enumerate(moves)])
     steps = build_steps(a.traj, moves, y, sy, a.spin_rpm, a.spin_revs)
     T = sum(s.T for s in steps)
     print(tcy.describe(steps))
@@ -317,6 +323,7 @@ def main(argv=None):
         return 0
 
     def go(S):
+        S.check = checker
         S.held = 0 if STAGES[a.traj][0] == 'load' else a.slot       # dung cu luc bat dau (nguoi van hanh da tick)
         if a.gui_preview:
             S.approve = tpc.make_approver(S, planner, cfg, a, tier)

@@ -159,16 +159,18 @@ class RealGate(QtCore.QObject):
         return True
 
     # ------------------------------------------------------------------ CLI hoi 'yes' ----
-    def request(self, owner, title, pv_id, prompt, on_yes, on_cancel, alive, checks=None):
-        """CLI (hoac tac vu trong GUI) dang cho 'yes'. Bat xem truoc -> khung CHO CHAY THAT; tat -> tra loi ngay (E1)."""
+    def request(self, owner, title, pv_id, prompt, on_yes, on_cancel, alive, checks=None, force=False):
+        """CLI (hoac tac vu trong GUI) dang cho 'yes'. Bat xem truoc -> khung CHO CHAY THAT; tat -> tra loi ngay (E1).
+        force=True (rut an toan): LUON hoi, ke ca khi tat xem truoc va da yes trong phien."""
         if not self.preview_on:
-            if not self.session_ok:                      # phong ho: chua qua before_start
+            if force or not self.session_ok:             # phong ho: chua qua before_start
                 dlg = YesDialog(self.win, f'{title} · xác nhận chạy THẬT', prompt[-1200:],
-                                checks=list(checks or [TICK_HOME]) + [TICK_ESTOP])
+                                checks=list(checks or (self.task_lines if force else None) or [TICK_HOME]) + [TICK_ESTOP])
+                self.task_lines = []
                 if dlg.exec() != QtWidgets.QDialog.Accepted:
                     on_cancel()
                     return
-                self.session_ok = True
+                self.session_ok = self.session_ok or not force
             on_yes()
             return
         self.drop(None)
@@ -382,6 +384,10 @@ class RealBar(QtWidgets.QFrame):
         self.b_read.clicked.connect(self._read)
         self.b_home = QtWidgets.QPushButton('Xác nhận gốc…')
         self.b_home.clicked.connect(self._home)
+        self.b_retract = QtWidgets.QPushButton('Rút an toàn…')
+        self.b_retract.setToolTip('Robot thật dừng giữa chừng: rút thẳng ra rồi về HOME, mỗi bước hỏi yes.')
+        self.b_retract.clicked.connect(self._retract)
+        h.addWidget(self.b_retract)
         h.addWidget(self.b_read)
         h.addWidget(self.b_home)
         self.g.changed.connect(self.refresh)
@@ -407,6 +413,9 @@ class RealBar(QtWidgets.QFrame):
                                 0: 'PLC KHÔNG AN TOÀN (D325 = 0): xử lý an toàn trước.',
                                 4: 'PLC đang chạy (D325 = 4).',
                                 9: 'PLC LỖI (D325 = 9): Reset robot trước.'}.get(v, f'D325 = {v}'))
+
+    def _retract(self):
+        self.win.open_retract()
 
     def _read(self):
         msg = self.g.read_plc()

@@ -493,7 +493,7 @@ class Cam2CalibPanel(QtCore.QObject):
             self.lbl_goto.setText(f'<span style="color:{RED}">Đang dùng ảnh tập: tắt ô "Robot THẬT" trước.</span>')
             return
         err = jp.check_target(p[0], p[1], z_tip, self.sp_gplate.value(), self.win, 'đầu chốt')
-        err = err or jp.goto_point(p, f'(đầu chốt cao {self.sp_gh.value():g} mm trên mặt gá)')
+        err = err or jp.goto_point(p, f'(đầu chốt cao {self.sp_gh.value():g} mm trên mặt gá)', prot=self.sp_pin.value())
         mode = 'PLC THẬT' if real else 'mô phỏng'
         if err:
             self.lbl_goto.setText(f'<span style="color:{RED}">Không đi được ({mode}): {err}</span>')
@@ -514,7 +514,7 @@ class Cam2CalibPanel(QtCore.QObject):
             self.lbl_goto.setText(f'<span style="color:{RED}">Đang dùng ảnh tập: tắt ô "Robot THẬT" trước.</span>')
             return
         z_lift = self.sp_gplate.value() + self.sp_gh.value() + self.sp_pin.value()      # z mat kep
-        err = jp.goto_home(z_lift)
+        err = jp.goto_home(z_lift, prot=self.sp_pin.value())
         mode = 'PLC THẬT' if real else 'mô phỏng'
         if err:
             self.lbl_goto.setText(f'<span style="color:{RED}">Không về HOME được ({mode}): {err}</span>')

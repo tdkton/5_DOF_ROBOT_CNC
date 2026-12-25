@@ -72,6 +72,8 @@ class ProcConsole(QtCore.QObject):
         self.proc, self.real, self._buf = None, False, ''
         self.title, self.pv_id = '', None
         self.n_ask, self.yes_sent, self.held_end = 0, False, None
+        self.force_ask = False                                  # True: moi cau hoi deu phai bam yes (rut an toan)
+        self.keep_held = False                                  # True: tien trinh khong doi mui -> khong dong toi o 'Mui dang gan'
         RUNNERS.append(self)
 
     def running(self):
@@ -170,7 +172,7 @@ class ProcConsole(QtCore.QObject):
         # huy = 'KHONG' (khac dong trong: KeyLine cua calib bo qua dong trong; ask_yes coi moi thu khac 'yes' la huy)
         self.win.gate.request(self, title, pv_id, prompt, on_yes=self._yes,
                               on_cancel=lambda: self.send('KHONG', 'hủy: không chạy'),
-                              alive=self.running, checks=checks)
+                              alive=self.running, checks=checks, force=self.force_ask)
 
     def _done(self, code, _status=None):
         if self._buf:
@@ -188,7 +190,7 @@ class ProcConsole(QtCore.QObject):
             self.win.set_real_running(False, self.title)
             lines = self.log.toPlainText().splitlines()[max(getattr(self, '_log0', 1) - 1, 0):]
             self.win.log_real_run(self.title, int(code), lines[-15:])
-            if self.yes_sent:                                    # E6: chi tin dong 'MUI DANG GAN' script in; khong co -> chua ro
+            if self.yes_sent and not self.keep_held:                                    # E6: chi tin dong 'MUI DANG GAN' script in; khong co -> chua ro
                 self.win.gate.set_held(self.held_end, self.title)
         self.state.emit(False)
         self.finished.emit(int(code))

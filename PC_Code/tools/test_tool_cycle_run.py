@@ -69,6 +69,37 @@ def lift_case(case):
             (round(tip, 1), prob or msg))
 
 
+def mode_case(mode, kw):
+    steps, prob, _ = tr.build_plan(PLANNER, CFG_Y, mode, **kw)
+    ok, msg = tr.fake_prerun(steps, DRIVE, CFG_Y, P0)
+    return f'Ke hoach + chay thu gia lap mode {mode}: khong van de, ve home, D520 = 0', bool(not prob and ok and steps[-1].label.startswith('V.')), msg or prob
+
+
+def until_lock_case(n):
+    _, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=n)
+    return '--until nam trong luc khoa cum ga (D520 = 1): bi tu choi', any('KHOA' in p for p in prob), prob
+
+
+def until_2_case():
+    s2, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=2)
+    ok, msg = tr.fake_prerun(s2, DRIVE, CFG_Y, P0)
+    return ('--until 2 (xuong vi tri cho, chua khoa): hop le, them buoc ve home, chay thu dat',
+            not prob and len(s2) == 3 and s2[-1].label.startswith('V.') and ok, msg or prob)
+
+
+def until_unlock_case(n):
+    _, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=n)
+    return '--until sau buoc nha khoa .8 (truoc ve home): hop le', not prob, prob
+
+
+def old_plan_case():
+    hp = tr.tcy.hole_points(2, None, CFG_Y.tool_change)
+    q = PLANNER.ptp(np.zeros(4), hp['lift'], 'x').tr.q[-1]
+    m = PLANNER.ptp_q(q, np.zeros(4), 'V. PTP ve home', vibration=False)
+    bad = tr.check_tips(PLANNER, [tr.tcy.Step('move', m.name, move=m)], [3], CFG_Y.tool_change)
+    return 'check_tips bat duoc ke hoach CU (ve home khi mui con trong lo)', bool(bad), bad
+
+
 def drill_case():
     drl = dict(holes=[(100, 390)], ztop=100.0, depth=8.0, dia=None)
     st_, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 2, drill=drl)
@@ -87,21 +118,12 @@ def main():
     cases = [(sl, nm, kw) for sl in (1, 2, 3, 4) for nm, kw in (
         ('load', dict(mode='load', slot=sl)), ('swap', dict(mode='swap', slot=sl, from_slot=sl % 4 + 1)),
         ('load --until .8', dict(mode='load', slot=sl, until=i_unlock)), ('unload --until 2', dict(mode='unload', slot=sl, until=2)))]
-    ex = ProcessPoolExecutor(5)                               # moi ca 1 PLC gia rieng: chay song song voi phan con lai, lay ket qua o cuoi
-    futs = [ex.submit(lift_case, c) for c in cases] + [ex.submit(drill_case)]
+    ex = ProcessPoolExecutor(8)                               # moi ca 1 PLC gia rieng: chay song song voi phan con lai, lay ket qua o cuoi
+    futs = [ex.submit(until_lock_case, i_lock + 1), ex.submit(until_2_case), ex.submit(until_unlock_case, i_unlock), ex.submit(old_plan_case)]
+    futs += [ex.submit(lift_case, c) for c in cases] + [ex.submit(drill_case)] + [
+        ex.submit(mode_case, m, kw) for m, kw in (('load', dict(slot=1)), ('unload', dict(slot=1)), ('swap', dict(slot=1, from_slot=2)))]
 
     # ---- lap ke hoach ----
-    for mode, kw in (('load', dict(slot=1)), ('unload', dict(slot=1)), ('swap', dict(slot=1, from_slot=2))):
-        steps, prob, info = tr.build_plan(PLANNER, CFG_Y, mode, **kw)
-        ok, msg = tr.fake_prerun(steps, DRIVE, CFG_Y, P0)
-        check(f'Ke hoach + chay thu gia lap mode {mode}: khong van de, ve home, D520 = 0', not prob and ok and steps[-1].label.startswith('V.'), msg or prob)
-    _, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=i_lock + 1)
-    check('--until nam trong luc khoa cum ga (D520 = 1): bi tu choi', any('KHOA' in p for p in prob), prob)
-    s2, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=2)
-    ok, msg = tr.fake_prerun(s2, DRIVE, CFG_Y, P0)
-    check('--until 2 (xuong vi tri cho, chua khoa): hop le, them buoc ve home, chay thu dat', not prob and len(s2) == 3 and s2[-1].label.startswith('V.') and ok, msg or prob)
-    _, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=i_unlock)
-    check('--until sau buoc nha khoa .8 (truoc ve home): hop le', not prob, prob)
     try:
         tr.build_plan(PLANNER, CFG_Y, 'swap', 1)
         check('swap thieu --from-slot: bi tu choi', False)
@@ -109,12 +131,6 @@ def main():
         check('swap thieu --from-slot: bi tu choi', True, e)
 
     y = CFG_Y.tool_change
-    st_, _, info = tr.build_plan(PLANNER, CFG_Y, 'load', 3)
-    bad = [s for s in st_ if '.rut ' not in s.label]
-    k = next(i for i, s in enumerate(bad) if '.7 nang' in s.label)
-    m = PLANNER.ptp_q(bad[k].move.tr.q[-1], np.zeros(4), 'V. PTP ve home', vibration=False)
-    check('check_tips bat duoc ke hoach CU (ve home khi mui con trong lo)', tr.check_tips(PLANNER, [tr.tcy.Step('move', m.name, move=m)], [3], y),
-          tr.check_tips(PLANNER, [tr.tcy.Step('move', m.name, move=m)], [3], y))
 
     # ---- chay co bao ve: binh thuong ----
     fl, link, sp, keys, calls = new_session()

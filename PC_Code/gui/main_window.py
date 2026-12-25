@@ -1123,6 +1123,14 @@ class MainWindow(QtWidgets.QMainWindow):
         i = tabs.currentIndex() if tabs is not None else -1
         self.strip.home.setVisible(i in (2, 3) or self.pose_kind == 'real' or self._real_n > 0)
 
+    def open_retract(self):
+        """F3: hop thoai rut an toan (khong chan cua so chinh: con phai duyet o tab XEM TRUOC)."""
+        if getattr(self, 'retractd', None) is None:
+            from gui.retract_panel import RetractDialog
+            self.retractd = RetractDialog(self)
+        self.retractd.show()
+        self.retractd.raise_()
+
     def set_real_running(self, on, title=''):
         """Tac vu THAT bat dau / ket thuc (tien trinh hoac JOG). E2 nut DUNG, E7 khoa MO PHONG, E12 vien do."""
         self._real_n = max(0, self._real_n + (1 if on else -1))
@@ -1465,6 +1473,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 return
         for p in (self.toolp, self.drillp, self.toolp_sim, self.drillp_sim):
             p.shutdown()
+        if getattr(self, 'retractd', None) is not None:
+            self.retractd.con.shutdown()
         self.preview.shutdown()
         self.operate.shutdown()
         self.cam_console.shutdown()

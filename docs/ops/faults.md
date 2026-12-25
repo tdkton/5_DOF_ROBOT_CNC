@@ -1,7 +1,7 @@
 # Faults, symptoms, known traps
 
 Updated 2026-12-19. Sources: old 04 (sections 0–8, 10, 11), 10 [read]. Tags: (code)=derived from code, (doc)=from project docs, NOT verified on machine. No real incident log exists: table = grounded guesses; add when new faults appear. Old 04 §9A (spindle alignment "logic") was fabricated and is DROPPED; correct spindle material is in `spindle/spindle.md` (incl. QD75MH4 errors actually met: 108, 106, 547).
-**First rule on a real incident:** hard E-stop. PLC STOP / Ctrl+C are soft. Do not rerun at once; record `D210, D211, D212..D215, D220..D227, D324, D325, M100/M103/M104/M139`, driver AL codes, QD75 error screenshot BEFORE RESET (RESET erases traces).
+**First rule on a real incident:** hard E-stop. PLC STOP / Ctrl+C are soft. Do not rerun at once; robot left mid-path: find the cause, then GUI "Rút an toàn…" / `tools/retract.py` (`docs/safety/safety.md`); record `D210, D211, D212..D215, D220..D227, D324, D325, M100/M103/M104/M139`, driver AL codes, QD75 error screenshot BEFORE RESET (RESET erases traces).
 
 ## 1. PC ↔ PLC (MC protocol) (code/doc)
 | Symptom | Cause → fix |

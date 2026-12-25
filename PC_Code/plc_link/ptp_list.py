@@ -5,14 +5,15 @@
     python ptp_list.py --variant il --xyz "150,350,120; -200,340,100"      # danh sach diem mui dao (mm, he the gioi)
 
 Moi diem: lap PTP tu diem truoc (bat dau o goc), chia doan, kiem tra Pr.8 / chuyen toc, LOAD -> RUN qua D320, doi xong,
-so xung cuoi voi ke hoach. Diem khong di duoc (ngoai gioi han mem, mui dao xuong qua z_min, IK that bai) bi bo qua va
-ghi ro ly do. Ket thuc ve goc. Mac dinh chi la gia lap. GUI (gui/pulse_sim.py) dung cac ham o day.
+so xung cuoi voi ke hoach. Diem khong di duoc (ngoai gioi han mem, mui dao xuong qua z_min, IK that bai): gia lap bo qua va
+ghi ro ly do; --real TU CHOI ca ke hoach (F1), va tu choi neu mo hinh bao va cham (F2, robot/run_check.py). Ket thuc ve goc. Mac dinh chi la gia lap. GUI (gui/pulse_sim.py) dung cac ham o day.
 
     python ptp_list.py --seq "J 5,-5,5,0; L ..." --override 0.25 --real --confirm-home     # PLC THAT (bac B; override toi da theo [safety_tier])
 
 --real: chay thu truoc qua PLC gia lap (khong gui neu gia lap loi), roi noi PLC that (plc_comm.QPlc, 192.168.250.52:5010)
 va chay qua giao thuc D320 cua plc_job.Link. Goc (xung = 0) la NGUOI VAN HANH xac nhan bang cach go yes; khong co
---confirm-home thi PLC phai o SAN SANG (D325 = 3) tu truoc. Loi giua chung -> gui STOP.
+--confirm-home thi PLC phai o SAN SANG (D325 = 3) tu truoc. Loi / go STOP giua chung -> gui STOP, dung tai cho,
+KHONG tu ve home (F4): rut bang tools/retract.py (GUI: nut "Rút an toàn").
 """
 import argparse
 import sys
@@ -197,7 +198,10 @@ def build_moves(planner, targets):
         moves.append(m)
         q = m.tr.q[-1]
     if moves:
-        moves.append(planner.ptp_q(q, np.zeros(4), "ve goc", vibration=False))
+        home = planner.ptp_q(q, np.zeros(4), "ve goc", vibration=False)
+        moves.append(home)
+        if home.problems:
+            skipped.append((home.name, "; ".join(home.problems)))
     return moves, skipped
 
 
@@ -251,7 +255,7 @@ def publish_preview(planner, cfg, moves, skipped, sim, args, tier, real):
 
 
 def start_cancel_watch():
-    """Luong nen doc ban phim (Windows): go STOP / S / HUY + Enter, hoac bam Esc -> dat Event (dung robot, ve home).
+    """Luong nen doc ban phim (Windows): go STOP / S / HUY + Enter, hoac bam Esc -> dat Event (dung robot tai cho, khong ve home).
     Chi la phan mem: KHONG thay the nut E-stop that. Neu khong co msvcrt (khong phai Windows) thi Event khong bao gio duoc dat."""
     import threading
     ev = threading.Event()
@@ -278,8 +282,37 @@ def start_cancel_watch():
             else:
                 buf += ch
     threading.Thread(target=loop, daemon=True).start()
-    print(">>> DANG CHAY THAT. Go STOP + Enter (hoac bam Esc) de HUY NGAY va ve home. E-stop that van la cach dung chinh.")
+    print(">>> DANG CHAY THAT. Go STOP + Enter (hoac bam Esc) de DUNG NGAY tai cho (KHONG tu ve home). E-stop that van la cach dung chinh.")
     return ev
+
+
+def refusal(skipped, hits):
+    """F1 + F2: ly do TU CHOI ca ke hoach khi chay THAT ('' = duoc chay)."""
+    return f"{len(skipped)} diem loi, {len(hits)} chuyen dong va cham" if skipped or hits else ""
+
+
+def run_guarded(link, drive, moves, confirm_home):
+    """Chay moves qua `link`. STOP / loi: gui STOP, dung tai cho, KHONG ve home (F4). -> (n, T)."""
+    try:
+        return pj.run_moves(link, moves, np.zeros(4), confirm_home=confirm_home)
+    except pj.Cancelled:
+        print("HUY: nhan STOP tu ban phim - gui STOP cho PLC")
+        link.cancel.clear()
+        try:
+            link.stop()
+            pos = link.settle()
+            print(f"  Vi tri sau STOP (do, J1..J4): {[round(float(x), 2) for x in np.degrees(drive.to_rad(pos))]}")
+        except BaseException as e2:                         # noqa: BLE001
+            sys.exit(f"KHONG chac 4 truc da dung ({type(e2).__name__}: {e2}): dung nut dung khan, kiem tra Md.20.")
+        sys.exit("DA DUNG theo lenh STOP: robot dung TAI CHO, KHONG tu ve home. Rut ra: tools/retract.py "
+                 "(GUI: nut 'Rut an toan') hoac JOG.")
+    except BaseException as e:                              # noqa: BLE001  (ca Ctrl+C): dung 4 truc roi bao loi
+        print(f"LOI / NGAT: {type(e).__name__}: {e} - gui STOP")
+        try:
+            link.stop()
+        except Exception as e2:                             # noqa: BLE001
+            print(f"Khong gui duoc STOP: {e2}")
+        raise
 
 
 def main():
@@ -299,6 +332,9 @@ def main():
     ap.add_argument("--allow-fast", action="store_true", help="--real: cho phep override > override_max cua bac hien hanh ([safety_tier])")
     ap.add_argument("--preview", action="store_true",
                     help="ghi quy dao ke hoach cho tab XEM TRUOC cua GUI (gia lap; --real luon tu ghi truoc khi hoi 'yes')")
+    ap.add_argument("--held", type=int, choices=[0, 1, 2, 3, 4], default=None,
+                    help="mui dang gan tren spindle (0 = trong) de kiem va cham; khong co = tinh theo mui dai nhat")
+    ap.add_argument("--ztop", type=float, default=None, help="cao do mat phoi (mm) de kiem va cham; mac dinh = mat ga phoi")
     a = ap.parse_args()
     tier = robot_config.read_ini()["safety_tier"] if robot_config.read_ini().has_section("safety_tier") else {}
     ov_max, tier_name = float(tier.get("override_max", 0.1)), tier.get("name", "A")
@@ -316,6 +352,17 @@ def main():
         print(f"BO QUA {name}: {why}")
     if not moves:
         sys.exit("Khong diem nao di duoc.")
+    from robot.run_check import RunCheck
+    hits = RunCheck(planner.robot, cfg, z_top=a.ztop).check([(m, a.held) for m in moves])
+    if a.held is None:
+        print("(kiem va cham: khong co --held, tinh theo mui DAI NHAT)")
+    for h in hits:
+        print("VA CHAM", h)
+    why = refusal(skipped, hits)
+    if why:
+        if a.real:
+            sys.exit(f"TU CHOI ca ke hoach ({why}): sua danh sach diem roi chay lai. Chua noi PLC, chua gui gi.")
+        print(f"(gia lap van chay tiep; --real se TU CHOI: {why})")
     print(f"{len(moves)} chuyen dong, override {a.override:g}, "
           f"{'PLC THAT (da chay thu gia lap truoc)' if a.real else f'PLC gia lap chay ban {a.variant!r}'}")
     for line in describe(moves):
@@ -331,7 +378,7 @@ def main():
     print("Chay thu gia lap: dat, bat dau noi PLC that.")
     publish_preview(planner, cfg, moves, skipped, sim, a, tier, real=True)     # GUI xem truoc; viec chay van do ban go o day
     ok = a.confirm_home                                 # chi quyet dinh co gui CONFIRM; cau hoi 'yes' LUON co khi --real
-    head = f"Chay THAT {len(moves)} chuyen dong, override {a.override:g}, bo qua {len(skipped)} diem. "
+    head = f"Chay THAT {len(moves)} chuyen dong, override {a.override:g}. "
     if not rc.ask_yes(head + ("Se gui CONFIRM: robot DANG O GOC (cac khop ve vi tri 0)?" if ok else
                               "Khong --confirm-home: PLC phai SAN SANG (D325 = 3) tu truoc. Tay canh nut dung khan?")):
         sys.exit("Khong xac nhan - dung.")
@@ -340,34 +387,8 @@ def main():
         link = pj.Link(plc.plc, drive)
         link.feed = pj.udp_feed()                       # GUI 'Nhan tu ptp_list' nhan xung qua UDP
         link.cancel = start_cancel_watch()
-        try:
-            n, T = pj.run_moves(link, moves, np.zeros(4), confirm_home=ok)
-        except pj.Cancelled:
-            print("HUY: nhan STOP tu ban phim - gui STOP cho PLC")
-            try:
-                link.stop()
-                link.cancel.clear()                             # cho phep go STOP lan nua trong luc ve home
-                print("Cho 4 truc dung han roi chay ve home (go STOP / Esc de dung tiep, khong ve nua) ...")
-                link.go_home(planner)
-            except pj.Cancelled:
-                link.stop()
-                sys.exit("DA DUNG lan 2: robot dung o giua duong, KHONG ve home nua. Dua robot ve goc roi chay lai.")
-            except BaseException as e2:                         # noqa: BLE001
-                print(f"Khong ve home duoc: {type(e2).__name__}: {e2} - gui STOP")
-                try:
-                    link.stop()
-                except Exception as e3:                         # noqa: BLE001
-                    print(f"Khong gui duoc STOP: {e3}")
-                sys.exit("Robot co the dang o giua duong: kiem tra Md.20 truoc khi lam gi tiep.")
-            sys.exit("DA HUY theo lenh STOP; robot da ve home (xem Md.20 de chac chan).")
-        except BaseException as e:                              # noqa: BLE001  (ca Ctrl+C): dung 4 truc roi bao loi
-            print(f"LOI / NGAT: {type(e).__name__}: {e} - gui STOP")
-            try:
-                link.stop()
-            except Exception as e2:                             # noqa: BLE001
-                print(f"Khong gui duoc STOP: {e2}")
-            raise
-    print(f"XONG (PLC THAT): {n} chuyen dong, {T:.1f} s. Bo qua {len(skipped)} diem.")
+        n, T = run_guarded(link, drive, moves, ok)
+    print(f"XONG (PLC THAT): {n} chuyen dong, {T:.1f} s.")
 
 
 if __name__ == "__main__":
