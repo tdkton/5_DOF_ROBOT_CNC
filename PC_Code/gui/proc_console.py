@@ -1,16 +1,27 @@
-"""Chay CLI (calib.py, tool_cycle_run.py) nhu tien trinh con, noi stdin/stdout voi GUI. Dung chung cho tab CALIBRATION va VAN HANH.
+"""Chay script (calib.py, tool_cycle_run.py, drill_run.py) nhu tien trinh con AN (dong co chay), noi stdin/stdout voi GUI.
+Dung chung cho tab CALIBRATION va VAN HANH. Nguoi van hanh khong thay lenh CLI: nhat ky ghi ten tac vu.
 
-An toan (giu nguyen kiem tra cua CLI, GUI chi la ban phim):
-  - Che do THAT: truoc khi chay, nguoi van hanh tick xac nhan (robot o HOME, tay canh E-stop); GUI tat moi ket noi MC cua chinh no
-    (Theo doi PLC, JOG that, Spindle that) va bat 'Nhan tu ptp_list' (UDP 5599) de khung 3D theo robot that.
-  - CLI tu kiem override_max, --confirm-home, precheck PLC; cau XAC NHAN do nguoi van hanh GO (GUI khong tu gui, khong dung --yes).
+An toan (giu nguyen kiem tra cua script, GUI chi la ban phim):
+  - Che do THAT: gui/real_gate.RealGate.before_start (D325 da biet, xac nhan lan dau phien khi tat xem truoc) roi GUI tat moi
+    ket noi MC cua chinh no (Theo doi PLC, JOG that, Spindle that) va bat 'Nhan tu ptp_list' (UDP 5599) de khung 3D theo robot that.
+  - Script tu kiem override_max, D325 / --confirm-home, precheck PLC, roi hoi 'yes' (plc_link/run_confirm.py). GUI KHONG tu
+    them --confirm-home (xac nhan goc la nut rieng). Cau hoi 'yes' -> RealGate.request: bat xem truoc = khung CHO CHAY THAT
+    (id quy dao phai trung id script vua in); tat = GUI tu tra loi sau khi da xac nhan lan dau trong phien.
   - THOAT / STOP gui qua stdin. Dong GUI / mat tien trinh -> het stdin -> CLI huy (dung spindle + 4 truc, khong ve home).
 """
+import re
 import sys
 
-from qtpy import QtCore, QtGui, QtWidgets
+from qtpy import QtCore, QtWidgets
 
 RUNNERS = []                                                    # moi ProcConsole dang ton tai (kiem 'dang chay that')
+PV_ID = re.compile(r'XEM TRUOC: id (\S+)')                       # dong script in sau khi ghi quy dao xem truoc
+
+
+def _is_prompt(buf):
+    from robot import qd75_verify                               # noqa: F401  them plc_link/ vao sys.path
+    import run_confirm
+    return run_confirm.is_prompt(buf)
 
 
 def real_busy():
@@ -19,38 +30,6 @@ def real_busy():
 
 def any_busy():
     return any(r.running() for r in RUNNERS)
-
-
-class ConfirmRealDialog(QtWidgets.QDialog):
-    """Hop thoai truoc khi chay THAT: phai tick moi muc moi bat duoc nut chay."""
-
-    def __init__(self, parent, title, lines, cmd):
-        super().__init__(parent)
-        self.setWindowTitle(title)
-        v = QtWidgets.QVBoxLayout(self)
-        hd = QtWidgets.QLabel('<b style="color:#b00020">CHẠY TRÊN MÁY THẬT</b>')
-        v.addWidget(hd)
-        ed = QtWidgets.QPlainTextEdit(cmd)
-        ed.setReadOnly(True)
-        ed.setMaximumHeight(60)
-        ed.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
-        v.addWidget(ed)
-        self.cbs = []
-        for t in lines:
-            cb = QtWidgets.QCheckBox(t)
-            cb.toggled.connect(self._upd)
-            self.cbs.append(cb)
-            v.addWidget(cb)
-        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        self.ok = bb.button(QtWidgets.QDialogButtonBox.Ok)
-        self.ok.setText('Chạy THẬT')
-        self.ok.setEnabled(False)
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        v.addWidget(bb)
-
-    def _upd(self, *_):
-        self.ok.setEnabled(all(c.isChecked() for c in self.cbs))
 
 
 def plc_blocked(win):
@@ -91,6 +70,7 @@ class ProcConsole(QtCore.QObject):
         super().__init__(win)
         self.win, self.log, self.cwd = win, log_widget, str(cwd)
         self.proc, self.real, self._buf = None, False, ''
+        self.title, self.pv_id = '', None
         RUNNERS.append(self)
 
     def running(self):
@@ -100,13 +80,16 @@ class ProcConsole(QtCore.QObject):
         self.log.appendPlainText(s)
         self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
 
-    def start(self, script, args, real):
+    def start(self, script, args, real, title=''):
         if any_busy():
             self.say('Đang có một tiến trình khác chạy (CALIBRATION / VẬN HÀNH): chờ xong hoặc THOÁT trước.')
             return False
         self.real = bool(real)
         self._buf = ''
-        self.say(('=== THẬT: ' if real else '--- giả lập: ') + ' '.join([script.name] + args))
+        self.title = title or script.stem
+        self.pv_id = None
+        self._log0 = self.log.blockCount()                       # nhat ky chay that chi lay dong cua lan nay
+        self.say(('=== THẬT: ' if real else '--- giả lập: ') + self.title)
         self.proc = QtCore.QProcess(self)
         env = QtCore.QProcessEnvironment.systemEnvironment()
         env.insert('PYTHONIOENCODING', 'utf-8')
@@ -121,13 +104,15 @@ class ProcConsole(QtCore.QObject):
         self._pv_m0 = pv.io.mtime_ns() if pv is not None else None   # moc file xem truoc: xong gia lap thi mo quy dao moi
         self.proc.start(sys.executable, ['-u', str(script)] + args)
         self.state.emit(True)
+        if self.real:
+            self.win.set_real_running(True, self.title)
         return True
 
-    def send(self, text):
+    def send(self, text, note=''):
         if self.proc is None:
             self.say('(chưa có tiến trình đang chạy)')
             return
-        self.say(f'>> {text}')
+        self.say(f'>> {text or "(trống)"}{"  · " + note if note else ""}')
         self.proc.write((text + '\n').encode('utf-8'))
 
     def stop_now(self):
@@ -143,16 +128,23 @@ class ProcConsole(QtCore.QObject):
             ln = ln.rstrip('\r')
             self.say(ln)
             self.line.emit(ln)
-        if self._buf.rstrip().endswith('XAC NHAN:') or self._buf.rstrip().endswith('XAC NHAN de tiep tuc:'):
+            m = PV_ID.search(ln)
+            if m:
+                self.pv_id = m.group(1)
+        if _is_prompt(self._buf):
             prompt, self._buf = self._buf, ''
             self.say(prompt)
             self._ask_confirm(prompt)
 
     def _ask_confirm(self, prompt):
-        txt, ok = QtWidgets.QInputDialog.getText(
-            self.win, 'XÁC NHẬN chạy THẬT',
-            prompt.strip()[-1500:] + '\n\nGõ đúng XAC NHAN để chạy (bỏ trống / Cancel = không chạy):')
-        self.send(txt.strip() if ok else '')
+        """Script hoi 'yes'. Chi tien trinh THAT moi duoc tra loi (gia lap khong bao gio hoi); quyet dinh o RealGate."""
+        if not self.real:
+            self.send('', 'tiến trình giả lập không được hỏi yes: trả lời trống')
+            return
+        self.win.gate.request(self, self.title, self.pv_id, prompt,
+                              on_yes=lambda: self.send('yes', 'người vận hành đồng ý (GUI)'),
+                              on_cancel=lambda: self.send('', 'hủy: không chạy'),
+                              alive=self.running)
 
     def _done(self, code, _status=None):
         if self._buf:
@@ -163,11 +155,16 @@ class ProcConsole(QtCore.QObject):
         self.proc = None
         self.real = False
         self.win.hold_tab = False
+        self.win.gate.drop(self)
+        if was_real:
+            self.win.set_real_running(False, self.title)
+            lines = self.log.toPlainText().splitlines()[max(getattr(self, '_log0', 1) - 1, 0):]
+            self.win.log_real_run(self.title, int(code), lines[-15:])
         self.state.emit(False)
         self.finished.emit(int(code))
         pv = getattr(self.win, 'preview', None)
         if not was_real and pv is not None and pv.show_if_new(getattr(self, '_pv_m0', None)):
-            self.say('→ Quỹ đạo giả lập mới nhất đã mở ở tab XEM TRƯỚC (và vẽ vết mũi dao).')
+            self.say('→ Quỹ đạo giả lập mới nhất đã mở ở tab XEM TRƯỚC (và vẽ vết mũi khoan).')
 
     def shutdown(self, timeout_ms=6000):
         """Dong GUI: gui THOAT, dong stdin (CLI huy), cho; chi kill neu khong thoat."""

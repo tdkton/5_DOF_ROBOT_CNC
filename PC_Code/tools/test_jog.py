@@ -27,7 +27,7 @@ def main():
     pt = jog.read_point(planner, q)
     check('Doc diem = FK cua goc khop', np.allclose(pt['p'], planner.tip(q)) and np.allclose(pt['p'], [150, 350, 200], atol=0.5), jog.format_point(pt))
     for key in jog.DIRS:
-        for step in (2, 5, 10, 20, 50):
+        for step in yaml_cfg.load().jog.steps_mm:
             r = jog.plan_jog(planner, q, key, step)
             if key == '-Z' and step >= 50 and pt['p'][2] - 50 < cfg.z_min:
                 continue

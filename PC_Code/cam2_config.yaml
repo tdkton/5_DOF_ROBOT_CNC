@@ -8,6 +8,7 @@ camera:
   height_px: 1080
   exposure: -6               # null = để camera tự chỉnh; số âm kiểu DirectShow (vd. -6 = 1/64 s) = khóa phơi sáng
   focus: 16                  # null = tự lấy nét; số (camera hiện tại 0..250) = tắt tự lấy nét, khóa. Đo bằng: tools/cam2_tool.py lock --save
+  wb_temp: 5100              # cân bằng trắng (K). null = camera tự chỉnh (màu trôi theo vật trong khung / đèn -> nhận diện phôi lệch). 2026-12-23: quét 2800..6400, mặt gá trắng trung tính nhất ~5000..5200. Đổi số này -> chụp lại ảnh gá trống
   live_fourcc: MJPG          # khi XEM TRỰC TIẾP: ảnh nén MJPG, 30 hình/giây (không nén chỉ 5 hình/giây); bấm Chụp lúc đang xem lấy ảnh từ đây (đo: lệch 0,12 px, bằng độ lặp lại). null = không nén
   average_frames: 5          # lấy trung bình N khung hình (bớt nhiễu)
   drop_frames: 10            # bỏ N khung đầu (camera đang tự chỉnh sáng)
@@ -40,3 +41,39 @@ trim:
   rot_z_deg: 0.0             # dương = ngược chiều kim đồng hồ khi nhìn từ trên xuống
   pivot_x_mm: 0.0            # tâm xoay (mặc định tâm vùng khoan)
   pivot_y_mm: 390.0
+
+# ---- MẶT GÁ PHÔI TRẮNG (nhận diện trong ảnh để vẽ vùng làm việc, robot/cam2/plate.py) ----
+# Mặt trắng hình chữ nhật, 4 góc có kẹp màu tím. Kích thước + vị trí theo CAD Ga_phoi1 (chưa đo lại trên máy thật).
+plate:
+  length_mm: 400             # cạnh dài, dọc trục X robot
+  width_mm: 200              # cạnh ngắn, dọc trục Y robot
+  center_x_mm: 0.0           # tâm mặt gá trong tọa độ robot (GIẢ ĐỊNH, cạnh gần cách trục J1 290 mm: nên đo lại)
+  center_y_mm: 390.0
+  robot_side: left           # robot nằm phía nào của ảnh: left / right / top / bottom
+  margin_mm: 15              # lề an toàn bên trong vùng làm việc (nét đứt cam)
+  white_s_max: 75            # ngưỡng HSV mặt trắng (đo 2026-12-23: S <= 48, V >= 196)
+  white_v_min: 160
+  purple_h: [105, 140]       # ngưỡng HSV kẹp tím (đo: H ~120, S 160..170, V ~88)
+  purple_s_min: 80
+  purple_v_min: 35
+
+# Nhận diện phôi trên gá trắng (robot/cam2/workpiece.py, tab VẬN HÀNH › Khoan: "Chụp gá trống" + "🔍 Nhận diện phôi").
+# So ảnh hiện tại với ảnh GÁ TRỐNG (calibration/cam2/material_empty.png), cân bằng trắng theo mặt gá.
+# Ngưỡng đặt 2026-12-23 từ ảnh gá trống + phôi giả: CHƯA chỉnh bằng phôi thật, cần chụp ván ép / PVC foam thật rồi chỉnh.
+workpiece:
+  inset_px: 8                # bỏ viền gá (px) khi tìm phôi
+  diff_thr: 5.0              # sai khác màu Lab (dE) coi là phôi (đo 2026-12-23: gá không che dE ~1, PVC thật dE ~7,7)
+  edge_lo: 10                # ngưỡng Canny tìm cạnh phôi (cạnh PVC thật trên gá trắng chỉ ~11 mức xám)
+  edge_hi: 30
+  min_area_mm2: 1500         # nhỏ hơn: coi như không có phôi
+  ply_chroma_min: 12.0       # ván ép: sắc độ C tối thiểu (đo 2026-12-23: ván ép thật 15,6, PVC thật 5,8, gá ~0)
+  ply_b_min: 6.0             # ván ép: độ vàng b tối thiểu
+  ply_tex_min: 3.0           # hoặc vân >= mức này ... (ván ép thật 4,5, PVC thật 0,6)
+  ply_coh_min: 0.30          # ... và vân có hướng (0..1; ván ép thật 0,59, PVC thật 0,08)
+  pvc_chroma_max: 10.0       # PVC foam: sắc độ tối đa
+  pvc_tex_max: 6.0           # PVC foam: vân tối đa (mặt mịn)
+  pvc_l_min: 55.0            # PVC foam: độ sáng L tối thiểu (0..100)
+  ext_mm: 60                 # tìm phôi cả NGOÀI mép gá tới mức này (phôi thò ra ngoài gá)
+  diff_out_thr: 12.0         # ngưỡng sai khác màu ngoài gá (nền bàn gỗ có vân nên cao hơn trong gá)
+  refine_px: 30              # dò lại cạnh phôi trong ± mức này (px) quanh cạnh thô, theo sai khác MÀU (bóng đổ không đổi màu)
+  edge_margin_mm: 10         # vùng làm việc trên phôi (xanh nước): cách mép phôi tối thiểu; điểm khoan sát hơn bị báo lỗi, chặn chạy

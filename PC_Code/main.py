@@ -50,15 +50,11 @@ def main():
 
     app = QtWidgets.QApplication(sys.argv)
     win = MainWindow(ensure_assets(app))
-    win.show()
-    win.show_drive_window()                          # cua so thong so truyen dong (QD75 -> driver -> hop so)
-    win.tile_windows()                               # xep 2 cua so canh nhau vua 1 man hinh
+    win.showMaximized()                              # mo phong to; F11 = toan man hinh that
     if args.screenshot:
         def shot():
             win.plotter.render()
             win.grab().save(args.screenshot)             # tu ve cua so -> khong bi cua so khac che
-            p = args.screenshot.rsplit('.', 1)
-            win.drive_win.grab().save(f'{p[0]}_truyen_dong.{p[1] if len(p) > 1 else "png"}')
             print('da luu', args.screenshot, '|', win.gpu)
             app.quit()
         QtCore.QTimer.singleShot(1500, shot)

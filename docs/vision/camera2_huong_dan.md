@@ -11,19 +11,21 @@
 
 ## 1. Bộ mũi, vật liệu, độ sâu
 
-| Gá | Icon | Ø mũi | Nhô ra khỏi kẹp |
+| Gá | Icon | Ø mũi | Nhô ra (từ mặt đai ốc ER11-A) |
 |---|---|---|---|
-| G1 | ● tròn | 3,0 mm | 40 mm |
-| G2 | ■ vuông | 3,5 mm | 45 mm |
-| G3 | ▲ tam giác | 4,0 mm | 50 mm |
-| G4 | ★ sao | 5,0 mm | 55 mm |
+| G1 | ● tròn | 3,0 mm | 43 mm |
+| G2 | ■ vuông | 3,5 mm | 50 mm |
+| G3 | ▲ tam giác | 5,0 mm | 65 mm |
+| G4 | ★ sao | 6,0 mm | 72 mm |
 
-| Vật liệu | F (mm/phút) | n Ø3,0 | n Ø3,5 | n Ø4,0 | n Ø5,0 (v/ph) |
+Bộ mũi đổi ngày 2026-12-24 (trước đó 3,0 / 3,5 / 4,0 / 5,0, nhô 40..55). Cột n Ø6,0 là số suy luận (n × Ø không đổi), chưa thử cắt.
+
+| Vật liệu | F (mm/phút) | n Ø3,0 | n Ø3,5 | n Ø5,0 | n Ø6,0 (v/ph) |
 |---|---|---|---|---|---|
-| Ván ép | 70 | 935 | 800 | 700 | 560 |
-| Bakelite | 32 | 855 | 730 | 640 | 510 |
-| POM | 80 | 1065 | 915 | 800 | 640 |
-| PVC foam | 140 | 1240 | 1065 | 930 | 745 |
+| Ván ép | 70 | 935 | 800 | 560 | 467 |
+| Bakelite | 32 | 855 | 730 | 510 | 425 |
+| POM | 80 | 1065 | 915 | 640 | 533 |
+| PVC foam | 140 | 1240 | 1065 | 745 | 621 |
 
 - **Tốc độ khoan tối đa: 1400 v/ph.** Chương trình tự chặn ở mức này.
 - **Độ dày phôi:** 15 mm cho cả 4 vật liệu.
@@ -191,7 +193,7 @@ Chương trình đọc từ `PC_Code/cam2_config.yaml` (mục `camera:`) và `PC
 |---|---|
 | Chỉ số camera | 0 (DirectShow), 1920×1080 |
 | Độ cao tâm camera | ~650 mm so với mặt bàn, nhìn thẳng xuống |
-| Nét / phơi sáng | khóa focus 16, exposure −6 |
+| Nét / phơi sáng / cân bằng trắng | khóa focus 16, exposure −6, wb_temp 5100 K (đổi wb_temp → chụp lại ảnh gá trống) |
 | Xem trực tiếp | MJPG 30 hình/giây |
 | Bàn cờ (đo thật) | 9×6 ô, ô 21,7 mm, marker 15,62 mm (in thu ~86,8 %) |
 | Ống kính | 24/24 ảnh, **rms 0,186 px** (đạt < 0,5) |
@@ -201,6 +203,12 @@ Chương trình đọc từ `PC_Code/cam2_config.yaml` (mục `camera:`) và `PC
 | Độ phân giải trên mặt gá | ~0,48 mm/pixel |
 
 Lưu ý: góc ô cờ chỉ phủ phần giữa ảnh (x ~640–1600 px); 4 góc ảnh là ngoại suy. Gá phôi nằm trong vùng đã phủ.
+
+### 2.6 Vẽ vùng làm việc lên gá trắng (để dán marker chạm)
+- GUI: CALIBRATION › ④ Camera 2, tích **"Vẽ vùng làm việc lên gá trắng"** (dùng được cả khi xem trực tiếp, cập nhật ~2 lần/giây, lẫn ảnh tĩnh). Dòng lệnh: `cam2_tool.py plate --grab --out anh.png`.
+- Chương trình tìm mặt trắng hình chữ nhật có 4 kẹp tím ở góc, rồi vẽ: viền gá (tím hồng), vùng robot với tới (xanh lá), lề an toàn 15 mm (nét đứt cam), 12 ô gợi ý dán marker chạm (xanh dương, số 0–11).
+- Đây là **ước lượng**: giả định gá đặt đúng vị trí CAD (tâm X 0, Y 390; cạnh gần cách trục J1 290 mm). Nên đo lại khoảng cách này. Sau khi hiệu chuẩn bước 4 đạt, lớp vẽ tự chuyển sang dùng hiệu chuẩn thật.
+- Không vẽ được khi: kẹp tím bị che (< 2 góc), mép gá bị giấy / vật đè lên, đổi gá khác kích thước. Kích thước, vị trí và ngưỡng màu chỉnh trong `cam2_config.yaml` mục `plate:`.
 
 ## 3. Hiệu chuẩn camera 2 – quy trình đầy đủ
 
@@ -231,8 +239,8 @@ Chương trình **không tự di chuyển robot**: mọi chuyển động là do
 ### 3.2 An toàn khi JOG robot thật
 - **Spindle KHÔNG chạy** suốt quá trình hiệu chuẩn: kẹp chốt chứ không phải mũi khoan, và không bấm chạy spindle.
 - PLC chỉ cho **1 kết nối MC**: tắt GX Works monitor, tắt "Theo dõi PLC thật", không chạy lệnh CLI nào khác trong lúc JOG.
-- Ở tab JOG phải bật ô **"Gửi xuống PLC THẬT"**. Mỗi bước JOG sẽ hỏi gõ **XAC NHAN**. Robot phải ở trạng thái đã xác nhận gốc (D325 = 3), nếu không JOG bị chặn.
-- **Bước JOG:** 0,2 / 0,5 / 1 / 2 / 5 / 10 / 20 / 50 mm (từ 2026-12-22; trước đó nhỏ nhất 2 mm). Đi xa dùng 10–50 mm, gần đích hạ dần 2 → 1 → 0,2 mm, mắt nhìn khe hở giữa đầu chốt và giấy. Mỗi bước vẫn phải gõ XAC NHAN, nên bước 0,2 mm chỉ dùng cho vài bước cuối.
+- Ở tab JOG phải bật ô **"Gửi xuống PLC THẬT"**. Mỗi bước JOG sẽ hỏi gõ **yes**. Robot phải ở trạng thái đã xác nhận gốc (D325 = 3), nếu không JOG bị chặn.
+- **Bước JOG:** 0,2 / 0,5 / 1 / 2 / 5 / 10 / 20 / 50 mm (từ 2026-12-22; trước đó nhỏ nhất 2 mm). Đi xa dùng 10–50 mm, gần đích hạ dần 2 → 1 → 0,2 mm, mắt nhìn khe hở giữa đầu chốt và giấy. Mỗi bước vẫn phải gõ yes, nên bước 0,2 mm chỉ dùng cho vài bước cuối.
 - Bước nhỏ chỉ chính xác nếu **luôn tiến về đích từ cùng một phía** (vd. luôn đi −Z khi hạ, luôn đi +X khi chỉnh X). Đổi chiều liên tục thì độ rơ hộp số có thể nuốt mất bước 0,2 mm. Độ rơ thật chưa đo [chưa kiểm chứng]. Robot thật chưa chạy bước 0,2 mm lần nào [chưa kiểm chứng].
 - JOG giới hạn **200 mm tổng dịch** tính từ gốc jog. Bị chặn vì lý do này thì bấm **"Đặt gốc jog = vị trí này"** rồi đi tiếp.
 - Luôn **nhấc chốt lên vài cm** trước khi JOG ngang sang chỗ khác.
@@ -340,7 +348,7 @@ Thêm vài ảnh bất kỳ (xoay 90°, nghiêng chéo khác) cũng tốt. Tổn
 
 ### 3.5 Phần B – Vị trí camera ↔ robot (bước 2, 3, 4)
 
-**Ý tưởng:** có 12 cặp "điểm robot (X, Y, Z) ↔ tâm marker trên ảnh (u, v)". Đưa chốt trúng tâm một marker đã dán sẵn bằng JOG thì phải bấm nhiều bước 0,2 mm, mỗi bước gõ XAC NHAN, rất chậm. Nên ta làm ngược lại: **robot đứng yên, bạn trượt marker cho dấu + nằm đúng dưới đầu chốt**, rồi dán chặt. Sau đó mới chụp ảnh tìm marker.
+**Ý tưởng:** có 12 cặp "điểm robot (X, Y, Z) ↔ tâm marker trên ảnh (u, v)". Đưa chốt trúng tâm một marker đã dán sẵn bằng JOG thì phải bấm nhiều bước 0,2 mm, mỗi bước gõ yes, rất chậm. Nên ta làm ngược lại: **robot đứng yên, bạn trượt marker cho dấu + nằm đúng dưới đầu chốt**, rồi dán chặt. Sau đó mới chụp ảnh tìm marker.
 
 **B1. Chuẩn bị marker chạm.** Cắt rời 12 marker id 0–11 (trang 1–2), mỗi cái giữ viền trắng ≥ 5 mm.
 
@@ -352,7 +360,7 @@ Thêm vài ảnh bất kỳ (xoay 90°, nghiêng chéo khác) cũng tốt. Tổn
 **B3. Chọn 12 vị trí** rải đều **khắp vùng khoan**, ví dụ lưới 4 cột × 3 hàng. Có cả điểm sát mép vùng, vì điểm ở mép quyết định độ chính xác ở mép. Vùng khoan là vùng đường viền ở tab VẬN HÀNH › ⑤ Khoan. Các điểm cách nhau ≥ 40 mm, để marker không chồng lên nhau.
 
 **B4. Với từng marker id 0 → 11** (ghi chép ra giấy theo mẫu ở cuối mục):
-1. JOG (bước lớn) chốt tới trên vị trí đã chọn, cao hơn mặt gá vài cm. Nhanh hơn: ở bước 3 của wizard, khung **Đưa robot tới trên vùng làm việc**: nhập X, Y rồi bấm **Đưa robot tới**: đầu chốt lên cách mặt gá 100 mm (nâng thẳng nếu đang thấp, rồi PTP). Chạy thật chỉ khi ô "Gửi xuống PLC THẬT" ở tab JOG đang bật, hỏi XAC NHAN, cần D325 = 3. Không kiểm va chạm cột camera: bấm thử ở mô phỏng trước.
+1. JOG (bước lớn) chốt tới trên vị trí đã chọn, cao hơn mặt gá vài cm. Nhanh hơn: ở bước 3 của wizard, khung **Đưa robot tới trên vùng làm việc**: nhập X, Y rồi bấm **Đưa robot tới**: đầu chốt lên cách mặt gá 100 mm (nâng thẳng nếu đang thấp, rồi PTP). Chạy thật chỉ khi ô "Gửi xuống PLC THẬT" ở tab JOG đang bật, hỏi yes, cần D325 = 3. Không kiểm va chạm cột camera: bấm thử ở mô phỏng trước.
 2. Hạ Z bằng bước nhỏ dần (10 → 2 → **cuối cùng 0,2 mm**, luôn đi −Z), tới khi đầu chốt **cách mặt gá khoảng 0,2–1 mm và chưa chạm**. Không để chốt đè xuống gá.
 3. Bấm **Đọc điểm** ở tab JOG. Ghi lại **X, Y, Z** (mặt kẹp) hiện ở ô bên dưới.
 4. Luồn marker id tương ứng vào dưới đầu chốt. Trượt cho **dấu + xám ở tâm nằm đúng dưới đầu nhọn**. Nhìn từ **2 phía vuông góc** (trước và bên), lệch dưới ~0,3 mm.
@@ -362,7 +370,7 @@ Thêm vài ảnh bất kỳ (xoay 90°, nghiêng chéo khác) cũng tốt. Tổn
 8. **Nhấc chốt lên vài cm** rồi sang vị trí kế tiếp.
 
 **B4b. Cách khác: giữ nguyên tờ A4, không cắt marker.** Dùng được, nhưng phải đo độ lệch.
-- *Vì sao khác B4:* tờ dán cố định thì không trượt từng marker xuống dưới chốt được. Robot phải **đi tới** tâm từng marker. Với bước 0,2 mm, đầu chốt có thể tới cách tâm ≤ 0,1 mm mỗi trục, nhưng mỗi marker tốn nhiều bước XAC NHAN.
+- *Vì sao khác B4:* tờ dán cố định thì không trượt từng marker xuống dưới chốt được. Robot phải **đi tới** tâm từng marker. Với bước 0,2 mm, đầu chốt có thể tới cách tâm ≤ 0,1 mm mỗi trục, nhưng mỗi marker tốn nhiều bước yes.
 - *Hai cách:* (a) JOG bước 0,2 mm cho đầu chốt trúng dấu + (nhìn 2 phía), khi đó dX = dY = 0; hoặc (b) dừng ở bước 1–2 mm gần tâm rồi **đo độ lệch đầu chốt so với dấu + và bù vào X, Y** (nhanh hơn). Lệch ~1 mm mà không bù thì sai số kiểm tra cộng dồn với sai số khác có thể vượt ngưỡng 1,5 mm, ra KHÔNG ĐẠT (suy luận).
 - *Trang in:* 2 tờ (trang 1: id 0–5, trang 2: id 6–11). Mỗi tờ có 6 marker, lưới 3 × 2, tâm cách nhau ~55 mm theo chiều ngang và ~63 mm theo chiều dọc (in 100 %). Mỗi tờ chỉ phủ khoảng 110 × 63 mm, nên **đặt 2 tờ xa nhau** để phủ vùng khoan: cạnh nhau hoặc trên–dưới, có điểm gần mép vùng.
 
@@ -604,7 +612,7 @@ Dùng khi đã hiệu chuẩn nhưng khoan thử thấy lỗ **lệch đều**. 
 - **Quy trình:** khoan thử 3 lỗ xa nhau trên phôi nháp → đo lệch → chỉnh → khoan lại. Nếu cần chỉnh quá 2 mm hoặc quá 1°, nên hiệu chuẩn lại thay vì chỉnh tay.
 
 ## 5. Khoan bằng GUI (VẬN HÀNH > ⑤ Khoan)
-1. **Lấy ảnh:** đặt và kẹp phôi, robot ở HOME, bấm **Chụp camera 2** (hoặc **Mở ảnh…**). **Ảnh giả lập** chỉ để tập.
+1. **Lấy ảnh:** đặt và kẹp phôi, robot ở HOME. Khi đã hiệu chuẩn, vào tab là camera thật tự bật (**▶ Xem trực tiếp**; rời tab thì tự tắt). Bấm **📷 Chụp camera 2** để giữ ảnh, rồi mới kéo thả điểm. **Ảnh giả lập** / **Mở ảnh…** chỉ để tập: CHẠY THẬT từ chối nếu ảnh không phải ảnh camera thật vừa chụp. Nếu tab Camera 2 đang xem trực tiếp thì camera bận: tắt bên đó trước.
 2. **Đặt điểm:** kéo icon (● G1, ■ G2, ▲ G3, ★ G4) thả lên ảnh.
    - Hộp **Độ sâu** bật ra, cho thấy **độ nhô của mũi khỏi kẹp**, hình mặt cắt, đáy lỗ z, khe kẹp, n và F.
    - Chọn độ sâu 5–12 mm, OK.
@@ -615,7 +623,7 @@ Dùng khi đã hiệu chuẩn nhưng khoan thử thấy lỗ **lệch đều**. 
 5. **Giả lập → XEM TRƯỚC:** chương trình lập kế hoạch, chạy thử trên PLC giả rồi mở tab XEM TRƯỚC. Thứ tự: mũi đang gắn trước, sau đó G1 → G4, mỗi mũi khoan hết các lỗ của nó; cuối cùng trả mũi về gá và về HOME.
    - Sau mỗi lần nạp, robot **nâng thẳng rút mũi ra khỏi lỗ gá** rồi mới đi ngang. Spindle chỉ quay khi robot đã tới trên lỗ khoan đầu tiên.
    - Chương trình tự kiểm: trên mọi đoạn PTP khi đang gắn mũi, đầu mũi phải cao hơn miệng gá / mặt phôi ít nhất 5 mm; sai là không cho chạy.
-6. **CHẠY THẬT:** tick đủ các ô trong hộp xác nhận, rồi gõ `XAC NHAN` khi được hỏi.
+6. **CHẠY THẬT:** tick đủ các ô trong hộp xác nhận, rồi gõ `yes` khi được hỏi.
    - Nên bật "Từng bước" và bấm **Bước tiếp** cho từng bước.
    - **STOP** hoặc Esc: dừng spindle và robot, **không tự về HOME**.
    - E-stop thật vẫn là cách dừng chính.
@@ -631,10 +639,12 @@ Dùng khi đã hiệu chuẩn nhưng khoan thử thấy lỗ **lệch đều**. 
 
 ## 7. Chưa kiểm / còn mở
 - Camera thật, độ phân giải, phơi sáng; nhận dạng marker dưới đèn xưởng.
-- **Nhận diện vật liệu: chưa dùng được** (kiểm 2026-12-22). Hiện người vận hành **chọn vật liệu bằng tay** ở tab Khoan; từ đó tra ra n, F.
+- **2026-12-23: có nhận diện 2 loại (ván ép / PVC foam)** ở tab Khoan: gá trống bấm **Chụp gá trống** (1 lần); đặt phôi, bấm **🔍 Nhận diện phôi** → khoanh phôi + tự chọn ô Vật liệu (chỉ gợi ý, kiểm lại). Ngưỡng ở `cam2_config.yaml` mục `workpiece:`; **chưa chỉnh bằng phôi thật**.
+- Ghi chú cũ: **Nhận diện vật liệu: chưa dùng được** (kiểm 2026-12-22). Hiện người vận hành **chọn vật liệu bằng tay** ở tab Khoan; từ đó tra ra n, F.
   - Đã có: thuật toán `robot/cam2/material.py` (màu L\*a\*b\* sau cân bằng trắng, vân LBP, độ có hướng của vân gỗ, độ nhiễu; phân loại 4 lớp, quá xa mọi lớp thì "không rõ"). Chạy đúng 100/100 trên **ảnh vân tổng hợp** trong `cam2_selftest` [đã chạy].
   - Chưa có: ảnh mẫu thật; mô hình đã huấn luyện (`calibration/cam2/material_model.json` không tồn tại); công cụ chụp mẫu + huấn luyện (GUI và dòng lệnh); nút nhận diện trong tab Khoan.
   - Việc cần làm: (1) chụp 10–20 ảnh mỗi vật liệu bằng camera 2, nhiều lúc trong ngày; (2) thêm công cụ khoanh vùng phôi, gán nhãn, huấn luyện, lưu mô hình; (3) thêm nút "Nhận diện" ở tab Khoan, chỉ **gợi ý** vật liệu + độ tin cậy, người vận hành vẫn xác nhận (chọn sai vật liệu là sai n, F). Bước 2–3 là sửa code, chỉ làm khi được yêu cầu.
-- `config.ini [drill_set]`, `config.yaml drilling`, `[workpiece] thickness 50`, `fixture_height_mm 100` vẫn là số cũ. Tab Khoan không dùng chúng, nhưng camera 1 và các lệnh khoan cũ thì có.
+- `config.ini [drill_set]` đã đổi theo drill_materials.yaml (2026-12-24). `config.yaml drilling` (rpm/feed) đã đổi theo hàng Bakelite (2026-12-24), `[workpiece] thickness 50`, `fixture_height_mm 100` vẫn là số cũ. Tab Khoan không dùng chúng, nhưng camera 1 và các lệnh khoan cũ thì có (lệnh khoan cũ nay đã cộng `protrusion_mm` theo gá).
 - Màn hình hiệu chuẩn CALIBRATION > ④ Camera 2 mới chỉ chạy thử trên ảnh tập; chưa chạy với camera thật và JOG thật.
-- Với mũi dài (G4 nhô 55 mm), khi nạp / trả mũi robot ép mặt kẹp xuống z = 107, nên đầu mũi xuống sâu khoảng 78 mm dưới miệng lỗ gá. Cần xác nhận lỗ gá đủ sâu trước khi thay mũi thật.
+- Với mũi dài (G4 nhô 72 mm), khi nạp / trả mũi robot ép mặt kẹp xuống z = 107, nên đầu mũi xuống sâu khoảng 95 mm dưới miệng lỗ gá. Cần xác nhận lỗ gá đủ sâu trước khi thay mũi thật.
+- Mũi dài làm giảm tầm với: bán kính tối đa khoan được G1 491,8 / G2 490,1 / G3 486,0 / G4 484,0 mm (vùng khoan tới 490). Lỗ xa hơn thì planner bỏ qua, không chạy.

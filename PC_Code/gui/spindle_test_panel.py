@@ -1,6 +1,6 @@
-"""Khu "④ TEST TOC DO MUI KHOAN" trong tab PLC / THUC TE: nhap toc do 0..spindle.max_rpm (config.yaml) roi Chay / Dung spindle.
+"""Khu "TEST TOC DO MUI KHOAN" trong tab PLC / THUC TE: nhap toc do 0..spindle.max_rpm (config.yaml) roi Chay / Dung spindle.
 
-Mac dinh MO PHONG (PLC gia lap + QD75MH4 gia lap, khong noi thiet bi). Che do PLC THAT chi mo khi tich 'cho phep' VA go XAC NHAN moi lan chay
+Mac dinh MO PHONG (PLC gia lap + QD75MH4 gia lap, khong noi thiet bi). Che do PLC THAT chi mo khi tich 'cho phep' VA bam yes (hop tick) moi lan chay
 (va khi tang toc do len cao hon muc da xac nhan). Moi lenh di qua plc_link/spindle_link.Spindle -> 08_P_SPINDLE (PLC van kiem M100 / heartbeat / WHY).
 Chi quay THUAN (chieu siet ren): quay nguoc o toc do khoan co the lam long mui / ong kep.
 Logic + luong giu ket noi o plc_link/spindle_session.py (da kiem tren PLC gia lap: tools/test_spindle_session.py). CHUA thu tren thiet bi that.
@@ -60,7 +60,7 @@ class SpindleTestPanel(QtCore.QObject):
 
     # ------------------------------------------------------------------ giao dien ----
     def build(self):
-        box = QtWidgets.QGroupBox('④ TEST TỐC ĐỘ MŨI KHOAN (spindle)')
+        box = QtWidgets.QGroupBox('TEST TỐC ĐỘ MŨI KHOAN (spindle)')
         box.setStyleSheet('QGroupBox { border: 2px solid #7c3aed; border-radius: 4px; margin-top: 8px; font-weight: bold; '
                           'color: #5b21b6 } QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 3px }')
         g = QtWidgets.QGridLayout(box)
@@ -102,7 +102,7 @@ class SpindleTestPanel(QtCore.QObject):
         g.addLayout(row, 4, 0, 1, 4)
         self.chk_real = QtWidgets.QCheckBox('Gửi xuống PLC THẬT (nguy hiểm: spindle quay thật)')
         self.chk_real.setStyleSheet('color:#a00000; font-weight:normal')
-        self.chk_real.setToolTip('Mặc định TẮT (mô phỏng). Khi bật: mỗi lần Chạy hỏi gõ XAC NHAN. '
+        self.chk_real.setToolTip('Mặc định TẮT (mô phỏng). Khi bật: mỗi lần Chạy (hoặc tăng tốc độ) hỏi tick + yes. '
                                  'Không dùng cùng lúc với "Theo dõi PLC thật" / "JOG tọa độ PLC thật" (PLC chỉ cho 1 kết nối MC).')
         self.chk_real.toggled.connect(self._real_toggled)
         g.addWidget(self.chk_real, 5, 0, 1, 4)
@@ -124,7 +124,7 @@ class SpindleTestPanel(QtCore.QObject):
         self.b_rreset = QtWidgets.QPushButton('Reset robot (xóa chốt lỗi M139)')
         self.b_rreset.setToolTip('Gửi 1 lệnh RESET robot (D320 = 4) tới PLC rồi đọc lại M120..M128, M139, Y021, Md.26. Chỉ xóa chốt lỗi, KHÔNG chuyển động. '
                                  'Từ chối nếu M110 / M111 chưa = 1 (ép bằng Device Test) hoặc robot đang chạy quỹ đạo. '
-                                 'Theo ô "Gửi xuống PLC THẬT" ở trên: tắt = PLC giả, bật = PLC thật (hỏi gõ XAC NHAN).')
+                                 'Theo ô "Gửi xuống PLC THẬT" ở trên: tắt = PLC giả, bật = PLC thật (hỏi yes).')
         self.b_rreset.clicked.connect(self.robot_reset_clicked)
         g.addWidget(self.b_rreset, 7, 0, 1, 4)
         self.lbl = QtWidgets.QLabel('Chưa chạy.')
@@ -176,7 +176,7 @@ class SpindleTestPanel(QtCore.QObject):
                 self.chk_real.setChecked(False)
                 self.chk_real.blockSignals(False)
                 return self._alarm('"Theo dõi PLC thật" / "JOG tọa độ PLC thật" đang giữ kết nối MC: tắt nó trước (PLC chỉ cho 1 kết nối).')
-        self.win.set_badge('SPINDLE: PLC THẬT' if on else 'MÔ PHỎNG (không nối PLC)', '#c62828' if on else '#2f6fd1')
+        self.win.set_mc('Spindle thật' if on else None)                # spindle khong doi tu the robot: chi la ket noi MC
 
     # ------------------------------------------------------------------ mo ket noi ----
     def _open_fake(self):
@@ -216,12 +216,10 @@ class SpindleTestPanel(QtCore.QObject):
         self.lbl.setStyleSheet(RED if real else GREY)
 
     def _confirm(self, rpm):
-        txt, ok = QtWidgets.QInputDialog.getText(
-            self.win, 'XÁC NHẬN QUAY SPINDLE THẬT',
-            f'Spindle THẬT sẽ quay THUẬN {rpm:g} v/ph ({self._units(rpm):,} đơn vị/s).\n'
-            'Mũi khoan / ống kẹp đã siết, che chắn, không ai chạm vào trục, tay đặt cạnh nút dừng khẩn.\n'
-            'Lần đầu nên chạy KHÔNG gắn mũi khoan và tăng dần tốc độ. Gõ XAC NHAN để chạy:')
-        return ok and txt.strip() == 'XAC NHAN'
+        return ask_yes(self.win, 'XÁC NHẬN QUAY SPINDLE THẬT',
+                       f'Spindle THẬT sẽ quay THUẬN {rpm:g} v/ph ({self._units(rpm):,} đơn vị/s).\n'
+                       'Lần đầu nên chạy KHÔNG gắn mũi khoan và tăng dần tốc độ.',
+                       checks=['Mũi khoan / ống kẹp đã siết, có che chắn, không ai chạm vào trục', TICK_ESTOP])
 
     # ------------------------------------------------------------------ nut ----
     def run_clicked(self):
@@ -233,7 +231,7 @@ class SpindleTestPanel(QtCore.QObject):
         real = self.real_session if self.active() else self.chk_real.isChecked()
         if real and (not self.active() or rpm > self.confirmed_rpm):
             if not self._confirm(rpm):
-                self.lbl.setText('Đã hủy (không gõ XAC NHAN).')
+                self.lbl.setText('Đã hủy (không bấm yes).')
                 self.lbl.setStyleSheet(GREY)
                 return
             self.confirmed_rpm = rpm
@@ -262,9 +260,8 @@ class SpindleTestPanel(QtCore.QObject):
         self._start_session(reset=True)
 
     def _confirm_reset(self):
-        txt, ok = QtWidgets.QInputDialog.getText(self.win, 'RESET LỖI SPINDLE THẬT',
-                                                 'Gửi RESET tới 08_P_SPINDLE trên PLC THẬT. Gõ XAC NHAN để chạy:')
-        return ok and txt.strip() == 'XAC NHAN'
+        return ask_yes(self.win, 'RESET LỖI SPINDLE THẬT', 'Gửi RESET tới 08_P_SPINDLE trên PLC THẬT (spindle không quay).',
+                       checks=['Nguyên nhân lỗi spindle đã xử lý'])
 
     # ------------------------------------------------------------------ reset robot ----
     def robot_reset_clicked(self):
@@ -277,12 +274,11 @@ class SpindleTestPanel(QtCore.QObject):
             jp = getattr(self.p, 'jogp', None)
             if self.p.live or (jp is not None and jp._busy()):
                 return self._alarm('đang giữ kết nối MC bởi chế độ theo dõi / JOG: tắt nó trước (PLC chỉ cho 1 kết nối).')
-            txt, ok = QtWidgets.QInputDialog.getText(
-                self.win, 'RESET ROBOT TRÊN PLC THẬT',
-                'Gửi 1 lệnh RESET robot (D320 = 4) tới PLC THẬT để xóa chốt lỗi E-stop / cửa / alarm / M139. Không chuyển động trục.\n'
-                'Chỉ làm khi nguyên nhân đã hết (M110, M111 đã ép = 1). Gõ XAC NHAN để gửi:')
-            if not (ok and txt.strip() == 'XAC NHAN'):
-                self.lbl.setText('Đã hủy (không gõ XAC NHAN).')
+            if not ask_yes(self.win, 'RESET ROBOT TRÊN PLC THẬT',
+                           'Gửi 1 lệnh RESET robot (D320 = 4) tới PLC THẬT để xóa chốt lỗi E-stop / cửa / alarm / M139. '
+                           'Không chuyển động trục.',
+                           checks=['Nguyên nhân đã hết (M110, M111 đã ép = 1)']):
+                self.lbl.setText('Đã hủy (không bấm yes).')
                 self.lbl.setStyleSheet(GREY)
                 return
         rr = _robot_reset()

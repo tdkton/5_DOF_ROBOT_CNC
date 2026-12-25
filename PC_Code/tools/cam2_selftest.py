@@ -167,7 +167,9 @@ def t_drill():
     t = load_drill()
     j = dr.Job(material='pvc_foam', points=[dr.DrillPoint(4, 0, 400, 12), dr.DrillPoint(1, 50, 400, 13), dr.DrillPoint(2, 0, 200, 8)])
     rows, probs = dr.check_job(j, t)
-    ok = (not rows[0]['problems'] and rows[0]['rpm'] == 745 and abs(rows[0]['eef_bottom'] - (118 - 12 + 55)) < 1e-9
+    b4 = t.bit(4)                                               # so ky vong lay tu bang (2026-12-24: khong ghi cung 745 / 55 nua)
+    ok = (not rows[0]['problems'] and rows[0]['rpm'] == t.materials['pvc_foam'].rpm[b4.diameter_mm]
+          and abs(rows[0]['eef_bottom'] - (118 - 12 + b4.protrusion_mm)) < 1e-9
           and any('do sau' in s for s in rows[1]['problems']) and any('vung khoan' in s for s in rows[2]['problems'])
           and max(r['rpm'] for m in t.materials.values() for r in [dict(rpm=v) for v in m.rpm.values()]) <= t.max_rpm)
     check('thong so khoan (G4 sau 12 / G1 sau 13 / ngoai vung)', ok,

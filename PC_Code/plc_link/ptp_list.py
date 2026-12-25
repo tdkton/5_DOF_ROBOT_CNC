@@ -11,7 +11,7 @@ ghi ro ly do. Ket thuc ve goc. Mac dinh chi la gia lap. GUI (gui/pulse_sim.py) d
     python ptp_list.py --seq "J 5,-5,5,0; L ..." --override 0.25 --real --confirm-home     # PLC THAT (bac B; override toi da theo [safety_tier])
 
 --real: chay thu truoc qua PLC gia lap (khong gui neu gia lap loi), roi noi PLC that (plc_comm.QPlc, 192.168.250.52:5010)
-va chay qua giao thuc D320 cua plc_job.Link. Goc (xung = 0) la NGUOI VAN HANH xac nhan bang cach go XAC NHAN; khong co
+va chay qua giao thuc D320 cua plc_job.Link. Goc (xung = 0) la NGUOI VAN HANH xac nhan bang cach go yes; khong co
 --confirm-home thi PLC phai o SAN SANG (D325 = 3) tu truoc. Loi giua chung -> gui STOP.
 """
 import argparse
@@ -25,6 +25,7 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "PLC_Simulation"))
 import plc_job as pj                                        # noqa: E402  (them PC_Code va Shared vao sys.path)
+import run_confirm as rc                                    # noqa: E402  (cau hoi 'yes' dung chung)
 import qd75_trajectory as qt                                # noqa: E402
 from fake_plc import FakeLink                               # noqa: E402
 from robot import config as robot_config                    # noqa: E402
@@ -47,12 +48,13 @@ def random_joints(cfg, n, rng, planner):
     return out
 
 
-KIND_NAME = {"J": "PTP khop", "P": "PTP xyz", "L": "Thang xyz", "H": "Trai tim"}
+KIND_NAME = {"J": "PTP khop", "P": "PTP xyz", "L": "Thang xyz", "H": "Trai tim", "W": "Cho dung"}
 
 
 def parse_seq(text):
     """"J 30,20,-40,10; P 150,350,120; L 150,350,80; H 142,220,80" -> [(loai, [so])]. J = PTP goc khop (do), P = PTP mui dao
-    xyz (mm), L = duong thang mui dao toi xyz (mm), H = ve trai tim: tam x,y (mm), rong (mm)[, z ve mm; mac dinh z hien tai - 25 mm]."""
+    xyz (mm), L = duong thang mui dao toi xyz (mm), H = ve trai tim: tam x,y (mm), rong (mm)[, z ve mm; mac dinh z hien tai - 25 mm],
+    W = dung cho tai cho N giay (vd "W 60"; them 2026-12-14 de giu spindle o diem cho cho camera kiem tra)."""
     out = []
     for item in text.replace("\n", ";").split(";"):
         item = item.strip()
@@ -61,7 +63,7 @@ def parse_seq(text):
         kind, _, vals = item.partition(" ")
         kind = kind.upper()
         if kind not in KIND_NAME:
-            raise ValueError(f"loai '{kind}' khong hop le (J, P, L hoac H): '{item}'")
+            raise ValueError(f"loai '{kind}' khong hop le (J, P, L, H hoac W): '{item}'")
         out.append((kind, [float(v) for v in vals.split(",")]))
     return out
 
@@ -166,6 +168,9 @@ def build_moves(planner, targets):
     Duong thang giu nguyen goc chuc thuc te cua mui dao o diem bat dau (khong ep ve huong xuong)."""
     moves, skipped, q = [], [], np.zeros(4)
     for name, v, kind in targets:
+        if kind == "W":                                     # cho dung tai cho (giu nguyen tu the), khong di chuyen
+            moves.append(pl.Move(name, "cho", wait=float(v[0])))
+            continue
         try:
             if kind == "H":
                 ms = heart_moves(planner, q, v, name)
@@ -236,7 +241,7 @@ def publish_preview(planner, cfg, moves, skipped, sim, args, tier, real):
             n_moves=len(moves), T=float(sim["T"]), plan=describe(moves),
             skipped=[[str(a), str(b)] for a, b in skipped],
             cmd=" ".join(sys.argv[1:]))
-        meta = preview_io.write(sim, planner.tip_path(sim["q"]), meta)
+        meta = preview_io.write(sim, planner.tip_path(sim["q"]), meta, phases=preview_io.plan_phases(planner, moves))
     except Exception as e:                                  # noqa: BLE001
         print(f"CANH BAO: khong ghi duoc quy dao xem truoc cho GUI: {type(e).__name__}: {e}")
         return None
@@ -281,7 +286,7 @@ def main():
     ap = argparse.ArgumentParser(description="Chay danh sach diem PTP qua PLC gia lap")
     ap.add_argument("--variant", choices=["il", "st"], default="st", help="chuong trinh PLC chay trong gia lap: st (dung GX Works2) hay il")
     ap.add_argument("--joints", default="", help='goc khop (do): "j1,j2,j3,j4; ..."')
-    ap.add_argument("--xyz", default="", help='diem mui dao (mm): "x,y,z; ..."')
+    ap.add_argument("--xyz", default="", help='diem mui khoan (mm): "x,y,z; ..."')
     ap.add_argument("--lines", default="", help='duong thang toi cac diem xyz (mm): "x,y,z; ..." (diem dau nen la PTP --xyz)')
     ap.add_argument("--seq", default="", help='tron theo thu tu: "J j1,j2,j3,j4; P x,y,z; L x,y,z" (J khop do, P PTP xyz, L thang xyz)')
     ap.add_argument("--random", type=int, default=0, help="so diem khop ngau nhien")
@@ -290,10 +295,10 @@ def main():
     ap.add_argument("--override", type=float, default=0.3)
     ap.add_argument("--real", action="store_true", help="noi PLC THAT (mac dinh: PLC gia lap)")
     ap.add_argument("--confirm-home", action="store_true",
-                    help="--real: NGUOI VAN HANH xac nhan robot dang o goc (xung = 0), go XAC NHAN khi duoc hoi")
+                    help="--real: NGUOI VAN HANH xac nhan robot dang o goc (xung = 0), xac nhan goc (gui CONFIRM). Khong co: PLC phai SAN SANG (D325 = 3)")
     ap.add_argument("--allow-fast", action="store_true", help="--real: cho phep override > override_max cua bac hien hanh ([safety_tier])")
     ap.add_argument("--preview", action="store_true",
-                    help="ghi quy dao ke hoach cho tab XEM TRUOC cua GUI (gia lap; --real luon tu ghi truoc khi hoi XAC NHAN)")
+                    help="ghi quy dao ke hoach cho tab XEM TRUOC cua GUI (gia lap; --real luon tu ghi truoc khi hoi 'yes')")
     a = ap.parse_args()
     tier = robot_config.read_ini()["safety_tier"] if robot_config.read_ini().has_section("safety_tier") else {}
     ov_max, tier_name = float(tier.get("override_max", 0.1)), tier.get("name", "A")
@@ -325,13 +330,11 @@ def main():
     sim = simulate(drive, moves, a.variant, log=lambda *x: None)    # loi o day (kiem tra, logic) -> khong gui xuong PLC that
     print("Chay thu gia lap: dat, bat dau noi PLC that.")
     publish_preview(planner, cfg, moves, skipped, sim, a, tier, real=True)     # GUI xem truoc; viec chay van do ban go o day
-    if not a.confirm_home:
-        print("LUU Y: khong co --confirm-home nen KHONG co buoc XAC NHAN: se noi PLC va chay ngay (khong kip xem truoc).")
-    ok = a.confirm_home
-    if ok:
-        ok = input("Robot DANG O GOC (cac khop ve vi tri 0)? Go XAC NHAN de tiep tuc: ").strip() == "XAC NHAN"
-        if not ok:
-            sys.exit("Khong xac nhan - dung.")
+    ok = a.confirm_home                                 # chi quyet dinh co gui CONFIRM; cau hoi 'yes' LUON co khi --real
+    head = f"Chay THAT {len(moves)} chuyen dong, override {a.override:g}, bo qua {len(skipped)} diem. "
+    if not rc.ask_yes(head + ("Se gui CONFIRM: robot DANG O GOC (cac khop ve vi tri 0)?" if ok else
+                              "Khong --confirm-home: PLC phai SAN SANG (D325 = 3) tu truoc. Tay canh nut dung khan?")):
+        sys.exit("Khong xac nhan - dung.")
     from plc_comm import QPlc
     with QPlc() as plc:
         link = pj.Link(plc.plc, drive)

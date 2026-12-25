@@ -9,8 +9,8 @@ Che do: load (nap mui lo --slot), unload (tra mui ve lo --slot), swap (unload lo
 (approach_mm, press_mm, revs, rpm, chuck_len_mm ...) lay tu config.yaml; khong co tuy chon nang bac an toan / --allow-fast.
 
 --real: (1) lap + kiem hinh hoc, (2) chay thu tren PLC gia (loi thi khong noi PLC), (3) noi PLC that va DOC trang thai (M139 = 0, M110 /
-M111 / M116 = 1, Servo ON), (4) hoi XAC NHAN goc + dung cu, (5) chay qua plc_job.Link + plc_link.spindle_link.Spindle.
---confirm-home bat buoc o che do that. --step: cho Enter truoc MOI buoc (van giu heartbeat). --until N: chi chay N buoc dau roi
+M111 / M116 = 1, Servo ON), (4) hoi 'yes' (goc + dung cu), (5) chay qua plc_job.Link + plc_link.spindle_link.Spindle.
+--confirm-home: gui CONFIRM (khong co: PLC phai SAN SANG D325 = 3). --step: cho Enter truoc MOI buoc (van giu heartbeat). --until N: chi chay N buoc dau roi
 ve home (khong cho N nam trong luc khoa cum ga D520 = 1). Go STOP + Enter hoac Esc = huy.
 
 KHI LOI / HUY KHI DANG CHAY: dung spindle va dung 4 truc (buoc dang chay duoc dung truoc), in vi tri + D520 roi THOAT. KHONG tu ve home
@@ -35,6 +35,7 @@ import qd75_defs as d                                                           
 import qd75_trajectory as qt                                                     # noqa: E402
 import plc_job as pj                                                             # noqa: E402
 import robot_reset as rr                                                         # noqa: E402
+import run_confirm as rc                                                         # noqa: E402  (cau hoi 'yes' dung chung)
 from fake_plc import FakeLink                                                    # noqa: E402
 from spindle_link import Spindle                                                 # noqa: E402
 
@@ -101,11 +102,18 @@ def make_fake(drive, p0):
     return fl, link
 
 
-def prepare_session(link, sp, p0):
-    """Dau phien: heartbeat, RESET robot, nguoi van hanh da xac nhan goc, cau hinh spindle."""
+def prepare_session(link, sp, p0, confirm=True):
+    """Dau phien: heartbeat, RESET robot, cau hinh spindle. confirm=True: gui CONFIRM (nguoi van hanh xac nhan robot o
+    goc p0; PLC gia luon True). confirm=False: KHONG gui CONFIRM, PLC phai SAN SANG (D325 = 3) sau RESET, khong thi dung.
+    RESET khong xoa M104 (gen_plc: chi mat M100 moi xoa) nen xac nhan goc 1 lan moi lan cap dien la du."""
     link.start()
     link.reset()
-    link.confirm_home(p0[link.drive.axis_order])
+    if confirm:
+        link.confirm_home(p0[link.drive.axis_order])
+    else:
+        sy = link.rd(d.D_SYS)[0]
+        if sy != 3:
+            raise pj.JobError(f'PLC chua SAN SANG (D325 = {sy}: {d.SYS.get(sy, "?")}): ' + NOT_READY)
     sp.configure()
     sp.reset()
 
@@ -153,10 +161,16 @@ def publish_sim(planner, cfg, drive, steps, trace, a, tier):
 
 
 # ------------------------------------------------------------------ doc truoc khi chay that ----
-def precheck(mc):
-    """CHI DOC. -> (state, [ly do khong cho chay]). Khong gui RESET: neu M139 = 1 thi dung tools\\plc_reset.py roi chay lai."""
+NOT_READY = ('xac nhan goc truoc (nut "Xac nhan goc" tren GUI, hoac chay lai voi --confirm-home khi robot DANG O GOC)')
+
+
+def precheck(mc, need_ready=False):
+    """CHI DOC. -> (state, [ly do khong cho chay]). Khong gui RESET: neu M139 = 1 thi dung tools\\plc_reset.py roi chay lai.
+    need_ready=True (chay khong --confirm-home): D325 phai = 3 (da xac nhan goc)."""
     s = rr.read_state(mc)
     bad = []
+    if need_ready and s['d325'] != 3:
+        bad.append(f'D325 = {s["d325"]} ({d.SYS.get(s["d325"], "?")}), chua SAN SANG: ' + NOT_READY)
     if s['m139']:
         bad.append('M139 = 1 (loi chot): chay tools\\plc_reset.py --check roi plc_reset.py, khong chay khi con loi')
     if not (s['m110'] and s['m111'] and s['m116']):
@@ -326,7 +340,7 @@ def parse_args(argv=None):
     ap.add_argument('--until', type=int, default=None, help='chi chay N buoc dau roi ve home (khong dung luc khoa cum ga)')
     ap.add_argument('--step', action='store_true', help='--real: cho Enter truoc moi buoc')
     ap.add_argument('--real', action='store_true', help='noi PLC THAT (mac dinh: chi gia lap)')
-    ap.add_argument('--confirm-home', action='store_true', help='--real (bat buoc): nguoi van hanh xac nhan robot dang o goc')
+    ap.add_argument('--confirm-home', action='store_true', help='--real: gui CONFIRM (nguoi van hanh xac nhan robot dang o goc); khong co: PLC phai SAN SANG (D325 = 3)')
     ap.add_argument('--preview', action='store_true', help='ghi quy dao cho tab XEM TRUOC (--real luon tu ghi)')
     ap.add_argument('--stdin-keys', action='store_true', help='--real: doc lenh tu stdin (GUI) thay ban phim; dong trong = Enter, STOP = huy')
     return ap.parse_args(argv)
@@ -347,7 +361,8 @@ def confirm_text(a, cfg_y, steps):
         lines.append(f'THAO: spindle dang gan mui, lo G{sl} phai TRONG (thao la suy luan doi xung, chua kiem tren may).')
     if a.drill:
         lines.append('KHOAN: chieu dai mui khoan CHUA do, d_tool chua cong; phoi / ban kep phai da san sang.')
-    lines.append('Robot DANG O GOC (cac khop ve 0)? Go XAC NHAN de tiep tuc: ')
+    lines.append('Robot DANG O GOC (cac khop ve 0)? ' + ('Se gui CONFIRM (xac nhan goc).' if a.confirm_home
+                                                       else 'PLC da SAN SANG (D325 = 3), khong gui CONFIRM.'))
     return '\n'.join(lines)
 
 
@@ -363,8 +378,6 @@ def main(argv=None):
     if a.real and a.override > ov_max + 1e-9:
         sys.exit(f'--real voi override {a.override:g} > {ov_max:g}: bac {tier.get("name", "A")} chi chay toi {ov_max:g} '
                  '(config.ini [safety_tier]). Khong co --allow-fast o tool nay.')
-    if a.real and not a.confirm_home:
-        sys.exit('--real can --confirm-home (nguoi van hanh xac nhan robot o goc) o tool nay.')
     if a.step and not a.real:
         print('(--step chi co tac dung voi --real)')
     cfg_y = yaml_cfg.load()
@@ -396,7 +409,7 @@ def main(argv=None):
         return 1
     if not a.real:
         publish_sim(planner, cfg, drive, steps, trace, a, tier)
-        print('Chua noi PLC that. Muon chay that: them --real --confirm-home (xem docs/23 muc 3A).')
+        print('Chua noi PLC that. Muon chay that: them --real (+ --confirm-home neu PLC chua xac nhan goc).')
         return 0
 
     import ptp_list
@@ -405,14 +418,14 @@ def main(argv=None):
     ptp_list.publish_preview(planner, cfg, mv, [], sim, a, tier, real=True)
     from plc_comm import QPlc
     with QPlc() as plc:
-        s, bad = precheck(plc.plc)
+        s, bad = precheck(plc.plc, need_ready=not a.confirm_home)
         print('\n--- TRANG THAI PLC THAT (chi doc) ---\n' + rr.format_state(s))
         if bad:
             print('\nKHONG chay:')
             for b in bad:
                 print('  -', b)
             return 2
-        if input('\n' + confirm_text(a, cfg_y, steps)).strip() != 'XAC NHAN':
+        if not rc.ask_yes('\n' + confirm_text(a, cfg_y, steps)):
             print('Khong xac nhan - dung.')
             return 1
         link = pj.Link(plc.plc, drive)
@@ -422,7 +435,7 @@ def main(argv=None):
         sp = Spindle(link, cfg_y)
         print('>>> DANG CHAY THAT. Go STOP + Enter hoac bam Esc de HUY (dung spindle + robot, KHONG tu ve home). E-stop that van la cach dung chinh.')
         try:
-            prepare_session(link, sp, p0)
+            prepare_session(link, sp, p0, confirm=a.confirm_home)
         except BaseException as e:                            # noqa: BLE001
             print(f'LOI luc chuan bi ({type(e).__name__}: {e}): chua chay buoc nao.')
             return 3

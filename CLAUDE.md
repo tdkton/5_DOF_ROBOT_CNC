@@ -11,7 +11,7 @@ Claude is the repo manager. The user being "owner" does NOT lift physical-safety
 4-DOF drilling robot J1..J4 (spindle = separate servo MR-J3-10B on QD75MH4, not a joint, no q5; "5DOF" in folder name is a relic). PC Python plans trajectory, splits into ~50 ms pulse segments (<=590) -> PLC Q10UDEH (MC protocol `192.168.250.52:5010`, 8 ST programs, one connection only) -> QD75D4 -> drivers (J1-J3 MR-JE-40A, J4 MR-J3-10A) -> gears 1:120/100/100/20. **Joint<->axis: Axis1=J2, Axis2=J1, Axis3=J4, Axis4=J3**; Python arrays are joint-ordered, reorder only at PLC read/write (`drive.axis_order`). Windows 11, PowerShell, Python `PC_Code\.venv\Scripts\python.exe`, git branch `main`, remote `origin` = `https://github.com/tdkton/ThuanMan_RobotCNC`.
 
 ## State (2026-12-19; full: `docs/system/status_log.md`)
-- Real runs only at tier B, override <= 0.25 (`ptp_list.py --real --confirm-home`). `config.ini` says tier D / `override_max=0.45` but commands always use `--override 0.25`; tier-D behaviour on machine unverified.
+- Real runs so far only at tier B, override <= 0.25 (`ptp_list.py --real --confirm-home`). `config.ini` says tier D / `override_max=0.45`. 2026-12-22 user raised GUI caps / defaults / CLI defaults to 0.35 (real 0.35 not yet run); tier-D behaviour on machine unverified.
 - Spindle `P_SPINDL` loaded and used for real drilling (user report, unlogged); tool-change points not aligned.
 - Not done: real safety pins (`IO_MAP` empty), servo-on, tower lamp, OPR homing, J2/J3 brakes, real camera.
 - Live numbers: `PC_Code/config.ini` (Grep by `[section]`), `PC_Code/config.yaml`, `Shared/qd75_defs.py`. Docs never override them.
@@ -24,11 +24,12 @@ Claude is the repo manager. The user being "owner" does NOT lift physical-safety
 5. Do not fabricate QD75 error codes, Pr/PA/PC numbers, X/Y addresses, device names. Not in project -> say "not in project".
 6. Report with tags: ran / read code / inferred / unverified.
 7. Changing a number in `config.ini` / `qd75_defs`: list affected docs first.
-8. Commit/push only when asked. Commit messages end with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` when committing.
+8. Commit/push only when asked. Commit messages end with `Co-Authored-By: Claude <noreply@anthropic.com>` when committing.
 9. Do not spawn subagents unless the user asks.
 10. Code comments: no diacritics. `config.ini` / `config.yaml`: Vietnamese with diacritics, UTF-8 no BOM, LF, `;` comments only in ini.
 11. Docs go only in `docs/` (root keeps only `CLAUDE.md`, `README.md`). New doc: `docs/<area>/name.md`, add to `docs/INDEX.md`, header line with date + sources + confidence.
-12. Never read or grep `PC_Code/.venv`.
+12. Do not write new docs unprompted. Only write docs that help Claude grasp the system, or when asked. State changes: one line in `docs/system/status_log.md`, no new files or report files.
+13. Never read or grep `PC_Code/.venv`.
 
 ## Do not touch / move / rename (code loads them)
 `man (1)/ROBOT_2.STEP`, `CAD_Design/Assem_Ga_Dao_4c.STEP`, `Shared/`, `PLC_Simulation/`, `Mitsubishi_Code/`, `PC_Code/`, `Matlab_Simulation/`, `PC_Code/logs/`. Read-blocked in `.claude/settings.json`: `_backup/ _trash/ un_use/ "man (1)/" CAD_Design/ PC_Code/logs/ assets/meshes|cache` and binaries (step, stl, glb, vtp, drawio, gif, zip, mp4, pkl, SLDPRT/SLDASM). Need CAD numbers: `PC_Code/assets/cad_report.json` or `docs/pc/limits_workspace.md`.
@@ -36,10 +37,10 @@ Claude is the repo manager. The user being "owner" does NOT lift physical-safety
 ## Top traps (full: `docs/ops/faults.md`)
 - Axis order != joint order. PLC allows 1 MC connection (GX monitor, plc_cli, GUI "real PLC", ptp_list conflict).
 - `plc_job.py` skips soft-limit and `override_max` checks (only `ptp_list.py` applies them).
-- Without `--confirm-home`, `--real` runs immediately: no preview/confirm.
+- Every `--real` asks `yes` (GUI: yes button / preview gate). `--confirm-home` only sends CONFIRM; without it D325 must already be 3 or the run refuses.
 - `q34_min_deg=0` insufficient at tier B; do not raise positive (loses home). PLC limits only Pr.12/13 per axis; q3+q4, `z_min`, `[reach_limit]` PC-only.
 - PA05 = 10000 decided. Fake QD75 = trapezoid: geometry trusted, timing off by tens of %.
-- Bit protrusion beyond EEF unmeasured: add to `d_tool` before real drilling.
+- EEF (`d_tool`) = ER11 face; bit protrusion per slot in `drill_materials.yaml`, added to z by all drill paths (`vision_tool.tool_bit`, 2026-12-24). Never pass raw z_top to `planner.hole`. Tool-change moves: collision without bit.
 
 ## Token saving
 Grep headings (`^#`) then Read ranges on files >20 KB. Query `config.ini` by Grep `^\[section\]`. Verify by program (Grep -c, `git diff --stat`, `il_test.py`) instead of reading. Long runs: write results to file, reply 1-2 lines + path. Link `docs/<area>/file` instead of copying.

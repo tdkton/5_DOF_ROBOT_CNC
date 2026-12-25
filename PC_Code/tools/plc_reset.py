@@ -1,7 +1,7 @@
 """Doc trang thai loi chot va gui RESET robot toi PLC (xoa M120..M128 / M139 khi nguyen nhan da het).
 
     python tools\\plc_reset.py --check          chi DOC (khong ghi gi): M120..M128, M139, D210, D212..D215, D324, D325, Y021, Md.26
-    python tools\\plc_reset.py                  hoi 'XAC NHAN' roi gui 1 lenh RESET robot toi PLC THAT, doc lai
+    python tools\\plc_reset.py                  hoi 'yes' roi gui 1 lenh RESET robot toi PLC THAT, doc lai
     python tools\\plc_reset.py --sim            tu kiem tren PLC gia (khong noi thiet bi)
 
 PLC chi cho 1 ket noi MC: dong GX Works2 monitor / GUI 'PLC that' truoc. Tool CHI gui RESET (khong chuyen dong). Tu choi gui neu M110 / M111 chua = 1
@@ -17,6 +17,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[1] / "PLC_Simulation"))
 import robot_reset as rr                                    # noqa: E402
 from plc_job import Link                                    # noqa: E402
+import run_confirm as rc                                    # noqa: E402  (cau hoi 'yes' dung chung)
 
 
 def open_sim():
@@ -41,7 +42,7 @@ def main(argv=None):
     ap.add_argument("--sim", action="store_true", help="dung PLC gia (tu kiem)")
     ap.add_argument("--ip", default=None)
     ap.add_argument("--port", type=int, default=None)
-    ap.add_argument("--yes", action="store_true", help="bo qua cau hoi XAC NHAN (chi dung khi tu dong hoa)")
+    ap.add_argument("--yes", action="store_true", help="bo qua cau hoi 'yes' (chi dung khi tu dong hoa)")
     a = ap.parse_args(argv)
 
     if a.sim:
@@ -67,8 +68,7 @@ def main(argv=None):
             print("\nKHONG gui RESET: " + why)
             return 2
         if not a.sim and not a.yes:
-            txt = input("\nGui RESET robot toi PLC THAT (chi xoa chot loi, khong chuyen dong). Go XAC NHAN de gui: ")
-            if txt.strip() != "XAC NHAN":
+            if not rc.ask_yes("\nGui RESET robot toi PLC THAT (chi xoa chot loi, khong chuyen dong)."):
                 print("Da huy.")
                 return 1
         out = rr.reset_robot(link)

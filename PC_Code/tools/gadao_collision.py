@@ -31,8 +31,8 @@ def surface_points(pvmesh, n, seed=0):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument('--override', type=float, default=0.25)
-    ap.add_argument('--h-cho', type=float, default=40.0)
+    ap.add_argument('--override', type=float, default=0.35)
+    ap.add_argument('--h-cho', type=float, default=79.5)
     ap.add_argument('--gap', type=float, default=20.0)
     ap.add_argument('--line', action='store_true')
     ap.add_argument('--order', default='4,3,2,1')

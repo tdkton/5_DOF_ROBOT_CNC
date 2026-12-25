@@ -41,7 +41,7 @@ def cam1():
                 if held >= 0 and o.bit.present:
                     errs.append(o.bit.diameter_mm - V.diameters[held])
         e = np.array(errs) if errs else np.array([np.nan])
-        check(f'camera 1 [{label}]: {n - wrong}/{n} dung (dao + lo)', wrong == 0 if 'mac dinh' in label else True,
+        check(f'camera 1 [{label}]: {n - wrong}/{n} dung (mui + lo)', wrong == 0 if 'mac dinh' in label else True,
               f'sai so duong kinh trung binh {np.nanmean(e):+.3f} mm, lech chuan {np.nanstd(e):.3f}, lon nhat {np.nanmax(np.abs(e)):.3f} mm, '
               f'mm/pixel ~ {cam_mm_per_px(V, cho[1]):.2f}')
 

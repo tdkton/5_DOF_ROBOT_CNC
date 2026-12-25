@@ -165,14 +165,65 @@ def main():
     s, bad = tr.precheck(fl.mc)
     check('Precheck: M110 = 0 (mat an toan): chan', any('M110' in b for b in bad) and any('Servo' in b for b in bad), bad)
 
-    # ---- tham so / cong an toan cua main (khong bao gio noi PLC: thoat truoc khi toi QPlc) ----
-    for argv, want in ((['--real', '--confirm-home', '--override', '5'], 'override'), (['--real', '--override', '0.1'], '--confirm-home')):
+    # ---- tham so / cong an toan cua main (KHONG BAO GIO ra mang: chan pymcprotocol + plc_comm gia) ----
+    import pymcprotocol
+
+    def _no_net(*_a, **_k):
+        raise RuntimeError('test: cam noi mang toi PLC')
+    pymcprotocol.Type3E.connect = _no_net
+
+    class _FakeQPlc:                                          # thay plc_comm.QPlc: PLC gia, chi dung cho phan CHI DOC
+        def __init__(self, *_a, **_k):
+            self.fl, _ = tr.make_fake(DRIVE, P0)
+            self.plc = self.fl.mc
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_e):
+            return False
+    import types
+    sys.modules['plc_comm'] = types.SimpleNamespace(QPlc=_FakeQPlc)
+    import builtins
+    asked = []
+    real_input = builtins.input
+    builtins.input = lambda p='': asked.append(p) or ''
+    try:
         try:
             with redirect_stdout(io.StringIO()):
-                tr.main(argv)
-            check(f'main {argv}: bi chan truoc khi noi PLC', False, 'khong thoat')
+                tr.main(['--real', '--confirm-home', '--override', '5'])
+            check('main --real override 5: bi chan truoc khi noi PLC', False, 'khong thoat')
         except SystemExit as e:
-            check(f'main {argv}: bi chan truoc khi noi PLC', want in str(e.code), e.code)
+            check('main --real override 5: bi chan truoc khi noi PLC', 'override' in str(e.code), e.code)
+        base = ['--mode', 'load', '--slot', '1', '--override', '0.25', '--real']
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc_ = tr.main(base)
+        check('main --real KHONG --confirm-home, PLC gia D325 != 3: precheck chan (D325), khong hoi yes',
+              rc_ == 2 and 'D325 =' in buf.getvalue() and 'chua SAN SANG' in buf.getvalue() and not asked, (rc_, asked))
+        import run_confirm as rcf0
+        for ans in ('', 'XAC NHAN'):                          # chi tra loi khac 'yes': khong bao gio toi buoc noi Link / ghi PLC
+            asked.clear()
+            builtins.input = lambda p='', a=ans: asked.append(p) or a
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_ = tr.main(base + ['--confirm-home'])
+            check(f'main --real --confirm-home, tra loi {ans!r}: hoi yes dung 1 lan, khong chay (tra 1)',
+                  rc_ == 1 and len(asked) == 1 and asked[0].rstrip().endswith(rcf0.PROMPT_TAG.rstrip())
+                  and 'Se gui CONFIRM' in asked[0] and 'Khong xac nhan' in buf.getvalue(), (rc_, asked))
+    finally:
+        builtins.input = real_input
+        sys.modules.pop('plc_comm', None)
+
+    # ---- cau hoi 'yes' dung chung ----
+    import run_confirm as rcf
+    for ans, want in (('yes', True), (' yes \n', True), ('XAC NHAN', False), ('', False), ('YES', False), ('y', False)):
+        check(f"run_confirm.ask_yes({ans!r}) = {want}", rcf.ask_yes('x', _input=lambda p, a=ans: a) is want)
+
+    def _eof(_p):
+        raise EOFError
+    check('run_confirm.ask_yes: het stdin -> False', rcf.ask_yes('x', _input=_eof) is False)
+    check('run_confirm.is_prompt nhan cau hoi', rcf.is_prompt(rcf.prompt('Chay?')) and not rcf.is_prompt('Chay?'))
     buf = io.StringIO()
     with redirect_stdout(buf):
         rc = tr.main(['--mode', 'load', '--slot', '1', '--override', '0.25'])

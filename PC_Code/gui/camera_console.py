@@ -13,7 +13,7 @@ from pathlib import Path
 from qtpy import QtCore, QtGui, QtWidgets
 
 ROOT = Path(__file__).resolve().parents[1]
-CAMS = [('Camera 1 – giá dao (đo mũi khoan)', 1), ('Camera 2 – vùng khoan (tìm phôi)', 2), ('Cả hai', 0)]
+CAMS = [('Camera 1 – giá khoan (đo mũi khoan)', 1), ('Camera 2 – vùng khoan (tìm phôi)', 2), ('Cả hai', 0)]
 
 
 class CameraConsole(QtCore.QObject):
@@ -31,7 +31,7 @@ class CameraConsole(QtCore.QObject):
 
     # ------------------------------------------------------------------ giao dien ----
     def build(self):
-        box = QtWidgets.QGroupBox('⑤ CAMERA – console (mô phỏng, ảnh vẽ, không nối camera / PLC thật)')
+        box = QtWidgets.QGroupBox('CAMERA – console (mô phỏng, ảnh vẽ, không nối camera / PLC thật)')
         box.setStyleSheet('QGroupBox { border: 2px solid #7c3aed; border-radius: 4px; margin-top: 8px; font-weight: bold; '
                           'color: #7c3aed } QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 3px }')
         g = QtWidgets.QGridLayout(box)
@@ -80,12 +80,12 @@ class CameraConsole(QtCore.QObject):
             self.cb_held.addItem(f'G{k + 1}', k)
         self.cb_held.setCurrentIndex(2)
         self.cb_fault = QtWidgets.QComboBox()
-        for code, t in (('none', 'Không (bình thường)'), ('release_fail', 'Không nhả được dao'), ('load_fail', 'Không nạp được dao'),
-                        ('new_empty', 'Lỗ cần nạp trống'), ('wrong_tool', 'Nạp nhầm dao')):
+        for code, t in (('none', 'Không (bình thường)'), ('release_fail', 'Không nhả được mũi khoan'), ('load_fail', 'Không nạp được mũi khoan'),
+                        ('new_empty', 'Lỗ cần nạp trống'), ('wrong_tool', 'Nạp nhầm mũi khoan')):
             self.cb_fault.addItem(t, code)
-        self.chk_col = QtWidgets.QCheckBox('Kiểm va chạm (gá, phôi, cột camera, giá dao)')
+        self.chk_col = QtWidgets.QCheckBox('Kiểm va chạm (gá, phôi, cột camera, giá khoan)')
         self.chk_col.setChecked(True)
-        self.chk_c1 = QtWidgets.QCheckBox('Camera 1 kiểm dao ở mỗi điểm thay dao')
+        self.chk_c1 = QtWidgets.QCheckBox('Camera 1 kiểm mũi khoan ở mỗi điểm thay khoan')
         self.chk_c1.setChecked(True)
         self.chk_plc = QtWidgets.QCheckBox('Đưa kế hoạch qua PLC GIẢ LẬP + ghi cho tab XEM TRƯỚC')
         self.chk_plc.setChecked(False)
@@ -119,7 +119,7 @@ class CameraConsole(QtCore.QObject):
             g.addWidget(self.cap[c], r + 1, 0, 1, 2)
             r += 2
         for t, w in (('Job khoan', self.jobs), ('Phôi thật x', self.sx), ('Phôi thật y', self.sy), ('Phôi thật góc', self.sth),
-                     ('Dao đang gắn lúc đầu', self.cb_held), ('Giả lập lỗi', self.cb_fault)):
+                     ('Mũi khoan đang gắn lúc đầu', self.cb_held), ('Giả lập lỗi', self.cb_fault)):
             g.addWidget(lab(t), r, 0)
             g.addWidget(w, r, 1)
             r += 1

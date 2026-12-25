@@ -62,5 +62,5 @@ Planned 8 phases ending in a machine state machine OFF/SERVO_ON/READY/RUN/FAULT.
 ## 8. Known pitfalls (short; full list in ops/faults.md)
 - Axis order != joint order. Single MC connection. `plc_job.py` skips soft-limit and `override_max` checks (only `ptp_list.py` applies them).
 - `q34_min_deg = 0` not enough at tier B; do not raise it positive (loses home). PLC limits only Pr.12/13 per axis; q3+q4, `z_min`, `[reach_limit]` checked on PC only.
-- Without `--confirm-home`, `--real` runs immediately with no confirm/preview.
+- Every `--real` asks `yes`; without `--confirm-home` D325 must already be 3 (2026-12-24).
 - Fake QD75 is trapezoid-based.

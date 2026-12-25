@@ -23,15 +23,18 @@ import vtk
 from pyvistaqt import QtInteractor
 from qtpy import QtCore, QtGui, QtWidgets
 
-from gui.drive_window import DriveWindow
+from gui.drive_window import DrivePanel
 from gui.ik_overlay import IKOverlay
 from gui.camera_console import CameraConsole
 from gui.operate import Operate
 from gui.preview import Preview
 from gui.pulse_sim import PulseSim
+from gui.real_gate import RealBar, RealGate
 from gui.themes import DEFAULT_THEME, THEMES, apply_theme, split_parts
+from gui.view_bar import PHASE_STYLE, SOURCES, PathRegistry, StatusStrip, build_toolbar
 from gui.view_cube import ViewCube
 from gui.widgets import collapsible, help_button, load_set, save_set
+from robot import config as robot_config
 from robot.cad_model import apply_table, load_link_meshes
 from robot.drive import load as load_drive
 from robot.floor import FloorCheck
@@ -43,13 +46,13 @@ FRAME_L = 55.0                                         # chieu dai mui ten he tr
 VIEW_NORMAL = {0: (0, 0, 1), 1: (0, 0, 1), 2: (0, 1, 0), 3: (1, 0, 0)}   # mat phang "nen" cua tung khung nhin
 PANEL_W = 400                                          # bề rộng bảng điều khiển bên phải (px)
 ORBIT_STEP = 0.4                                       # do / pixel khi xoay khung 3D
-MOUSE_MODES = ('Khóa (chỉ zoom bằng bánh xe)', 'Xoay / zoom góc nhìn', 'Kéo mũi dao (IK)', 'Kéo góc khớp (FK)',
+MOUSE_MODES = ('Khóa (chỉ zoom bằng bánh xe)', 'Xoay / zoom góc nhìn', 'Kéo mũi khoan (IK)', 'Kéo góc khớp (FK)',
                'Đo tọa độ điểm click')
 MOUSE_HELP = (
     'Bánh xe: zoom tự do tại vị trí con trỏ (từng khung). Click khối lập phương (góc trên phải khung 3D) để chọn góc nhìn.',
     'Khung 3D: trái = xoay quanh robot | Shift + trái hoặc giữa = dịch | bánh xe = zoom. '
     'Hình chiếu: trái / giữa = dịch | bánh xe = zoom tại con trỏ. Khối lập phương: click để chọn góc nhìn.',
-    'Kéo chuột trái để dịch mũi dao. Khung 3D: trong mặt phẳng ngang (giữ Shift lúc bấm: dọc trục Z). '
+    'Kéo chuột trái để dịch mũi khoan. Khung 3D: trong mặt phẳng ngang (giữ Shift lúc bấm: dọc trục Z). '
     'Hình chiếu: trong mặt phẳng hình chiếu. Giữ Ctrl: bám lưới 10 mm.',
     'Bấm vào một khâu rồi kéo trái / phải để xoay khớp của khâu đó (giữ Shift: xoay chậm).',
     'Click lên robot / bàn / khung nhìn → đánh dấu điểm và tọa độ thực (mm). Nút "Xóa điểm đo" để xóa.')
@@ -140,7 +143,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drag = None                                 # thao tac chuot dang dien ra
         self.meas = []                                   # diem do: [(p CAD, p thuc)]
         self.ikviz = IKOverlay(self)                     # lop phu minh hoa IK (tuy chon, mac dinh tat)
-        self.drive_win = None                           # cua so thong so truyen dong (tao sau khi dung canh)
+        self.drivep = None                              # tab MO PHONG > Tinh toan (tao trong _build_panel)
+        self.show_paths = 'off' not in load_set('show_paths', ())   # nut chung "Hien duong di mui khoan"
+        self.trail_rec = False                           # dang ghi vet mui khoan (cac panel bat qua start_trail)
+        self.pose_kind = None                            # nguon goc dang hien: sim / preview / real (set_pose_source)
         off = load_set('hidden_views', ())               # hinh chieu dang an (1 XY, 2 XZ, 3 YZ)
         self.view_vis = {i: str(i) not in off for i in (1, 2, 3)}
         self.setWindowTitle('Mô phỏng robot 4 bậc tự do + spindle - PyVista / Qt (GPU)')
@@ -149,10 +155,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.proj_x = 0.68                               # vi tri bien giua khung 3D va cac hinh chieu (0..1 chieu rong)
         self.plotter = QtInteractor(self, shape='1|3', border=True, border_color='#5b6f8f', border_width=3.0)
         self.split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        self.split.setObjectName('mainSplit')
         self.split.setHandleWidth(7)
-        self.split.setStyleSheet('QSplitter::handle { background: #d5dbe6; margin: 2px 1px; border-radius: 2px; }'
-                                 'QSplitter::handle:hover { background: #8fb4e8; }')
-        self.split.addWidget(self.plotter.interactor)
+        self._split_css = ('QSplitter::handle { background: #d5dbe6; margin: 2px 1px; border-radius: 2px; }'
+                           'QSplitter::handle:hover { background: #8fb4e8; }')
+        self.split.setStyleSheet(self._split_css)
+        self._real_n = 0                                 # so tac vu dang chay THAT (tien trinh / JOG)
+        self._blink = QtCore.QTimer(self)                # E12: vien do nhap nhay khi dang chay THAT
+        self._blink.timeout.connect(self._blink_tick)
+        self._blink_on = False
+        self.gate = RealGate(self)                       # cong chay THAT dung chung (gui/real_gate.py)
+        self.paths = PathRegistry(self)                  # moi actor duong di dang ky o day (1 nut an / hien chung)
+        self.split.addWidget(self._build_view_area())    # dai trang thai + thanh cong cu + khung 3D
         self.split.addWidget(self._build_panel())        # bang dieu khien (tab): keo thanh chia sang phai de thu nho / an
         self.split.setStretchFactor(0, 1)
         self.split.setStretchFactor(1, 0)
@@ -162,9 +176,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.split.setToolTip('')
         self.setCentralWidget(self.split)
         self.status = self.statusBar()
-        self.badge = QtWidgets.QLabel()
-        self.status.addPermanentWidget(self.badge)
-        self.set_badge('MÔ PHỎNG (không nối PLC)', '#2f6fd1')
+        self.set_pose_source('sim')
 
         self._build_scene()
         apply_theme(self, THEMES[self.theme_box.currentIndex()])     # bang mau da chon (mac dinh: goc)
@@ -174,7 +186,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_ranges()
         self._set_frame_vis()                            # mac dinh: chi hien he truc EEF
         self._apply_layout()
-        self.drive_win = DriveWindow(self, load_drive())
         self.update_from_fk()
         self.reset_views()                               # khung camera theo tu the HOME (luc dung canh actor chua co ma tran)
         QtCore.QTimer.singleShot(300, self._report_gpu)
@@ -207,7 +218,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.part_actors[name], self.base_colors[name] = a, color
         self.target = pl.add_mesh(pv.Sphere(radius=9), color='#2ca02c', name='target')
         self.trail_mesh = pv.PolyData(np.zeros((1, 3)))
-        self.trail_actor = pl.add_mesh(self.trail_mesh, color='#d62728', line_width=3, name='trail')
+        self.trail_actor = pl.add_mesh(self.trail_mesh, color=PHASE_STYLE['trace'][1], line_width=3, name='trail')
+        self.paths.register('trail', [self.trail_actor], {'trace'}, visible=lambda: len(self.trail) > 1)
         tri = _axes_arrows(FRAME_L)                      # he truc khop: 3 mui ten manh X do, Y xanh la, Z xanh duong
         self.frame_actors = [pl.add_mesh(tri.copy(), scalars='rgb', rgb=True, name=f'frame{i}', pickable=False)
                              for i in range(6)]
@@ -489,8 +501,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.mouse_mode = int(mode)
         self.drag = None
         self.plotter.iren.interactor.SetInteractorStyle(vtk.vtkInteractorStyleUser())   # xoay / dich / zoom tu xu ly (_on_mouse)
-        if hasattr(self, 'mouse_help'):
-            self.mouse_help.setText(MOUSE_HELP[self.mouse_mode])
+        if hasattr(self, 'mouse_box'):
+            self.mouse_box.setToolTip(MOUSE_HELP[self.mouse_mode])
 
     def _install_mouse(self):
         """Observer uu tien cao tren interactor VTK: xu ly truoc kieu tuong tac (va chan no khi can)."""
@@ -538,17 +550,12 @@ class MainWindow(QtWidgets.QMainWindow):
         save_set('hidden_views', {str(k) for k, v in self.view_vis.items() if not v})
         self._apply_layout()
 
-    def tile_windows(self):
-        """Xếp cửa sổ mô phỏng (trái) và bảng truyền động (phải) vừa một màn hình."""
-        scr = (self.screen() or QtGui.QGuiApplication.primaryScreen()).availableGeometry()
-        wd = int(np.clip(0.34 * scr.width(), 540, 640))
-        self.showNormal()
-        self.setGeometry(scr.x(), scr.y(), scr.width() - wd, scr.height())
-        dw = self.drive_win
-        dw.showNormal()
-        dw.setGeometry(scr.x() + scr.width() - wd, scr.y(), wd, scr.height())
-        dw.show()
-        dw.raise_()
+    def toggle_fullscreen(self):
+        """F11: toan man hinh that <-> cua so phong to (Esc giu cho DUNG, khong dung de thoat toan man hinh)."""
+        if self.isFullScreen():
+            self.showMaximized()
+        else:
+            self.showFullScreen()
 
     def _ray(self, idx, x, y):
         ren = self.plotter.renderers[idx]
@@ -851,6 +858,25 @@ class MainWindow(QtWidgets.QMainWindow):
         self.plotter.render()
 
     # ------------------------------------------------------------ bang dieu khien ----
+    def _build_view_area(self):
+        """Ben trai: dai trang thai (nguon goc, MC, bac an toan, spindle) + thanh cong cu hien thi + khung 3D."""
+        w = QtWidgets.QWidget()
+        vl = QtWidgets.QVBoxLayout(w)
+        vl.setContentsMargins(0, 0, 0, 0)
+        vl.setSpacing(0)
+        try:
+            t = robot_config.read_ini()['safety_tier']
+            tier = f'Bậc {t.get("name", "?")} · override ≤ {t.get("override_max", "?")}'
+        except Exception:                                            # noqa: BLE001
+            tier = 'Bậc ?'
+        self.strip = StatusStrip(tier)
+        vl.addWidget(self.strip)
+        saved = load_set('theme', (DEFAULT_THEME,))                  # chua chon lan nao -> bang 2 (xanh thep)
+        ti = next((i for i, t in enumerate(THEMES) if t['key'] in saved), 0)
+        vl.addWidget(build_toolbar(self, [t['name'] for t in THEMES], ti, MOUSE_MODES, self.view_vis))
+        vl.addWidget(self.plotter.interactor, 1)
+        return w
+
     def _build_panel(self):
         """Bang ben phai: 4 tab me (2026-12-22) MO PHONG (dong hoc / hien thi / QD75 gia lap / thay dao / khoan tu dong),
         XEM TRUOC, CALIBRATION (gui/calib_panel.py), VAN HANH (ket noi PLC that / JOG / spindle / lenh CLI).
@@ -920,80 +946,6 @@ class MainWindow(QtWidgets.QMainWindow):
                     on_toggle=lambda on: [c.setEnabled(not self.cb_auto.isChecked()) for c in self.branch])
         v.addWidget(g_ik)
 
-        panel2, v2 = page()                                          # tab con MO PHONG > Hien thi: g_v + g_l
-        g_v = QtWidgets.QGroupBox('Hiển thị / thao tác')
-        h = QtWidgets.QGridLayout(g_v)
-        tight(h)
-        b_home = QtWidgets.QPushButton('Về HOME')
-        b_home.clicked.connect(lambda: self.set_joint(np.zeros(N_JOINTS)))
-        b_view = QtWidgets.QPushButton('Đặt lại góc nhìn')
-        b_view.setToolTip('Khung 3D nhìn từ mặt trái của robot, chếch nhẹ để thấy khối 3D; hình chiếu về mặc định')
-        b_view.clicked.connect(self.reset_views)
-        b_meas = QtWidgets.QPushButton('Xóa điểm đo')
-        b_meas.clicked.connect(self.clear_measure)
-        b_drive = QtWidgets.QPushButton('Bảng truyền động')
-        b_drive.setToolTip('Cửa sổ: góc / tốc độ khớp sau hộp số, tốc độ motor, tần số xung QD75 → driver')
-        b_drive.clicked.connect(self.show_drive_window)
-        b_tile = QtWidgets.QPushButton('Xếp 2 cửa sổ')
-        b_tile.setToolTip('Đặt cửa sổ mô phỏng bên trái, bảng truyền động bên phải, vừa một màn hình')
-        b_tile.clicked.connect(self.tile_windows)
-        for k, w in enumerate((b_home, b_view, b_meas, b_drive, b_tile)):
-            h.addWidget(w, k // 2, k % 2)
-        self.cb_eef = QtWidgets.QCheckBox('Hệ trục EEF (mũi dụng cụ)')
-        self.cb_eef.setChecked(True)
-        self.cb_eef.toggled.connect(self._set_frame_vis)
-        self.cb_frames = QtWidgets.QCheckBox('Hệ trục các khớp (đế, J1..J4)')
-        self.cb_frames.setToolTip('Bỏ chọn (mặc định): ẩn toàn bộ x, y, z của đế và các khớp, chỉ còn hệ trục EEF.\n'
-                                  'Trục x, y, z của mặt bàn (gốc đế) luôn hiển thị.')
-        self.cb_frames.toggled.connect(self._set_frame_vis)
-        self.cb_trail = QtWidgets.QCheckBox('Vẽ vết mũi dao')
-        self.cb_trail.toggled.connect(self._clear_trail)
-        self.cb_ikviz = QtWidgets.QCheckBox('Độ dài các khâu (d1, a1, ...)')
-        self.cb_ikviz.setToolTip('Tùy chọn (mặc định tắt, không lưu): vẽ các đoạn d1, a1, d2, a2, a3, d_tool theo bảng DH, '
-                                 'kèm giá trị mm. Các khâu robot được làm mờ khi bật.')
-        self.cb_ikviz.toggled.connect(self.set_ikviz)
-        h.addWidget(self.cb_eef, 3, 0, 1, 3)
-        h.addWidget(self.cb_frames, 4, 0, 1, 3)
-        h.addWidget(self.cb_trail, 5, 0, 1, 3)
-        h.addWidget(self.cb_ikviz, 6, 0, 1, 3)
-        vb = QtWidgets.QHBoxLayout()
-        vb.addWidget(QtWidgets.QLabel('Hình chiếu:'))
-        self.cb_views = {}
-        for i, name in ((1, 'XY'), (2, 'XZ'), (3, 'YZ')):
-            cb = QtWidgets.QCheckBox(name)
-            cb.setToolTip({1: 'XY: nhìn từ trên xuống', 2: 'XZ: nhìn từ trước', 3: 'YZ: nhìn từ cạnh'}[i])
-            cb.setChecked(self.view_vis[i])
-            cb.toggled.connect(lambda on, i=i: self.set_view_visible(i, on))
-            self.cb_views[i] = cb
-            vb.addWidget(cb)
-        vb.addStretch(1)
-        h.addLayout(vb, 7, 0, 1, 3)
-        self.mouse_box = QtWidgets.QComboBox()
-        self.mouse_box.addItems(MOUSE_MODES)
-        self.mouse_box.currentIndexChanged.connect(self._set_mouse)
-        self.mouse_help = QtWidgets.QLabel(MOUSE_HELP[1])
-        self.mouse_help.setWordWrap(True)
-        self.mouse_help.setStyleSheet('color: #666; font-size: 11px')
-        mb = QtWidgets.QHBoxLayout()
-        mb.addWidget(QtWidgets.QLabel('Chuột:'))
-        mb.addWidget(self.mouse_box, 1)
-        mb.addWidget(help_button(self.mouse_help))
-        h.addLayout(mb, 8, 0, 1, 3)
-        h.addWidget(self.mouse_help, 9, 0, 1, 3)
-        self.theme_box = QtWidgets.QComboBox()
-        self.theme_box.addItems([t['name'] for t in THEMES])
-        saved = load_set('theme', (DEFAULT_THEME,))                  # chua chon lan nao -> bang 2 (xanh thep)
-        self.theme_box.setCurrentIndex(next((i for i, t in enumerate(THEMES) if t['key'] in saved), 0))
-        self.theme_box.setToolTip('Bảng màu cho model robot, mặt bàn, lưới và nền. Chỉ đổi màu hiển thị, '
-                                  'lựa chọn được nhớ cho lần chạy sau.')
-        self.theme_box.currentIndexChanged.connect(self.set_theme)
-        tb = QtWidgets.QHBoxLayout()
-        tb.addWidget(QtWidgets.QLabel('Màu:'))
-        tb.addWidget(self.theme_box, 1)
-        h.addLayout(tb, 10, 0, 1, 3)
-        collapsible(g_v, key='view')
-        v2.addWidget(g_v)
-
         g_l = QtWidgets.QGroupBox('Giới hạn / workspace')
         h = QtWidgets.QGridLayout(g_l)
         tight(h)
@@ -1019,8 +971,7 @@ class MainWindow(QtWidgets.QMainWindow):
         h.addWidget(self.cb_soft, 0, 0)
         h.addWidget(self.ws_box, 1, 0)
         collapsible(g_l, key='limits')
-        v2.addWidget(g_l)
-        v2.addStretch(1)
+        v.addWidget(g_l)                                             # gioi han / workspace: nam trong Dong hoc (E8)
 
         g_i = QtWidgets.QGroupBox('Thông tin / nghiệm IK')
         il = QtWidgets.QVBoxLayout(g_i)
@@ -1056,8 +1007,9 @@ class MainWindow(QtWidgets.QMainWindow):
             vl.addStretch(1)
             return scrolled(w)
 
-        def mother(banner, color, body):
-            """Tab me: dai mau (GIA LAP xanh / THAT do) + noi dung (tab con hoac 1 trang)."""
+        def mother(banner, color, body, real_bar=False):
+            """Tab me: dai mau (GIA LAP xanh / THAT do) + noi dung (tab con hoac 1 trang).
+            real_bar: them dai RealBar (xem truoc tuy chon, override chung, doc PLC, xac nhan goc) duoi dai mau."""
             w = QtWidgets.QWidget()
             vl = QtWidgets.QVBoxLayout(w)
             vl.setContentsMargins(0, 0, 0, 0)
@@ -1066,8 +1018,14 @@ class MainWindow(QtWidgets.QMainWindow):
             lb.setAlignment(QtCore.Qt.AlignCenter)
             lb.setStyleSheet(f'background: {color}; color: white; font-weight: bold; padding: 2px')
             vl.addWidget(lb)
+            if real_bar:
+                bar = RealBar(self)
+                self.real_bars.append(bar)
+                vl.addWidget(bar)
             vl.addWidget(body, 1)
             return w
+
+        self.real_bars = []
 
         tabs = ScaleTabs(PANEL_W)
         tabs.setDocumentMode(True)
@@ -1079,14 +1037,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.operate = Operate(self)                                 # mo phong chu trinh thay khoan Gx -> Gy
         self.cam_console = CameraConsole(self)                      # quy trinh khoan tu dong gia lap: 2 camera, nhat ky
         t_sim = sub_tabs()
-        t_sim.addTab(scrolled(panel), '① Động học')
-        t_sim.addTab(scrolled(panel2), '② Hiển thị')
-        t_sim.addTab(wrapped(self.pulse._build_sim()), '③ QD75 giả lập')
-        t_sim.addTab(wrapped(self.operate.build()), '④ Thay dao')
-        t_sim.addTab(wrapped(self.cam_console.build()), '⑤ Khoan tự động')
+        t_sim.addTab(scrolled(panel), 'Động học')
+        self.drivep = DrivePanel(self, load_drive())                 # bang truyen dong J1..J4 + spindle (truoc la cua so roi)
+        t_sim.addTab(self.drivep, 'Tính toán')
+        t_sim.addTab(wrapped(self.pulse._build_sim()), 'QD75 giả lập')
+        t_sim.addTab(wrapped(self.operate.build()), 'Thay khoan')
+        t_sim.addTab(wrapped(self.cam_console.build()), 'Khoan tự động')
         tabs.addTab(mother('GIẢ LẬP · không nối PLC', SIM, t_sim), 'MÔ PHỎNG')
 
-        # 2. XEM TRUOC (quy dao ptp_list / calib --preview truoc khi XAC NHAN o CLI)
+        # 2. XEM TRUOC (quy dao sap chay + khung CHO CHAY THAT khi bat xem truoc)
         self.preview = Preview(self)
         self.preview.page_widget = mother('XEM TRƯỚC · quỹ đạo sắp chạy, chưa gửi PLC', SIM, wrapped(self.preview.build()))
         tabs.addTab(self.preview.page_widget, 'XEM TRƯỚC')
@@ -1094,8 +1053,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # 3. CALIBRATION (calib.py qua stdin: gia lap hoac PLC that, dan diem, log quy dao da chinh)
         from gui.calib_panel import CalibPanel
         self.calib = CalibPanel(self)
-        tabs.addTab(mother('CALIBRATION · giả lập hoặc PLC thật (xác nhận 2 lần)', '#a45a00',
-                           self.calib.build(sub_tabs, page, scrolled)), 'CALIBRATION')
+        tabs.addTab(mother('CALIBRATION · giả lập hoặc PLC thật', '#a45a00',
+                           self.calib.build(sub_tabs, page, scrolled), real_bar=True), 'CALIBRATION')
 
         # 4. VAN HANH THUC TE (PLC that: doc xung / reset, jog, spindle)
         from gui.jog_panel import JogPanel
@@ -1103,21 +1062,24 @@ class MainWindow(QtWidgets.QMainWindow):
         self.pulse.jogp = JogPanel(self.pulse)
         self.pulse.spinp = SpindleTestPanel(self.pulse)
         t_real = sub_tabs()
-        t_real.addTab(wrapped(self.pulse._build_real()), '① Kết nối PLC')
-        t_real.addTab(wrapped(self.pulse.jogp.build()), '② JOG')
-        t_real.addTab(wrapped(self.pulse.spinp.build()), '③ Spindle')
+        t_real.addTab(wrapped(self.pulse._build_real()), 'Kết nối PLC')
+        t_real.addTab(wrapped(self.pulse.jogp.build()), 'JOG')
+        t_real.addTab(wrapped(self.pulse.spinp.build()), 'Spindle')
         from gui.tool_change_panel import ToolChangePanel
         self.toolp = ToolChangePanel(self)                           # chon mui + nap / nha / doi qua tool_cycle_run (that / gia lap)
-        t_real.addTab(wrapped(self.toolp.build()), '④ Thay mũi')
+        t_real.addTab(wrapped(self.toolp.build()), 'Thay khoan')
         from gui.drill_panel import DrillPanel
         self.drillp = DrillPanel(self)                               # keo tha diem khoan tren anh camera 2 -> drill_run (that / gia lap)
-        t_real.addTab(scrolled(self.drillp.build()), '⑤ Khoan')                  # cuon: khong ep be rong toi thieu len khung phai (thanh keo)
-        t_real.addTab(wrapped(self._real_cli_page()), '⑥ Lệnh CLI')
+        t_real.addTab(scrolled(self.drillp.build()), 'Khoan')                  # cuon: khong ep be rong toi thieu len khung phai (thanh keo)
         from gui import proc_console
         esc = QtWidgets.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_Escape), self)
         esc.setContext(QtCore.Qt.ApplicationShortcut)
-        esc.activated.connect(lambda: [r.stop_now() for r in proc_console.RUNNERS if r.running()])
-        tabs.addTab(mother('THỰC TẾ · PLC thật (1 kết nối MC)', REAL, t_real), 'VẬN HÀNH')
+        esc.activated.connect(self.stop_all_real)
+        self.strip.b_stop.clicked.connect(self.stop_all_real)
+        f11 = QtWidgets.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_F11), self)   # F11: bat / tat toan man hinh that
+        f11.setContext(QtCore.Qt.ApplicationShortcut)
+        f11.activated.connect(self.toggle_fullscreen)
+        tabs.addTab(mother('THỰC TẾ · PLC thật (1 kết nối MC)', REAL, t_real, real_bar=True), 'VẬN HÀNH')
         tabs.tabBar().setExpanding(True)
         tabs.setObjectName('mainTabs')                               # style chi cho thanh tab me, khong lan sang tab con
         tabs.setStyleSheet('QTabWidget#mainTabs > QTabBar::tab { padding: 5px 4px; font-weight: bold; color: #44546a; '
@@ -1130,49 +1092,116 @@ class MainWindow(QtWidgets.QMainWindow):
             cb.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
             cb.setMinimumContentsLength(5)
         self.tabs = tabs
+        self.gate.bind_override([self.calib.sp_ov, self.toolp.sp_ov, self.drillp.sp_ov])   # E5: override chung
+        tabs.currentChanged.connect(self._tab_changed)
+        self.strip.set_home(None)
         return tabs
 
-    def _real_cli_page(self):
-        """VAN HANH > Lenh CLI: cac lenh chay THAT hien co (chi hien de copy; GUI KHONG chay --real)."""
-        w = QtWidgets.QWidget()
-        vl = QtWidgets.QVBoxLayout(w)
-        vl.setContentsMargins(4, 4, 4, 4)
-        cmds = [('Chạy danh sách điểm (có preview + xác nhận home, giới hạn mềm, override_max)',
-                 r'.venv\Scripts\python.exe plc_link\ptp_list.py --seq "P x,y,z; L x,y,z" --override 0.35 --real --confirm-home'),
-                ('Thay mũi: nạp lỗ G1, từng bước', r'.venv\Scripts\python.exe tools\tool_cycle_run.py --mode load --slot 1 '
-                 '--override 0.35 --real --confirm-home --step'),
-                ('Thay mũi: trả lỗ G2 rồi nạp lỗ G1', r'.venv\Scripts\python.exe tools\tool_cycle_run.py --mode swap --from-slot 2 '
-                 '--slot 1 --override 0.35 --real --confirm-home --step'),
-                ('Calibration nạp tại G2 (xem tab CALIBRATION)', r'.\calib.bat nap confirm --slot 2 --override 0.35 --real --confirm-home')]
-        mono = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont)
-        for title, cmd in cmds:
-            lb = QtWidgets.QLabel(title)
-            lb.setWordWrap(True)
-            ed = QtWidgets.QLineEdit(cmd)
-            ed.setReadOnly(True)
-            ed.setFont(mono)
-            ed.setCursorPosition(0)
-            b = QtWidgets.QPushButton('Copy')
-            b.clicked.connect(lambda _=False, c=cmd: QtWidgets.QApplication.clipboard().setText(c))
-            row = QtWidgets.QHBoxLayout()
-            row.addWidget(ed, 1)
-            row.addWidget(b)
-            vl.addWidget(lb)
-            vl.addLayout(row)
-        note = QtWidgets.QLabel('Chạy trong PowerShell tại PC_Code. GUI chỉ hiện lệnh, không gửi lệnh chạy thật. '
-                                'Không dùng plc_job.py cho máy thật (bỏ qua giới hạn mềm và override_max). '
-                                'PLC chỉ nhận 1 kết nối MC: ngắt "Kết nối PLC" của tab này trước khi chạy CLI '
-                                '(GUI vẫn nhận xung qua UDP). Chưa có ở GUI: camera thật, chạy job khoan tự động thật.')
-        note.setWordWrap(True)
-        note.setStyleSheet('color: #666; font-size: 11px')
-        vl.addWidget(note)
-        return w
+    # ------------------------------------------------------------- chay THAT (GD2) ----
+    def _tab_changed(self, i):
+        jp = getattr(self.pulse, 'jogp', None)
+        if (jp is not None and i not in (2, 3) and jp.chk_real.isChecked() and not jp._busy()
+                and self.gate.pending is None):           # roi CALIBRATION / VAN HANH -> JOG that phai yes lai
+            jp.chk_real.setChecked(False)
+        self._home_vis()
+
+    def _home_vis(self):
+        """Den GOC (D325): o CALIBRATION / VAN HANH, khi nguon THAT, khi dang chay THAT."""
+        tabs = getattr(self, 'tabs', None)
+        i = tabs.currentIndex() if tabs is not None else -1
+        self.strip.home.setVisible(i in (2, 3) or self.pose_kind == 'real' or self._real_n > 0)
+
+    def set_real_running(self, on, title=''):
+        """Tac vu THAT bat dau / ket thuc (tien trinh hoac JOG). E2 nut DUNG, E7 khoa MO PHONG, E12 vien do."""
+        self._real_n = max(0, self._real_n + (1 if on else -1))
+        run = self._real_n > 0
+        self.strip.b_stop.setVisible(run)
+        if getattr(self, 'tabs', None) is not None:
+            self.tabs.setTabEnabled(0, not run)
+            self.tabs.setTabToolTip(0, 'Đang chạy THẬT: MÔ PHỎNG khoá tới khi chạy xong.' if run else '')
+        if run:
+            if not self._blink.isActive():
+                self._blink.start(500)
+            if on:
+                self.set_mc(f'Đang chạy: {title}')
+        else:
+            self._blink.stop()
+            self._blink_on = False
+            self.split.setStyleSheet(self._split_css)
+            jp = getattr(self.pulse, 'jogp', None)
+            self.set_mc('JOG thật (mở khi chạy lệnh)' if jp is not None and jp.chk_real.isChecked() else None)
+        self._home_vis()
+
+    def _blink_tick(self):
+        self._blink_on = not self._blink_on
+        c = '#d00000' if self._blink_on else '#ffb3b3'
+        self.split.setStyleSheet(self._split_css + f'QSplitter#mainSplit {{ border: 4px solid {c}; }}')
+
+    def stop_all_real(self):
+        """Esc / nut DUNG tren khung 3D: huy cho yes, dung tien trinh, JOG, spindle. Khong thay nut dung khan that."""
+        from gui import proc_console
+        done = []
+        if self.gate.pending is not None:
+            self.gate.resolve(False)
+            done.append('huỷ chờ yes')
+        for r in proc_console.RUNNERS:
+            if r.running():
+                r.stop_now()
+                done.append(r.title or 'tiến trình')
+        jp = getattr(self.pulse, 'jogp', None)
+        if jp is not None and jp.request_stop():
+            done.append('JOG')
+        sp_ = getattr(self.pulse, 'spinp', None)
+        if sp_ is not None and sp_.active():
+            sp_.stop_clicked()
+            done.append('spindle')
+        self.status.showMessage('DỪNG: ' + (', '.join(done) if done else 'không có gì đang chạy'), 8000)
+
+    def log_real_run(self, title, code, lines):
+        """E10: nhat ky chay THAT de doc (PC_Code/logs/real_runs.log, UTF-8)."""
+        from pathlib import Path
+        path = getattr(self, 'real_log_path', None) or Path(__file__).resolve().parents[1] / 'logs' / 'real_runs.log'
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, 'a', encoding='utf-8', newline='\n') as f:
+                f.write(f'=== {time.strftime("%Y-%m-%d %H:%M:%S")} · {title} · override {self.gate.override:g} · '
+                        f'xem trước {"bật" if self.gate.preview_on else "tắt"} · mã thoát {code} '
+                        f'({"xong" if code == 0 else "DỪNG / LỖI"})\n')
+                for ln in lines:
+                    f.write(f'    {ln}\n')
+        except OSError as e:
+            self.status.showMessage(f'Không ghi được nhật ký chạy thật: {e}', 8000)
 
     # ------------------------------------------------------------- cap nhat ----
-    def set_badge(self, text, color):
-        """Nhan trang thai nguon du lieu o thanh trang thai: xanh = mo phong, do = dang doc PLC that."""
-        self.badge.setText(f' {text} ')
-        self.badge.setStyleSheet(f'background: {color}; color: white; font-weight: bold; border-radius: 3px; padding: 1px 6px')
+    def set_pose_source(self, kind, detail='', stream=False):
+        """Nguon goc cua robot tren khung 3D: 'sim' MO PHONG, 'preview' XEM TRUOC, 'real' THAT (detail: theo doi PLC /
+        dang chay UDP 5599 / JOG). stream=True: nguon that phat lien tuc -> qua 1 s khong co du lieu bao mat tin hieu.
+        Nguon THAT: khoa thanh truot FK / IK, keo chuot IK / FK, Chay PTP thu."""
+        prev = self.pose_kind
+        self.pose_kind = kind
+        self.strip.set_source(kind, detail, stream)
+        self._home_vis()
+        locked = SOURCES[kind][2]
+        for r in self.fk_rows + self.ik_rows:
+            r.slider.setEnabled(not locked)
+            r.spin.setEnabled(not locked)
+        model = self.mouse_box.model()
+        for i in (2, 3):                                 # Keo mui khoan (IK), Keo goc khop (FK)
+            model.item(i).setEnabled(not locked)
+        if locked and self.mouse_box.currentIndex() in (2, 3):
+            self.mouse_box.setCurrentIndex(1)
+        if self.drivep:
+            self.drivep.set_locked(locked)
+            if prev != kind:
+                self.drivep.set_spindle(None)            # so spindle cua nguon cu khong con dung
+
+    def pose_tick(self):
+        """Nguon THAT vua nhan duoc vi tri (doc PLC / goi UDP thanh cong)."""
+        self.strip.tick()
+
+    def set_mc(self, holder):
+        """Ai dang giu ket noi MC toi PLC that (None = GUI khong giu). Chi hien thi."""
+        self.strip.set_conn(holder)
 
     def set_ikviz(self, on):
         self.ikviz.set_enabled(on)
@@ -1204,14 +1233,10 @@ class MainWindow(QtWidgets.QMainWindow):
         apply_theme(self, THEMES[int(i)])
         save_set('theme', {THEMES[int(i)]['key']})
 
-    def show_drive_window(self):
-        self.drive_win.show()
-        self.drive_win.raise_()
-        self.drive_win.activateWindow()
 
     def set_joint(self, qj, keep_play=False):
-        if not keep_play and self.drive_win:
-            self.drive_win.stop_ptp()
+        if not keep_play and self.drivep:
+            self.drivep.stop_ptp()
         for r, v in zip(self.fk_rows, np.degrees(qj)):
             r.set(v)
         self.update_from_fk()
@@ -1321,7 +1346,10 @@ class MainWindow(QtWidgets.QMainWindow):
             r.set(v)
         self.apply(q, target=p)
 
-    def apply(self, q, target):
+    def apply(self, q, target, src=None):
+        """src: None = mo phong (neu dang hien XEM TRUOC thi tra nguon ve MO PHONG); 'preview' / 'real' = giu nguon."""
+        if src is None and self.pose_kind == 'preview':
+            self.set_pose_source('sim')
         t0 = time.perf_counter()
         self.q = np.asarray(q, float)
         Ts = self.robot.frames(self.q)
@@ -1340,16 +1368,18 @@ class MainWindow(QtWidgets.QMainWindow):
             self.target.SetVisibility(True)
             self.target.prop.color = '#2ca02c'
             self.target.user_matrix = _translate(target)
-        if self.cb_trail.isChecked():
+        if self.trail_rec:
             self.trail.append(p.copy())
             if len(self.trail) > 1:
                 self.trail_mesh.copy_from(pv.lines_from_points(np.array(self.trail)))
+                if len(self.trail) == 2:                 # vet vua co -> hien / cap nhat chu thich
+                    self.paths.apply(render=False)
         if self.ikviz.on:
             self.ikviz.update(self.q)
         self.plotter.render()
         self._show_info(p, pitch)
-        if self.drive_win:
-            self.drive_win.feed(self.cfg.dh_to_joint(self.q), self.cfg.to_world(p))
+        if self.drivep:
+            self.drivep.feed(self.cfg.dh_to_joint(self.q), self.cfg.to_world(p))
         self.status.showMessage(f'{self.gpu}   |   render {1000 * (time.perf_counter() - t0):.1f} ms')
 
     def _show_info(self, p, pitch):
@@ -1389,7 +1419,18 @@ class MainWindow(QtWidgets.QMainWindow):
     def _clear_trail(self, *_):
         self.trail = []
         self.trail_mesh.copy_from(pv.PolyData(np.zeros((1, 3))))
+        self.paths.apply(render=False)
         self.plotter.render()
+
+    def start_trail(self):
+        """Panel bat dau phat / theo doi: xoa vet cu, ghi vet moi. Hien hay an do nut chung (show_paths) quyet dinh."""
+        self.trail_rec = True
+        self._clear_trail()
+
+    def set_show_paths(self, on):
+        self.show_paths = bool(on)
+        save_set('show_paths', set() if self.show_paths else {'off'})
+        self.paths.apply()
 
     # ------------------------------------------------------------------- GPU ----
     gpu = 'GPU: ?'
@@ -1416,8 +1457,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cam_console.shutdown()
         self.pulse.shutdown()
         self.calib.shutdown()
-        if self.drive_win:
-            self.drive_win.close()
+        if self.drivep:
+            self.drivep.stop_ptp()
         self.plotter.close()
         super().closeEvent(e)
 

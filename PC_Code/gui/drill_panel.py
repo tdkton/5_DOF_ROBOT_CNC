@@ -2,7 +2,8 @@
 xem pixel (u, v) va toa do robot (X, Y) tung diem, chon do sau (hop thoai ve mui nho ra khoi kep), vat lieu -> n, F;
 chinh tay camera 2 (dich x y, xoay z); GIA LAP (mo XEM TRUOC) hoac CHAY THAT qua tools/drill_run.py (--stdin-keys).
 
-GUI chi la ban phim: drill_run tu kiem override_max, --confirm-home, chay thu PLC gia, precheck PLC, cau XAC NHAN nguoi van hanh go.
+GUI chi la ban phim: drill_run tu kiem override_max, D325 = 3, chay thu PLC gia, precheck PLC; cau hoi 'yes' do cong chay that
+tra loi (gui/real_gate.py, GD2 2026-12-24).
 Pixel: quy uoc OpenCV (tam pixel = so nguyen); toa do scene Qt = u + 0.5.
 """
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from qtpy import QtCore, QtGui, QtWidgets
 
-from gui.proc_console import ConfirmRealDialog, ProcConsole, free_plc_for_cli, plc_blocked
+from gui.proc_console import ProcConsole, free_plc_for_cli, plc_blocked
 from robot.cam2 import drill as dr
 from robot.cam2.config import CAM2_YAML, load_cam2, load_drill, save_trim
 from robot.cam2.model import load_model
@@ -408,7 +409,7 @@ class DrillPanel(QtCore.QObject):
             self.cb_held.addItem(f'G{b.slot} (Ø{b.diameter_mm:g})', b.slot)
         self.cb_keep = QtWidgets.QCheckBox('Giữ mũi trên spindle sau khi khoan')
         self.sp_ov = self._dsp(0.05, OVR_MAX_GUI, OVR_MAX_GUI, '', f'Tối đa {OVR_MAX_GUI:g}; drill_run còn kiểm override_max trong config.ini. '
-                               'Lưu ý: tốc độ ăn dao thực = F × override.', 2, 0.05)
+                               'Lưu ý: tốc độ tiến khoan thực = F × override.', 2, 0.05)
         self.cb_step = QtWidgets.QCheckBox('Từng bước (chạy thật)')
         self.cb_step.setChecked(True)
         f.addWidget(QtWidgets.QLabel('Vật liệu:'), 0, 0)
@@ -500,6 +501,7 @@ class DrillPanel(QtCore.QObject):
 
         run = QtWidgets.QHBoxLayout()
         self.b_sim = self._btn('Giả lập → XEM TRƯỚC', lambda: self.run(False), '#2e7d32')
+        self.b_sim.setVisible(False)                                 # GD2 muc 14: VAN HANH khong co nut gia lap (GD3: DrillPanel sim)
         self.b_real = self._btn('CHẠY THẬT (PLC)', lambda: self.run(True), '#b00020')
         self.b_next = self._btn('▶ Bước tiếp', lambda: self.con.send(''), '#1f4e8c')
         self.b_stop = self._btn('■ STOP', lambda: self.con.send('STOP'), '#d50000')
@@ -1229,21 +1231,22 @@ class DrillPanel(QtCore.QObject):
             if self.cb_step.isChecked():
                 args.append('--step')
             held = f'Spindle đang gắn G{j.held}' if j.held else 'Đầu kẹp spindle TRỐNG'
-            dlg = ConfirmRealDialog(self.win, 'Khoan THẬT',
-                                    ['Robot đang ở HOME (các khớp về 0)', held + '; các lỗ gá còn lại chứa đúng mũi G1..G4',
-                                     f'Phôi {self.cb_mat.currentText()} dày {j.thickness:g} mm đã kẹp chặt, KHÔNG xê dịch sau khi chụp ảnh',
-                                     'Đã chạm thử 1 điểm để đối chiếu X, Y, z (d_tool + độ nhô mũi)',
-                                     'Tay cạnh E-stop, có che chắn, kính bảo hộ',
-                                     'GX Works2 monitor / plc_cli / chương trình khác đã ngắt khỏi PLC'],
-                                    'drill_run.py ' + ' '.join(args) + ' --real --confirm-home --stdin-keys')
-            if dlg.exec() != QtWidgets.QDialog.Accepted:
+            title = f'Khoan THẬT {len(j.points)} lỗ'
+            if not self.win.gate.before_start(title, [
+                    'Robot đang ở HOME (các khớp về 0)', held + '; các lỗ gá còn lại chứa đúng mũi G1..G4',
+                    f'Phôi {self.cb_mat.currentText()} dày {j.thickness:g} mm đã kẹp chặt, KHÔNG xê dịch sau khi chụp ảnh',
+                    'Đã chạm thử 1 điểm để đối chiếu X, Y, z (d_tool + độ nhô mũi)',
+                    'Có che chắn, kính bảo hộ',
+                    'GX Works2 monitor / chương trình khác đã ngắt khỏi PLC']):
                 return
             ok, why = free_plc_for_cli(self.win)
             if not ok:
                 QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
                 return
-            args += ['--real', '--confirm-home', '--stdin-keys']
-        self.con.start(TOOL, args, real=real)
+            args += ['--real', '--stdin-keys']                       # khong --confirm-home: CLI doi D325 = 3
+            self.con.start(TOOL, args, real=True, title=title)
+            return
+        self.con.start(TOOL, args, real=False, title='Khoan giả lập')
 
     def _on_state(self, on):
         real = on and self.con.real

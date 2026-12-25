@@ -322,7 +322,7 @@ class Player(QtCore.QObject):
         g = QtWidgets.QVBoxLayout(p)
         g.setSpacing(4)
         t = QtWidgets.QLabel(f'<b>{self.job.name}</b> · {len(self.hole_rng)}/{len(self.job.holes)} lỗ sẽ khoan · '
-                             f'{self.plan.tool_changes} lần thay dao · ~{self.sim["T"]:.0f} s (PLC giả lập)')
+                             f'{self.plan.tool_changes} lần thay khoan · ~{self.sim["T"]:.0f} s (PLC giả lập)')
         t.setWordWrap(True)
         g.addWidget(t)
         self.lbl_c2_t = QtWidgets.QLabel('')
@@ -391,7 +391,7 @@ class Player(QtCore.QObject):
             return f'Khoan lỗ {h.idx} (Ø{h.d:g}, mũi G{h.tool + 1}): {m.name.split(" ", 1)[1] if " " in m.name else m.name}'
         g = TOOLCH_RE.match(m.name)
         if g:
-            return f'{"Nhả dao vào lỗ gá" if g.group(1) == "Nhả" else "Nạp dao từ lỗ gá"} G{g.group(2)}: {m.name.split(" ", 1)[1]}'
+            return f'{"Nhả mũi vào lỗ gá" if g.group(1) == "Nhả" else "Nạp mũi từ lỗ gá"} G{g.group(2)}: {m.name.split(" ", 1)[1]}'
         return m.name
 
     def show_frame(self, j):
@@ -429,7 +429,7 @@ class Player(QtCore.QObject):
         desc = self._describe(self.moves[si])
         self.txt.SetText(1, _ascii(desc))
         self.lbl_step.setText(f'Bước {si + 1}/{len(self.moves)}: {desc}')
-        self.lbl_tool.setText('Dao trên spindle: ' + (f'<span style="color:{COLORS[held]}">●</span> G{held + 1}' if held >= 0 else 'trống')
+        self.lbl_tool.setText('Mũi khoan trên spindle: ' + (f'<span style="color:{COLORS[held]}">●</span> G{held + 1}' if held >= 0 else 'trống')
                               + ' · Lỗ gá: ' + ' '.join(f'<span style="color:{COLORS[k]}">{"●" if occ >> k & 1 else "○"}</span>G{k + 1}'
                                                       for k in range(4)))
         self.lbl_holes.setText(f'Đã khoan {done}/{len(self.hole_actors)} lỗ')
@@ -504,7 +504,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument('--job', default='sample_plate.json')
     ap.add_argument('--wp', default='20,410,10', help='tu the THAT cua phoi trong mo phong: x,y,theta_do')
-    ap.add_argument('--held0', type=int, default=2, help='dao dang gan luc dau: -1 trong, 0..3 = G1..G4')
+    ap.add_argument('--held0', type=int, default=2, help='mui dang gan luc dau: -1 trong, 0..3 = G1..G4')
     ap.add_argument('--fault', default='none', choices=['none', 'release_fail', 'load_fail', 'new_empty', 'wrong_tool'])
     ap.add_argument('--override', type=float, default=0.35)
     ap.add_argument('--no-collision', action='store_true')

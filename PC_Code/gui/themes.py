@@ -12,7 +12,7 @@ import pyvista as pv
 
 DEFAULT_THEME = 'steel'
 PART_KEY = {'HTNC 800W-1500W': 'spindle', 'bottom': 'table', 'Motor_100w_separate': 'motor',                 # ten part CAD -> khoa mau (con lai: khoa = ten part)
-            'spindel': 'spindle', 'ER11 Collect': 'spindle', 'hg-kr13_': 'motor'}                         # ROBOT_2: spindle + kep ER11 + dong co J4 (HG-KR13)
+            'spindel': 'LINK2', 'ER11 Collect': 'spindle', 'hg-kr13_': 'motor'}                           # ROBOT_2: khung nhua spindle (mau LINK2) + kep ER11 + dong co J4 (HG-KR13)
 
 # part -> {nhom: {so o luoi cua cac thanh phan}}.
 SPLIT_RULES = {
@@ -24,6 +24,8 @@ SPLIT_RULES = {
               'gear': {24748}},                     # J3: hop so Harmonic (dia 56 x 95 x 95)
     'LINK3': {'motor': {10396},                     # J4: dong co + hop so vuong goc (97 x 75 x 75)
               'gear': {12468}},                     # J4: hop so o cong co tay (dia 72), ROBOT_3
+    'spindel': {'motor': {1674}},                   # dong co spindle HF-KP13 (khoi ~40 x 40 x 148 doc truc mui); phan con lai
+                                                    # (2 khoi 14642 + 6227 o) = khung nhua -> mau LINK2 qua PART_KEY
 }
 
 

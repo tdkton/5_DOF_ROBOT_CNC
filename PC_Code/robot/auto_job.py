@@ -93,7 +93,7 @@ def run(job, state, planner, log=None, use_collision=True, check_tools=True, rob
     log.event('plan', n_moves=len(plan.moves), T=plan.T, tool_changes=plan.tool_changes, groups=plan.groups,
               order=[n for _, n in plan.order], skipped=plan.skipped, est_s=plan.est_s, naive_s=plan.naive_s,
               hits={k: [h.__dict__ for h in v] for k, v in plan.hits.items()})
-    progress(f'  {len(plan.moves)} chuyển động, ~{plan.T:.0f} s, {plan.tool_changes} lần thay dao, bỏ qua {len(plan.skipped)} lỗ; '
+    progress(f'  {len(plan.moves)} chuyển động, ~{plan.T:.0f} s, {plan.tool_changes} lần thay khoan, bỏ qua {len(plan.skipped)} lỗ; '
              f'mô hình chọn thứ tự: {plan.est_s:.0f} s so với {plan.naive_s:.0f} s nếu khoan theo thứ tự file')
     if not plan.moves:
         return _stop(log, res, 'plan', 'không lập được chuyển động nào', [f'{n}: {w}' for n, w in plan.skipped[:5]])
@@ -121,7 +121,7 @@ def run(job, state, planner, log=None, use_collision=True, check_tools=True, rob
             seen = obs.seen_held
             bad = cck.compare_state(ev['e_held'], ev['e_occ'], seen if seen != -2 else -1, obs.seen_occ, k) if seen != -2 else []
             if seen == -2:
-                bad = [('vision_unsure', f'đường kính đo {obs.bit.diameter_mm:.2f} mm không khớp rõ với dao nào (tin cậy {obs.confidence:.2f})')]
+                bad = [('vision_unsure', f'đường kính đo {obs.bit.diameter_mm:.2f} mm không khớp rõ với mũi khoan nào (tin cậy {obs.confidence:.2f})')]
             log.event('camera1_shot', image=vlog.annotate_tool(obs.image, tv.cam, cho[k], obs, title, tv.diameters), stage=stage, k=k,
                       diameter_mm=obs.bit.diameter_mm, width_px=obs.bit.width_px, seen_held=seen, seen_occ=sorted(obs.seen_occ),
                       expected_held=ev['e_held'], expected_occ=sorted(ev['e_occ']), ok=not bad, bad=[t for _, t in bad])

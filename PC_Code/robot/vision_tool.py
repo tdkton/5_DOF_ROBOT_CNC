@@ -1,4 +1,4 @@
-"""Thi giac camera 1 (gia dao): do duong kinh mui khoan tren spindle (3,0 / 3,5 / 4,0 / 5,0 mm, [drill_set]) va kiem lo ga co dao hay khong.
+"""Thi giac camera 1 (gia dao): do duong kinh mui khoan tren spindle (3,0 / 3,5 / 5,0 / 6,0 mm, [drill_set]) va kiem lo ga co dao hay khong.
 
 Chay tren ANH GIA LAP tu robot/sim_camera.py (khong co camera that). Tat ca tham so camera la GIA DINH (xem sim_camera.py).
 
@@ -22,7 +22,7 @@ from . import camera_check as cck
 from . import sim_camera as sc
 from .config import read_ini
 
-DIAMETERS = (3.0, 3.5, 4.0, 5.0)        # mm, bo mui khoan G1..G4 (nguoi dung 2026-12-22, = drill_materials.yaml); doi o config.ini [drill_set]
+DIAMETERS = (3.0, 3.5, 5.0, 6.0)        # mm, bo mui khoan G1..G4 (nguoi dung 2026-12-24, = drill_materials.yaml); doi o config.ini [drill_set]
 CONF_MIN = 0.35                         # duoi muc nay coi la KHONG CHAC (bao nguoi)
 MIN_CONTRAST = 50.0                     # muc xam toi thieu giua dao va nen
 
@@ -42,7 +42,7 @@ def tool_bit(k):
     from .cam2 import config as c2
     k = int(k)
     if not 0 <= k <= 3:
-        raise ValueError(f'ga {k} khong hop le (can 0..3 = G1..G4; -1 = chua gan dao)')
+        raise ValueError(f'ga {k} khong hop le (can 0..3 = G1..G4; -1 = chua gan mui)')
     b = c2.load_drill().bit(k + 1)
     d = load_diameters()
     if abs(d[k] - b.diameter_mm) > 1e-6:
@@ -74,9 +74,9 @@ class Observation:
     def summary(self):
         if self.bit.present:
             return (f'đo đường kính {self.bit.diameter_mm:.2f} mm (rộng {self.bit.width_px:.2f} px, tương phản {self.bit.contrast:.0f}) '
-                    f'→ dao {self.diam_idx + 1 if self.diam_idx >= 0 else "?"} (tin cậy {self.confidence:.2f}); lỗ có dao: '
+                    f'→ mũi khoan {self.diam_idx + 1 if self.diam_idx >= 0 else "?"} (tin cậy {self.confidence:.2f}); lỗ có mũi khoan: '
                     + (', '.join(f'G{k + 1}' for k in sorted(self.seen_occ)) or 'không'))
-        return 'không thấy mũi khoan trên spindle; lỗ có dao: ' + (', '.join(f'G{k + 1}' for k in sorted(self.seen_occ)) or 'không')
+        return 'không thấy mũi khoan trên spindle; lỗ có mũi khoan: ' + (', '.join(f'G{k + 1}' for k in sorted(self.seen_occ)) or 'không')
 
 
 # ------------------------------------------------------------------ hinh hoc ----
@@ -206,7 +206,14 @@ class ToolVision:
     def render(self, tip, held, occupied, extra=()):
         """Anh gia lap cua trang thai THAT: dao `held` (0..3, -1 khong) tren spindle o mui `tip`, cac lo trong `occupied` co dao."""
         d = None if held < 0 else self.diameters[held]
-        items = sc.scene_floor() + sc.scene_poles([self.cc]) + sc.scene_rack(occupied=sorted(occupied)) + sc.scene_spindle(tip, d) + list(extra)
+        L = sc.BIT_LEN
+        if held >= 0:
+            try:
+                L = tool_bit(held).protrusion_mm                # chieu dai mui that theo ga (drill_materials.yaml)
+            except Exception:                                   # noqa: BLE001  (bo diameters tuy chinh: giu BIT_LEN gia dinh)
+                pass
+        items = (sc.scene_floor() + sc.scene_poles([self.cc]) + sc.scene_rack(occupied=sorted(occupied))
+                 + sc.scene_spindle(tip, d, L) + list(extra))
         return sc.render(items, self.cam)
 
     def analyse(self, img, tip, mouths):

@@ -18,11 +18,16 @@ Big files: Grep headings (`^#`) then Read a range.
 | Trajectory math, profiles, segmentation, tiers speed | pc/trajectory.md |
 | Joint limits, work area, rack, direction, CAD swap | pc/limits_workspace.md |
 | Spindle servo, tool change, jog, config.yaml | spindle/spindle.md |
+| Bit set G1..G4 (3.0/3.5/4.0/5.0), materials, feed F + rpm table, 1400 rpm cap | spindle/drill_materials.md |
 | Camera, vision, auto drilling plan | vision/vision.md |
+| Camera 2: calibration (pixel->robot, trims rot z / dx / dy), drag-drop drill points, depth, drill_run CLI, GUI VẬN HÀNH > ⑤ Khoan | vision/camera2.md |
+| Camera 2 operator guide (Vietnamese): calibrate + drill step by step | vision/camera2_huong_dan.md |
 | Safety layers, tiers, limits, test D, raising override | safety/safety.md |
 | How to run sim / real, power up/down, commands | ops/operations.md |
 | Faults, alarms, traps | ops/faults.md |
+| calib command (nap/nha/test mui khoan, confirm/no_confirm), how to type it | ops/calib_command.md |
 | Casual overview for the owner | HUMAN_EN.md, HUMAN_VI.md |
+| Thesis report draft ch.1-4 (Vietnamese, LaTeX math, figures; vision part = proposal) | bao_cao/chuong_1_4/ (md per chapter + BaoCao_Chuong1-4.docx, 2026-12-22) |
 
 ## Other docs kept
 `bao_cao/` (reports: docx/pdf/drawio), `img/` (GX Works2 screenshots, png). Code comments may cite old md names: use the map below.

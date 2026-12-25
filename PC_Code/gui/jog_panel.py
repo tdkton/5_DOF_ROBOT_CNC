@@ -1,8 +1,9 @@
-"""Khu "③ JOG TOA DO" trong tab PLC / THUC TE: +X -X +Y -Y +Z -Z (buoc 0,2..5 cm) theo duong thang + nut "Doc diem".
+"""Khu "JOG TOA DO" trong tab PLC / THUC TE: +X -X +Y -Y +Z -Z (buoc 0,2..5 cm) theo duong thang + nut "Doc diem".
 
 Mac dinh MO PHONG: robot tren man hinh di theo duong thang da kiem tra. Diem ngoai tam voi / gioi han mem / duoi z_min / vuot goc jog
--> BAO DONG DO, KHONG tao quy dao (khong the nap xuong PLC). Che do PLC THAT chi mo khi nguoi van hanh tich 'cho phep' VA go XAC NHAN moi lan,
-override bi chan o muc [safety_tier]; khong dung chung ket noi voi "Theo doi PLC that" (PLC chi cho 1 ket noi MC).
+-> BAO DONG DO, KHONG tao quy dao (khong the nap xuong PLC). Che do PLC THAT: bam yes 1 lan khi bat o "PLC THAT" (GD2 2026-12-24),
+sau do moi buoc jog gui thang; roi tab VAN HANH / tat o thi phai yes lai. "Di toi" / "Ve HOME" di qua cong chay that
+(gui/real_gate.py: xem truoc neu bat). Override bi chan o muc [safety_tier]; khong dung chung ket noi voi "Theo doi PLC that".
 Logic o robot/jog.py (da kiem: tools/test_jog.py). Cac buoc jog that chua thu tren thiet bi.
 """
 import time
@@ -14,6 +15,7 @@ from robot import jog, yaml_cfg
 from robot.config import read_ini
 
 from .widgets import collapsible
+from .yes_dialog import TICK_ESTOP, YesDialog
 
 RED = 'background:#ffd7d7; color:#a00000; font-weight:bold; border:2px solid #c62828; padding:4px'
 GREEN = 'background:#e4f5e8; color:#14632a; padding:3px'
@@ -46,6 +48,8 @@ class JogPanel(QtCore.QObject):
         self.anim = None
         self.job = None
         self.q_sim = None               # goc khop che do mo phong (None: lay tu thanh truot FK)
+        self._stop_req = False          # Esc / nut DUNG: job THAT gui STOP o lan doc trang thai ke tiep
+        self._run_title = ''
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.btns = {}
@@ -53,13 +57,13 @@ class JogPanel(QtCore.QObject):
     # ------------------------------------------------------------------ giao dien ----
     def build(self):
         y = yaml_cfg.load().jog
-        box = QtWidgets.QGroupBox('③ JOG TỌA ĐỘ + ĐỌC ĐIỂM')
+        box = QtWidgets.QGroupBox('JOG TỌA ĐỘ + ĐỌC ĐIỂM')
         box.setStyleSheet('QGroupBox { border: 2px solid #2e8b57; border-radius: 4px; margin-top: 8px; font-weight: bold; '
                           'color: #1d6b40 } QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 3px }')
         g = QtWidgets.QGridLayout(box)
         g.setContentsMargins(6, 8, 6, 4)
         g.setSpacing(3)
-        note = QtWidgets.QLabel('Mỗi lần bấm: mũi dao đi THẲNG theo trục thế giới một bước. Điểm ngoài tầm với / dưới z_min / vượt giới hạn '
+        note = QtWidgets.QLabel('Mỗi lần bấm: mũi khoan đi THẲNG theo trục thế giới một bước. Điểm ngoài tầm với / dưới z_min / vượt giới hạn '
                                 'khớp bị CHẶN ngay ở PC, báo đỏ, không tạo quỹ đạo. Mặc định là MÔ PHỎNG.')
         note.setWordWrap(True)
         note.setStyleSheet('font-size: 11px; font-weight: normal')
@@ -83,7 +87,7 @@ class JogPanel(QtCore.QObject):
             self.btns[key] = b
         g.addLayout(grid, 2, 0, 1, 4)
         self.b_read = QtWidgets.QPushButton('Đọc điểm')
-        self.b_read.setToolTip('Đọc toạ độ mũi dao hiện tại (mm, hệ thế giới) để hiệu chuẩn / chọn điểm. Mô phỏng: từ thanh trượt FK. '
+        self.b_read.setToolTip('Đọc toạ độ mũi khoan hiện tại (mm, hệ thế giới) để hiệu chuẩn / chọn điểm. Mô phỏng: từ thanh trượt FK. '
                                'PLC thật: từ Md.20 (D220..D227). Kết quả được thêm vào ô bên dưới và chép vào clipboard.')
         self.b_read.clicked.connect(self.read_point)
         self.b_anchor = QtWidgets.QPushButton('Đặt gốc jog = vị trí này')
@@ -93,24 +97,21 @@ class JogPanel(QtCore.QObject):
         g.addWidget(self.b_anchor, 3, 2, 1, 2)
         self.chk_real = QtWidgets.QCheckBox('Gửi xuống PLC THẬT (nguy hiểm: robot chuyển động thật)')
         self.chk_real.setStyleSheet('color:#a00000; font-weight:normal')
-        self.chk_real.setToolTip('Mặc định TẮT. Khi bật: mỗi bước jog hỏi gõ XAC NHAN, override bị chặn ở [safety_tier], '
-                                 'cần D325 = 3 (đã xác nhận gốc). Không dùng cùng lúc với "Theo dõi PLC thật" (PLC chỉ cho 1 kết nối).')
+        self.chk_real.setToolTip('Mặc định TẮT. Bật: hỏi tick + yes MỘT lần, sau đó mỗi bước jog gửi thẳng xuống PLC. '
+                                 'Rời tab VẬN HÀNH hoặc tắt ô thì phải yes lại. Override bị chặn ở [safety_tier], cần D325 = 3 '
+                                 '(đã xác nhận gốc). Không dùng cùng lúc với "Theo dõi PLC thật" (PLC chỉ cho 1 kết nối).')
         self.chk_real.toggled.connect(self._real_toggled)
         g.addWidget(self.chk_real, 4, 0, 1, 3)
-        self.b_home = QtWidgets.QPushButton('Xác nhận gốc (PLC thật)')
-        self.b_home.setStyleSheet('color:#a00000; font-weight:bold')
-        self.b_home.setToolTip('Chỉ gửi lệnh CONFIRM: robot KHÔNG chuyển động. Dùng khi JOG / "Đưa robot tới" báo D325 = 1 '
-                               '(chưa xác nhận gốc). Robot phải đang ở GỐC (mọi khớp ở vị trí 0, Md.20 ~ 0). '
-                               'Các lệnh chạy thật khác (calib, thay mũi, khoan, ptp_list) tự hỏi xác nhận gốc mỗi lần chạy.')
+        self.b_home = QtWidgets.QPushButton('Xác nhận gốc')               # an: nut chung o dai dau tab (RealBar)
+        self.b_home.setVisible(False)
         self.b_home.clicked.connect(lambda: self.confirm_home_real())
-        g.addWidget(self.b_home, 4, 3)
         self.lbl = QtWidgets.QLabel('Chưa jog.')
         self.lbl.setWordWrap(True)
         self.lbl.setStyleSheet(GREY)
         self.b_gohome = QtWidgets.QPushButton('Về HOME')
         self.b_gohome.setStyleSheet('font-weight:bold')
-        self.b_gohome.setToolTip('Nâng thẳng lên (nếu mũi dao thấp hơn z nâng) rồi PTP về HOME (mọi khớp = 0). '
-                                 'Theo ô "Gửi xuống PLC THẬT": tắt = mô phỏng, bật = robot thật (hỏi XAC NHAN, cần D325 = 3). '
+        self.b_gohome.setToolTip('Nâng thẳng lên (nếu mũi khoan thấp hơn z nâng) rồi PTP về HOME (mọi khớp = 0). '
+                                 'Theo ô "Gửi xuống PLC THẬT": tắt = mô phỏng, bật = robot thật (qua cổng chạy thật, cần D325 = 3). '
                                  'Không kiểm va chạm cột camera.')
         self.b_gohome.clicked.connect(lambda: self.goto_home())
         g.addWidget(self._goto_box(), 6, 0, 1, 4)
@@ -165,20 +166,20 @@ class JogPanel(QtCore.QObject):
             gg.addWidget(w, 1, i)
         self.b_goto = QtWidgets.QPushButton('Đưa robot tới')
         self.b_goto.setStyleSheet('font-weight:bold; color:#6a1b9a')
-        self.b_goto.setToolTip('Kiểm: (X, Y) trong gá phôi (mở rộng) hoặc vùng gá dao; Z đầu dụng cụ >= mặt gá / miệng lỗ gá dao '
+        self.b_goto.setToolTip('Kiểm: (X, Y) trong gá phôi (mở rộng) hoặc vùng gá khoan; Z đầu dụng cụ >= mặt gá / miệng lỗ gá khoan '
                                '(sát < 20 mm thì hỏi). '
-                               'Nâng thẳng (nếu đang thấp hơn) rồi PTP. Mô phỏng / PLC THẬT theo ô "Gửi xuống PLC THẬT" (hỏi XAC NHAN). '
+                               'Nâng thẳng (nếu đang thấp hơn) rồi PTP. Mô phỏng / PLC THẬT theo ô "Gửi xuống PLC THẬT" (qua cổng chạy thật). '
                                'Không kiểm va chạm cột camera.')
         self.b_goto.clicked.connect(self.goto_xyz)
         self.b_here = QtWidgets.QPushButton('Lấy vị trí hiện tại')
-        self.b_here.setToolTip('Điền X, Y, Z đầu dụng cụ từ vị trí mũi dao trên màn hình (mô phỏng) trừ độ nhô.')
+        self.b_here.setToolTip('Điền X, Y, Z đầu dụng cụ từ vị trí mũi khoan trên màn hình (mô phỏng) trừ độ nhô.')
         self.b_here.clicked.connect(self._fill_here)
         self.cb_quick = QtWidgets.QComboBox()
         self.cb_quick.addItem('Điểm nhanh…', None)
         self.cb_quick.addItem('Giữa gá phôi (cao 100 mm)', 'plate')
         for k in range(4):
-            self.cb_quick.addItem(f'Trên gá dao G{k + 1} (điểm chờ thay mũi)', k)
-        self.cb_quick.setToolTip('Điền sẵn X, Y, Z. Gá dao: điểm chờ (standby) của tool_cycle, chỉ điền, chưa chạy.')
+            self.cb_quick.addItem(f'Trên gá khoan G{k + 1} (điểm chờ thay mũi)', k)
+        self.cb_quick.setToolTip('Điền sẵn X, Y, Z. Gá khoan: điểm chờ (standby) của tool_cycle, chỉ điền, chưa chạy.')
         self.cb_quick.activated.connect(self._fill_quick)
         gg.addWidget(self.b_goto, 2, 0, 1, 2)
         gg.addWidget(self.b_here, 2, 2, 1, 1)
@@ -290,9 +291,28 @@ class JogPanel(QtCore.QObject):
             self.chk_real.blockSignals(True)
             self.chk_real.setChecked(False)
             self.chk_real.blockSignals(False)
-            self._alarm('đang chạy test spindle THẬT (giữ kết nối MC): bấm ■ DỪNG ở khung ④ trước.')
+            self._alarm('đang chạy test spindle THẬT (giữ kết nối MC): bấm ■ DỪNG ở tab Spindle trước.')
             return
-        self.win.set_badge('JOG: PLC THẬT' if on else 'MÔ PHỎNG (không nối PLC)', '#c62828' if on else '#2f6fd1')
+        gate = getattr(self.win, 'gate', None)
+        why = gate.home_block() if (on and gate is not None) else ''
+        ok = not why and (not on or YesDialog(
+            self.win, 'Bật JOG PLC THẬT',
+            'Sau khi bấm yes, mỗi lần bấm X± / Y± / Z± robot THẬT đi ngay một bước (không hỏi lại). '
+            '"Đi tới" / "Về HOME" đi qua cổng chạy thật (xem trước nếu đang bật). Rời tab VẬN HÀNH hoặc tắt ô này thì phải yes lại. '
+            'Cần D325 = 3 (đã xác nhận gốc).',
+            checks=['Spindle không quay, không có mũi chạm phôi / gá', TICK_ESTOP]).exec() == QtWidgets.QDialog.Accepted)
+        if on and not ok:
+            self.chk_real.blockSignals(True)
+            self.chk_real.setChecked(False)
+            self.chk_real.blockSignals(False)
+            if why:
+                self._alarm(why)
+            return
+        if on:                                                         # robot tren man hinh = vi tri that doc sau moi lenh
+            self.win.set_pose_source('real', 'JOG (đọc sau mỗi lệnh)')
+        else:
+            self.win.set_pose_source('sim')
+        self.win.set_mc('JOG thật (mở khi chạy lệnh)' if on else None)
 
     def _busy(self):
         return self.anim is not None or (self.job is not None and self.job.isRunning())
@@ -332,6 +352,7 @@ class JogPanel(QtCore.QObject):
             return False, msg
         QtWidgets.QApplication.restoreOverrideCursor()
         pos, sysv = np.asarray(st['pos']), int(st['sys'])
+        self._gate_d325(sysv, 'Xác nhận gốc (đọc)')
         deg = np.degrees(drive.to_rad(pos))
         rows = '\n'.join(f'  J{i + 1}: {int(pos[i]):+8d} xung  ({deg[i]:+7.2f} độ)' for i in range(len(pos)))
         head = f'D325 = {sysv} ({d.SYS.get(sysv, "?")})\nVị trí PLC đang đếm (Md.20, theo khớp):\n{rows}\n\n'
@@ -351,13 +372,13 @@ class JogPanel(QtCore.QObject):
                    'không xác nhận ở tư thế khác.')
             QM.warning(parent, 'Xác nhận gốc', head + msg)
             return False, msg
-        txt, ok = QtWidgets.QInputDialog.getText(
-            parent, 'XÁC NHẬN GỐC (PLC THẬT)',
-            head + 'Nhìn robot thật: MỌI KHỚP ĐANG Ở GỐC (tư thế home)?\n'
-            'Xác nhận sai tư thế -> mọi quỹ đạo sau đó lệch, robot có thể va.\n'
-            'Robot KHÔNG chuyển động. Gõ XAC NHAN để gửi RESET + CONFIRM:')
-        if not ok or txt.strip() != 'XAC NHAN':
-            return False, 'đã huỷ (không gõ XAC NHAN)'
+        dlg = YesDialog(parent, 'XÁC NHẬN GỐC (PLC THẬT)',
+                        head + 'Nhìn robot thật: MỌI KHỚP ĐANG Ở GỐC (tư thế home)?\n'
+                        'Xác nhận sai tư thế -> mọi quỹ đạo sau đó lệch, robot có thể va.\n'
+                        'Robot KHÔNG chuyển động. Bấm yes để gửi RESET + CONFIRM.',
+                        checks=['Nhìn tận mắt: mọi khớp robot thật đang ở gốc (tư thế home)'], danger=True)
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return False, 'đã huỷ (không bấm yes)'
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
             with QPlc() as plc:
@@ -374,8 +395,9 @@ class JogPanel(QtCore.QObject):
             QM.warning(parent, 'Xác nhận gốc', msg)
             return False, msg
         QtWidgets.QApplication.restoreOverrideCursor()
+        self._gate_d325(sysv, 'sau Xác nhận gốc')
         if sysv == 3:
-            msg = 'Đã xác nhận gốc: D325 = 3 (SẴN SÀNG). JOG / "Đưa robot tới" chạy thật được.'
+            msg = 'Đã xác nhận gốc: D325 = 3 (SẴN SÀNG). Chạy thật được.'
             self._ok(msg)
             return True, msg
         msg = f'Đã gửi CONFIRM nhưng D325 = {sysv} ({d.SYS.get(sysv, "?")}), chưa SẴN SÀNG.'
@@ -463,16 +485,35 @@ class JogPanel(QtCore.QObject):
         r = jog.plan_jog(pl_, q, key, step, anchor=self.anchor)
         if not r.ok:
             return self._alarm(r.reason)
-        txt, ok = QtWidgets.QInputDialog.getText(
-            self.win, 'XÁC NHẬN JOG THẬT',
-            f'Robot THẬT sẽ đi {key} {step:g} mm (override {pl_.override:g}) tới ({r.p1[0]:.1f}, {r.p1[1]:.1f}, {r.p1[2]:.1f}) mm.\n'
-            'Tay đặt cạnh nút dừng khẩn. Gõ XAC NHAN để chạy:')
-        if not ok or txt.strip() != 'XAC NHAN':
-            return self._ok('Đã huỷ (không gõ XAC NHAN).')
+        why = self.win.gate.home_block()
+        if why:
+            return self._alarm(why)
+        self._start_real([r.move], r.move.tr.q[0], f'JOG THẬT {key} {step:g} mm')   # da yes khi bat o PLC THAT
+
+    def _gate_d325(self, v, src):
+        gate = getattr(self.win, 'gate', None)
+        if gate is not None:
+            gate.set_d325(v, src)
+
+    def request_stop(self):
+        """Esc / nut DUNG: job THAT dang chay -> gui STOP o lan doc trang thai ke tiep (cung ket noi MC). -> True neu co job."""
+        if self.job is not None and self.job.isRunning() and self._run_title:
+            self._stop_req = True
+            return True
+        return False
+
+    def _start_real(self, moves, q_plan, title, anchor=None):
+        """Chay moves tren PLC THAT trong luong nen (D325 phai = 3, khong tu xac nhan goc)."""
+        if self._busy():
+            return self._alarm('JOG đang bận')
         self._lock(True)
-        self.lbl.setText('Đang chạy robot THẬT...')
+        self.lbl.setText(f'Đang chạy robot THẬT: {title}...')
         self.lbl.setStyleSheet(RED)
-        drive, move = self.p.drive, r.move
+        drive, q_plan = self.p.drive, np.asarray(q_plan, float)
+        self._stop_req, self._run_title = False, title
+        self.win.set_real_running(True, title)
+        if anchor is not None:
+            self.anchor = np.asarray(anchor, float).copy()
 
         def work():
             import sys
@@ -483,20 +524,67 @@ class JogPanel(QtCore.QObject):
             with QPlc() as plc:
                 link = pj.Link(plc.plc, drive)
                 q_now = drive.to_rad(link.status()['pos'])
-                if np.abs(q_now - move.tr.q[0]).max() > np.radians(0.5):
+                if np.abs(q_now - q_plan).max() > np.radians(0.5):
                     raise RuntimeError('vị trí thật đã đổi so với lúc lập kế hoạch (> 0,5 độ): bấm lại')
-                pj.run_moves(link, [move], q_now, confirm_home=False, log=lambda *a: None)      # D325 phải = 3, không tự xác nhận gốc
-                return drive.to_rad(link.status()['pos'])
+
+                def feed(_st, link=link):
+                    if self._stop_req:
+                        link.feed = None
+                        link.stop()
+                        raise RuntimeError('DỪNG bởi người vận hành (Esc / nút DỪNG): đã gửi STOP')
+                link.feed = feed
+                pj.run_moves(link, moves, q_now, confirm_home=False, log=lambda *a: None)       # D325 phai = 3
+                link.feed = None
+                st = link.status()
+                return drive.to_rad(st['pos']), int(st['sys'])
         self.job = _RealJob(work, self)
         self.job.done.connect(self._real_done)
         self.job.start()
 
-    def _real_done(self, q, err):
+    def _real_done(self, res, err):
+        title, self._run_title = self._run_title, ''
         self._lock(False)
+        self.win.set_real_running(False, title)
+        self.win.log_real_run(title, 0 if err is None else 1, [f'lỗi / dừng: {err}'] if err is not None else ['xong'])
         if err is not None:
             return self._alarm(f'chạy thật lỗi / dừng: {err}')
+        q, sysv = res
+        self._gate_d325(sysv, 'sau lệnh JOG')
         self._ok('Đã chạy xong (PLC thật). Bấm "Đọc điểm" để xem toạ độ.')
         self._show(q)
+
+    def _publish(self, pl_, moves, title):
+        """Ghi quy dao ke hoach (khong qua PLC gia lap) ra file XEM TRUOC. -> id hoac None."""
+        import sys
+        from robot import qd75_verify as qv
+        sys.path.insert(0, str(qv.PLC_DIR))
+        import preview_io
+        try:
+            ts, qs, off = [], [], 0.0
+            for m in moves:
+                if m.tr is not None:
+                    ts.append(m.tr.t + off)
+                    qs.append(m.tr.q)
+                    off += m.tr.T
+            t, q = np.concatenate(ts), np.concatenate(qs)
+            k = np.unique(np.r_[np.arange(0, len(t), 10), len(t) - 1])
+            t, q = t[k], q[k]
+            cfg = self.win.cfg
+            tier = read_ini()['safety_tier'] if read_ini().has_section('safety_tier') else {}
+            meta = dict(real=True, override=float(pl_.override), tier=str(tier.get('name', '?')),
+                        override_max=float(tier.get('override_max', 0.1)),
+                        soft_min_deg=[float(x) for x in np.degrees(cfg.soft_min)],
+                        soft_max_deg=[float(x) for x in np.degrees(cfg.soft_max)],
+                        q34_min_deg=float(np.degrees(cfg.q34_min)), z_min_mm=float(cfg.z_min),
+                        back_margin_mm=float(cfg.back_margin), n_moves=len(moves), T=float(off),
+                        plan=[f'{m.name} ({m.T:.1f} s, kế hoạch: không qua PLC giả lập)' for m in moves], skipped=[],
+                        source=title)
+            meta = preview_io.write(dict(t=t, q=q, pulses=self.p.drive.to_pulse(q)), pl_.tip_path(q), meta,
+                                    phases=preview_io.plan_phases(pl_, moves))
+            return meta['id']
+        except Exception as e:                                       # noqa: BLE001
+            self._alarm(f'không ghi được quỹ đạo xem trước: {e}')
+            return None
 
     # ------------------------------------------------------------------ di toi diem (CALIBRATION > Camera 2) ----
     def plan_goto(self, pl_, q, p):
@@ -551,7 +639,7 @@ class JogPanel(QtCore.QObject):
 
     def goto_point(self, p, why='', home_lift=None):
         """Dua mui dao (mat kep) toi p (mm). Mo phong: chay tren man hinh. PLC THAT (o 'Gui xuong PLC THAT' bat): doc Md.20,
-        lap quy dao, hoi XAC NHAN, chay; can D325 = 3, khong tu xac nhan goc. Planner KHONG biet cot camera o (600, 0).
+        lap quy dao, qua cong chay that (xem truoc neu bat), chay; can D325 = 3, khong tu xac nhan goc. Planner KHONG biet cot camera o (600, 0).
         -> '' neu da bat dau, nguoc lai ly do."""
         if self._busy():
             return 'JOG đang bận'
@@ -594,38 +682,25 @@ class JogPanel(QtCore.QObject):
             self._ok(f'Đi tới ({p[0]:.1f}, {p[1]:.1f}, {p[2]:.1f}) mm {why}: {len(moves)} đoạn, {T:.1f} s (MÔ PHỎNG). Gốc jog = điểm này.')
             self._play([m.tr for m in moves])
             return ''
+        gate = self.win.gate
+        hb = gate.home_block()
+        if hb:
+            self._alarm(hb)
+            return hb
         p0 = _tip(pl_, q)
-        txt, ok = QtWidgets.QInputDialog.getText(
-            self.win, 'XÁC NHẬN ĐI TỚI (THẬT)',
-            f'Robot THẬT sẽ đi từ ({p0[0]:.1f}, {p0[1]:.1f}, {p0[2]:.1f}) tới ({p[0]:.1f}, {p[1]:.1f}, {p[2]:.1f}) mm {why}\n'
-            f'{len(moves)} đoạn ({" + ".join(m.name for m in moves)}), {T:.1f} s, override {pl_.override:g}.\n'
-            'PTP đi theo khớp (mũi dao không đi thẳng). Chương trình KHÔNG kiểm va chạm cột camera / gá / dây.\n'
-            'Spindle không chạy, không ai trong vùng robot. Tay đặt cạnh nút dừng khẩn. Gõ XAC NHAN để chạy:')
-        if not ok or txt.strip() != 'XAC NHAN':
-            self._ok('Đã huỷ (không gõ XAC NHAN).')
-            return 'đã huỷ'
-        self._lock(True)
-        self.lbl.setText('Đang đi tới điểm (robot THẬT)...')
-        self.lbl.setStyleSheet(RED)
-        drive, q_plan = self.p.drive, np.asarray(q, float)
-
-        def work():
-            import sys
-            from robot import qd75_verify as qv
-            sys.path.insert(0, str(qv.PLC_DIR))
-            import plc_job as pj
-            from plc_comm import QPlc
-            with QPlc() as plc:
-                link = pj.Link(plc.plc, drive)
-                q_now = drive.to_rad(link.status()['pos'])
-                if np.abs(q_now - q_plan).max() > np.radians(0.5):
-                    raise RuntimeError('vị trí thật đã đổi so với lúc lập kế hoạch (> 0,5 độ): bấm lại')
-                pj.run_moves(link, moves, q_now, confirm_home=False, log=lambda *a: None)       # D325 phai = 3
-                return drive.to_rad(link.status()['pos'])
-        self.anchor = p.copy()
-        self.job = _RealJob(work, self)
-        self.job.done.connect(self._real_done)
-        self.job.start()
+        title = f'Đi tới THẬT ({p[0]:.0f}, {p[1]:.0f}, {p[2]:.0f})' if home_lift is None else 'Về HOME THẬT'
+        q_plan = np.asarray(q, float)
+        go = lambda: self._start_real(moves, q_plan, title, anchor=p)
+        if not gate.preview_on:                                      # da yes khi bat o PLC THAT -> di luon
+            go()
+            return ''
+        pv_id = self._publish(pl_, moves, title)
+        prompt = (f'Robot THẬT sẽ đi từ ({p0[0]:.1f}, {p0[1]:.1f}, {p0[2]:.1f}) tới ({p[0]:.1f}, {p[1]:.1f}, {p[2]:.1f}) mm {why}: '
+                  f'{len(moves)} đoạn, {T:.1f} s, override {pl_.override:g}. PTP đi theo khớp; KHÔNG kiểm va chạm cột camera / gá / dây.')
+        gate.task_lines = ['Spindle không quay, không ai trong vùng robot']
+        gate.request(self, title, pv_id, prompt, on_yes=go,
+                     on_cancel=lambda: self._ok('Đã huỷ (không bấm yes).'), alive=lambda: self.chk_real.isChecked())
+        self._ok(f'{title}: đang chờ duyệt ở tab XEM TRƯỚC (bấm yes để chạy).')
         return ''
 
     # ------------------------------------------------------------------ hoat hinh mo phong ----
@@ -689,8 +764,8 @@ def goto_zones(plate_z):
         return abs(u) <= rx and abs(v) <= ry
     mouth = float(tc.hole_points(0)['top'])
     return [dict(name=f'gá phôi (mặt bàn ±{PLATE_MARGIN_MM:g} mm + vùng khoan)', inside=in_plate, floor=float(plate_z), floor_name='mặt gá'),
-            dict(name=f'gá dao thay mũi (X {rc.cx:g}, Y {rc.cy:g}, ±{RACK_MARGIN_MM:g} mm)', inside=in_rack, floor=mouth,
-                 floor_name='miệng lỗ gá dao')]
+            dict(name=f'gá khoan thay mũi (X {rc.cx:g}, Y {rc.cy:g}, ±{RACK_MARGIN_MM:g} mm)', inside=in_rack, floor=mouth,
+                 floor_name='miệng lỗ gá khoan')]
 
 
 def plate_z_now():

@@ -29,7 +29,7 @@ Why only ref axis gets identifier+speed: QD75D4 requires Pr.20=1 (ref-axis speed
 ## 4. Protocol (PC ↔ PLC)
 PC writes D1000.., D300, D327, D328, D340..349 → writes [D320=1, D321=n+1] → waits D322==seq, reads D323/D324 → loads over several scans → D210=1 → [D320=2, D321=n+2] → QD75 runs, PC loops `beat()` (D330++) + reads D210..D227 → D210=3 → compare final pulses with plan (>2 pulses off = error). Rejection → `Rejected(cmd, reason)` in `plc_job.py`.
 Faults mid-run: E-stop/door/alarm → M100=0 → M108 → M107 → Y stop 4 axes, D210=9, latches. Axis error → D210=9, M126. Timeout → M109→M128→stop. **Heartbeat lost while running: finish current trajectory** then refuse new RUN (deliberate: stopping mid-hole snaps bit). STOP: always accepted, D210=0.
-No BUSY after start → D328 timeout → M128. Real homing confirm: operator is responsible (Md.20=0 at any power-on pose); `plc_job --real` never auto-CONFIRMs: needs D325=3 beforehand or `--confirm-home` + typing `XAC NHAN` with arm physically at home.
+No BUSY after start → D328 timeout → M128. Real homing confirm: operator is responsible (Md.20=0 at any power-on pose); `plc_job --real` never auto-CONFIRMs: needs D325=3 beforehand or `--confirm-home` + typing `yes` with arm physically at home.
 
 ## 5. GX Works2 deployment [unv on device]
 Work on a copy of .gxw. Keep QD75MH4 at 020, QD75D4 at 0A0. Pr.20=1 all axes + tier-A params (hardware/hardware.md). Remove/disable old MAIN. Add 7 POUs first (P_IN, P_SAFE, P_CMD, P_TRAJ, P_MANUAL, P_FAULT, P_OUT) → Rebuild All → add P_SPINDL as 8th → Program Setting order as §2 → Write Parameter+Program → RUN.

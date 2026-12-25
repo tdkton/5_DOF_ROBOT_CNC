@@ -137,7 +137,7 @@ def verify(tr, drive, cfg, robot, acc_ms=None, step_ms=10, line=None, line_tol=0
         dl = seg_dist(tip_e, np.asarray(line[0], float), np.asarray(line[1], float))
         rep.stats['straight'] = float(dl.max())
         add('Duong thang (tu xung QD75)', dl.max() <= line_tol,
-            f'mui dao lech duong thang ly tuong toi da {dl.max():.2f} mm (nguong {line_tol:g} mm; noi suy khop giua cac diem {step_ms} ms)')
+            f'mui khoan lech duong thang ly tuong toi da {dl.max():.2f} mm (nguong {line_tol:g} mm; noi suy khop giua cac diem {step_ms} ms)')
 
     # 7. kiem tra truoc khi gui cua chinh PC (giu nguyen logic qd75_trajectory.check_segments)
     msg, _, _ = mod.check_segments(segs, drive, p_start)

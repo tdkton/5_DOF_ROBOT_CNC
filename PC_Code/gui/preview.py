@@ -1,8 +1,8 @@
-"""Tab "XEM TRUOC": xem quy dao ptp_list.py SE chay truoc khi go XAC NHAN o CLI.
+"""Tab "XEM TRUOC": xem quy dao SE chay truoc khi bam yes (cong chay that: gui/real_gate.py, khung CHO CHAY THAT o dau tab).
 
-ptp_list.py (--real, hoac --preview) ghi ket qua PLC GIA LAP ra file tam (plc_link/preview_io.py) ngay truoc buoc xac nhan.
-Tab nay chi DOC file do (poll 0,5 s): ve ca duong di cua mui dao trong 3D, cho phat / keo xem robot di, liet ke cac diem
-bi bo qua. Khong ket noi PLC, khong gui gi di: viec chay thuc su van do nguoi van hanh go o CLI.
+Tien trinh chay (calib / tool_cycle_run / drill_run / ptp_list) ghi ket qua PLC GIA LAP ra file tam (plc_link/preview_io.py)
+ngay truoc cau hoi 'yes'. Tab nay chi DOC file do (poll 0,5 s): ve ca duong di cua mui khoan trong 3D, cho phat / keo xem
+robot di, liet ke cac diem bi bo qua. Khong ket noi PLC: viec chay chi xay ra khi nguoi van hanh bam yes o khung CHO CHAY THAT.
 Thoi gian la cua PLC gia lap (hinh hoc dang tin, thoi gian co the lech vai chuc %).
 """
 import sys
@@ -14,6 +14,8 @@ from qtpy import QtCore, QtWidgets
 
 from robot import qd75_verify as qv
 
+from .real_gate import GatePanel
+from .view_bar import PHASE_STYLE, PLAN_OPACITY, dwell_points, phase_mesh
 from .widgets import collapsible
 
 SPEEDS = [0.5, 1, 2, 5, 10]
@@ -43,15 +45,15 @@ class Preview(QtCore.QObject):
 
     # ------------------------------------------------------------------ giao dien ----
     def build(self):
-        box = QtWidgets.QGroupBox('③ XEM TRƯỚC QUỸ ĐẠO (trước khi xác nhận ở CLI)')
+        box = QtWidgets.QGroupBox('XEM TRƯỚC QUỸ ĐẠO')
         box.setStyleSheet('QGroupBox { border: 2px solid #6366f1; border-radius: 4px; margin-top: 8px; font-weight: bold; '
                           'color: #4338ca } QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 3px }')
         g = QtWidgets.QGridLayout(box)
         g.setContentsMargins(6, 8, 6, 4)
         g.setSpacing(3)
-        how = QtWidgets.QLabel('Chạy <b>ptp_list.py ... --real --confirm-home</b> (hoặc <b>--preview</b> để thử không nối PLC). '
-                               'Quỹ đạo sẽ hiện ở đây <b>trước</b> câu hỏi XAC NHAN. Xem xong, đối chiếu <b>id</b> với id in ở CLI '
-                               'rồi mới gõ XAC NHAN. Tab này chỉ xem, không điều khiển được robot.')
+        how = QtWidgets.QLabel('Khi bật <b>Xem trước khi chạy thật</b> (đầu tab CALIBRATION / VẬN HÀNH), mỗi lần chạy thật '
+                               'quỹ đạo hiện ở đây cùng khung <b>CHỜ CHẠY THẬT</b>: xem ít nhất 5 s, tick đủ ô rồi bấm '
+                               '<b>yes</b>. Nút xem trước giả lập (CALIBRATION) cũng mở quỹ đạo ở đây. Tab này không điều khiển robot.')
         how.setWordWrap(True)
         how.setStyleSheet('font-size: 11px; color: #44546a; font-weight: normal')
         self.lbl_head = QtWidgets.QLabel('Chưa có quỹ đạo xem trước.')
@@ -62,9 +64,6 @@ class Preview(QtCore.QObject):
         self.lbl_warn.setStyleSheet('font-size: 11px; font-weight: bold; color: #b91c1c; background: #fee2e2; '
                                     'border: 1px solid #fca5a5; border-radius: 3px; padding: 3px')
         self.lbl_warn.hide()
-        self.chk_path = QtWidgets.QCheckBox('Hiện đường đi của mũi dao trong 3D')
-        self.chk_path.setChecked(True)
-        self.chk_path.toggled.connect(self._vis)
         self.b_play = QtWidgets.QPushButton('▶ Phát')
         self.b_play.setEnabled(False)
         self.b_play.clicked.connect(self.toggle_play)
@@ -84,7 +83,6 @@ class Preview(QtCore.QObject):
         g.addWidget(how, 0, 0, 1, 2)
         g.addWidget(self.lbl_head, 1, 0, 1, 2)
         g.addWidget(self.lbl_warn, 2, 0, 1, 2)
-        g.addWidget(self.chk_path, 3, 0, 1, 2)
         g.addWidget(self.b_play, 4, 0)
         g.addWidget(self.cb_speed, 4, 1)
         g.addWidget(self.sl, 5, 0, 1, 2)
@@ -92,7 +90,13 @@ class Preview(QtCore.QObject):
         g.addWidget(self.info, 7, 0, 1, 2)
         self.box = box
         collapsible(box, key='preview')
-        return box
+        self.gate = GatePanel(self.win, self)              # khung CHO CHAY THAT (an khi khong cho)
+        w = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.gate)
+        v.addWidget(box)
+        return w
 
     # ------------------------------------------------------------------ nap file ----
     def _poll(self):
@@ -132,19 +136,15 @@ class Preview(QtCore.QObject):
             tabs, page = getattr(w, 'tabs', None), getattr(self, 'page_widget', None)
             if tabs is not None and page is not None and not getattr(w, 'hold_tab', False):   # dang chay CLI tu GUI: giu tab lenh
                 tabs.setCurrentWidget(page)
-            w.status.showMessage(f'Có quỹ đạo xem trước mới, id {meta["id"]}: xem rồi mới xác nhận ở CLI', 8000)
+            w.status.showMessage(f'Có quỹ đạo xem trước mới, id {meta["id"]}', 8000)
         self.seen_id = meta['id']
 
     def set_trail(self):
-        """Vet mui dao (trail cua khung 3D) = duong mui dao cua quy dao gia lap moi nhat (CALIBRATION / VAN HANH / ptp_list)."""
+        """Quy dao moi: xoa vet mui khoan cu (duong ke hoach da ve rieng 'prev_path'; vet ghi lai khi phat)."""
         w, tip = self.win, self.tip_cad
         if tip is None or len(tip) < 2 or not hasattr(w, 'trail_mesh'):
             return
-        if not w.cb_trail.isChecked():
-            w.cb_trail.setChecked(True)                        # toggled -> _clear_trail, ve lai ngay sau
-        w.trail = [np.asarray(p, float).copy() for p in tip]
-        w.trail_mesh.copy_from(pv.lines_from_points(np.asarray(tip, float)))
-        w.plotter.render()
+        w.start_trail()
 
     def show_if_new(self, mtime0):
         """Goi khi mot lan chay GIA LAP tu GUI ket thuc: neu file xem truoc da doi so voi mtime0 -> nap, mo tab XEM TRUOC.
@@ -168,9 +168,9 @@ class Preview(QtCore.QObject):
 
     def _text(self, meta):
         lo, hi = meta.get('soft_min_deg', []), meta.get('soft_max_deg', [])
-        lines = [f'id {meta["id"]} · lệnh: {meta.get("cmd", "")}',
+        lines = [f'id {meta["id"]}',
                  f'bậc {meta.get("tier", "?")} · override {meta.get("override", 0):g} (tối đa {meta.get("override_max", 0):g}) · '
-                 f'{"CHẾ ĐỘ --real" if meta.get("real") else "chỉ giả lập"}',
+                 f'{"kế hoạch CHẠY THẬT" if meta.get("real") else "chỉ giả lập"}',
                  f'{meta.get("n_moves", 0)} chuyển động · ~{meta.get("T", 0):.1f} s (PLC giả lập, thời gian xấp xỉ)',
                  f'Giới hạn mềm PC đã dùng (độ): min {self._fmt(lo)} · max {self._fmt(hi)}',
                  f'q3+q4 ≥ {meta.get("q34_min_deg", 0):g}° · z ≥ {meta.get("z_min_mm", 0):g} mm · '
@@ -200,12 +200,13 @@ class Preview(QtCore.QObject):
         col = '#b45309' if age > OLD_S else '#1a7f37'
         old = ' · <b>CÓ THỂ LÀ KẾ HOẠCH CŨ</b>' if age > OLD_S else ''
         self.lbl_head.setText(f'<b style="color:{col}">id {meta["id"]}</b> · tạo {time.strftime("%H:%M:%S", time.localtime(meta.get("created", 0)))}'
-                              f' ({age:.0f} s trước){old}<br>Đối chiếu id này với id in ở CLI.')
+                              f' ({age:.0f} s trước){old}')
 
     # ------------------------------------------------------------------ 3D ----
     def _clear_actors(self):
         pl = self.win.plotter
-        for name in ('prev_path', 'prev_start', 'prev_end'):
+        self.win.paths.unregister('preview')
+        for name in ('prev_path', 'prev_dwell', 'prev_start', 'prev_end'):
             try:
                 pl.remove_actor(name, render=False)
             except Exception:                                  # noqa: BLE001
@@ -220,10 +221,22 @@ class Preview(QtCore.QObject):
         if tip is None or len(tip) < 2:
             return
         pl.subplot(0)
-        parts = [('prev_path', pv.lines_from_points(tip), dict(color=PATH_COLOR, line_width=4)),
-                 ('prev_start', pv.Sphere(radius=7, center=tip[0]), dict(color='#16a34a')),
-                 ('prev_end', pv.Sphere(radius=7, center=tip[-1]), dict(color='#e11d48'))]
+        d = self.data or {}
+        self.phases = {'plan'}
+        if d.get('ph_tip') is not None and len(d['ph_tip']) >= 2:   # file moi: to mau theo giai doan (duong ke hoach)
+            ptip, ph = self.win.cfg.from_world(d['ph_tip']), list(d['ph'])
+            self.phases = set(ph)
+            parts = [('prev_path', phase_mesh(ptip, ph), dict(scalars='rgb', rgb=True, preference='cell', line_width=4,
+                                                               opacity=PLAN_OPACITY)),
+                     ('prev_dwell', dwell_points(ptip, ph), dict(color=PHASE_STYLE['dwell'][1], point_size=11,
+                                                                 render_points_as_spheres=True))]
+        else:
+            parts = [('prev_path', pv.lines_from_points(tip), dict(color=PATH_COLOR, line_width=4, opacity=PLAN_OPACITY))]
+        parts += [('prev_start', pv.Sphere(radius=7, center=tip[0]), dict(color='#16a34a')),
+                  ('prev_end', pv.Sphere(radius=7, center=tip[-1]), dict(color='#e11d48'))]
         for name, mesh, kw in parts:
+            if mesh is None:
+                continue
             a = pl.add_mesh(mesh, name=name, pickable=False, reset_camera=False, **kw)
             self.actors.append(a)
             for idx in (1, 2, 3):
@@ -233,10 +246,8 @@ class Preview(QtCore.QObject):
         self._vis()
 
     def _vis(self, *_):
-        on = self.chk_path.isChecked()
-        for a in self.actors:
-            a.SetVisibility(on)
-        self.win.plotter.render()
+        """Hien / an theo nut chung "Hien duong di mui khoan" tren khung 3D (PathRegistry)."""
+        self.win.paths.register('preview', self.actors, getattr(self, 'phases', {'plan'}))
 
     # ------------------------------------------------------------------ phat ----
     def _show(self, j):
@@ -244,7 +255,9 @@ class Preview(QtCore.QObject):
         q = self.data['q'][j]
         for rw, v in zip(w.fk_rows, np.degrees(q)):
             rw.set(v)
-        w.apply(w.cfg.joint_to_dh(q), target=None)
+        w.apply(w.cfg.joint_to_dh(q), target=None, src='preview')
+        if w.pose_kind != 'preview':
+            w.set_pose_source('preview', f'id {self.data["meta"].get("id", "?")}')
         t = self.data['t']
         self.lbl_t.setText(f't = {t[j] - t[0]:.2f} / {t[-1] - t[0]:.2f} s (xấp xỉ) · xung J1..J4: '
                            + ' '.join(f'{int(x):>8d}' for x in self.data['pulses'][j]))
@@ -268,8 +281,7 @@ class Preview(QtCore.QObject):
         self._release_others()
         t = self.data['t']
         j0 = self.sl.value() if self.sl.value() < len(t) - 1 else 0
-        self.win.cb_trail.setChecked(True)
-        self.win._clear_trail()
+        self.win.start_trail()
         self.play = dict(t0=time.perf_counter(), ts=t[j0] - t[0], j=j0)
         self.b_play.setText('■ Dừng')
         self.timer.start(16)

@@ -142,7 +142,7 @@ class Planner:
                 break
         z = np.array([self.tip(tr.q[i])[2] for i in idx])
         if z.min() < self.cfg.z_min - 1e-6:
-            bad.append(f'mui dao xuong z = {z.min():.1f} mm < z_min {self.cfg.z_min:g} mm')
+            bad.append(f'mui khoan xuong z = {z.min():.1f} mm < z_min {self.cfg.z_min:g} mm')
         if self.floor is not None:
             zl = min(self.floor.lowest_q(self.cfg.joint_to_dh(tr.q[i])) for i in idx)
             if zl < self.cfg.z_min - 1e-6:
@@ -229,7 +229,7 @@ class Planner:
             d_new = min(d + pl.peck, depth)
             if d > 0:
                 add(self.line(q, [x, y, z_top - d + 0.5], f'L{idx}.3.{k}a Ve lai day lo (-0.5)'))
-            add(self.line(q, [x, y, z_top - d_new], f'L{idx}.3.{k}b An dao toi {d_new:g} mm', feed=True))
+            add(self.line(q, [x, y, z_top - d_new], f'L{idx}.3.{k}b An khoan toi {d_new:g} mm', feed=True))
             add(self.line(q, P_app, f'L{idx}.3.{k}c Rut thoat phoi'))
             d = d_new
         add(self.line(q, P_safe, f'L{idx}.4 Rut len mat an toan'))

@@ -106,8 +106,9 @@ class Spindle:
         raise TimeoutError(f"spindle: qua {timeout:g} s cho {name}")
 
     # ---- cau hinh ----
-    def configure(self, pos_rpm=None, run_rpm=None, timeout_s=None):
-        """Ghi tham so tu config.yaml. pos_rpm: toc do dinh vi (can goc / xoay N vong); run_rpm: toc do JOG."""
+    def configure(self, pos_rpm=None, run_rpm=None, timeout_s=None, offset_deg=None):
+        """Ghi tham so tu config.yaml. pos_rpm: toc do dinh vi (can goc / xoay N vong); run_rpm: toc do JOG.
+        offset_deg: goc can (D514) thay cho spindle.hex_offset_deg (vd. goc luc rut mui khi nap 5,5 vong)."""
         sp, tc = self.cfg.spindle, self.cfg.tool_change
         if sp.units_per_rev != d.SP_UPR:
             raise SpindleError(f"config.yaml spindle.units_per_rev = {sp.units_per_rev} khac Shared/qd75_defs.py SP_UPR = {d.SP_UPR} "
@@ -120,7 +121,8 @@ class Spindle:
             timeout_s = 60.0
         lk = self.link
         lk.wr(d.SP_D_SPEED, _w32(sp.rpm_to_units_s(run_rpm)))
-        lk.wr(d.SP_D_OFFSET, [sp.offset_units, sp.period_units, sp.tol_units])
+        off = sp.offset_units if offset_deg is None else int(round(sp.deg_to_units(offset_deg % sp.index_deg))) % sp.period_units
+        lk.wr(d.SP_D_OFFSET, [off, sp.period_units, sp.tol_units])
         lk.wr(d.SP_D_POSSPD, _w32(sp.rpm_to_units_s(pos_rpm)))
         lk.wr(d.SP_D_TIMEOUT, [int(round(timeout_s * 10))])
 

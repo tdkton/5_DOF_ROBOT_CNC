@@ -227,13 +227,13 @@ def tool_dir(robot, cfg, q):
 
 
 # ------------------------------------------------------------------ so sanh trang thai + de xuat ----
-STAGES = {'pre_release': 'trước khi nhả dao', 'post_release': 'sau khi nhả dao',
-          'pre_load': 'trước khi nạp dao', 'post_load': 'sau khi nạp dao', 'single': 'kiểm dao đang gắn'}
+STAGES = {'pre_release': 'trước khi nhả mũi khoan', 'post_release': 'sau khi nhả mũi khoan',
+          'pre_load': 'trước khi nạp mũi khoan', 'post_load': 'sau khi nạp mũi khoan', 'single': 'kiểm mũi khoan đang gắn'}
 FAULTS = [('none', 'Không (bình thường)'),
-          ('release_fail', 'Không nhả được dao (dao còn trên spindle sau khi nhả)'),
-          ('load_fail', 'Không nạp được dao (spindle trống sau khi nạp)'),
-          ('new_empty', 'Lỗ cần nạp thực tế trống (không có dao)'),
-          ('wrong_tool', 'Nạp nhầm dao (camera thấy dao khác)')]
+          ('release_fail', 'Không nhả được mũi khoan (mũi khoan còn trên spindle sau khi nhả)'),
+          ('load_fail', 'Không nạp được mũi khoan (spindle trống sau khi nạp)'),
+          ('new_empty', 'Lỗ cần nạp thực tế trống (không có mũi khoan)'),
+          ('wrong_tool', 'Nạp nhầm mũi khoan (camera thấy mũi khoan khác)')]
 
 
 def compare_state(e_held, e_occ, seen_held, seen_occ, k):
@@ -241,53 +241,53 @@ def compare_state(e_held, e_occ, seen_held, seen_occ, k):
     ma_loi: spindle_has_tool / spindle_empty / spindle_wrong / slot_empty / slot_full."""
     bad = []
     if e_held < 0 and seen_held >= 0:
-        bad.append(('spindle_has_tool', f'mong đợi spindle trống, camera thấy dao G{seen_held + 1} trên spindle'))
+        bad.append(('spindle_has_tool', f'mong đợi spindle trống, camera thấy mũi khoan G{seen_held + 1} trên spindle'))
     elif e_held >= 0 and seen_held < 0:
-        bad.append(('spindle_empty', f'mong đợi dao G{e_held + 1} trên spindle, camera thấy spindle trống'))
+        bad.append(('spindle_empty', f'mong đợi mũi khoan G{e_held + 1} trên spindle, camera thấy spindle trống'))
     elif e_held >= 0 and seen_held != e_held:
-        bad.append(('spindle_wrong', f'mong đợi dao G{e_held + 1} trên spindle, camera thấy dao khác (G{seen_held + 1})'))
+        bad.append(('spindle_wrong', f'mong đợi mũi khoan G{e_held + 1} trên spindle, camera thấy mũi khoan khác (G{seen_held + 1})'))
     if (k in e_occ) and (k not in seen_occ):
-        bad.append(('slot_empty', f'mong đợi lỗ G{k + 1} có dao, camera thấy lỗ trống'))
+        bad.append(('slot_empty', f'mong đợi lỗ G{k + 1} có mũi khoan, camera thấy lỗ trống'))
     elif (k not in e_occ) and (k in seen_occ):
-        bad.append(('slot_full', f'mong đợi lỗ G{k + 1} trống, camera thấy lỗ có dao'))
+        bad.append(('slot_full', f'mong đợi lỗ G{k + 1} trống, camera thấy lỗ có mũi khoan'))
     return bad
 
 
 def propose(stage, codes, k, others, dwell_s):
-    """Danh sach DE XUAT thay doi quy trinh (tu bang co dinh, khong phai ket qua thi giac). others = cac lo con dao (khong tinh lo k)."""
+    """Danh sach DE XUAT thay doi quy trinh (tu bang co dinh, khong phai ket qua thi giac). others = cac lo con mui khoan (khong tinh lo k)."""
     s = set(codes)
     kk = f'G{k + 1}'
-    alt = ', '.join(f'G{j + 1}' for j in sorted(others)) or 'không còn lỗ nào có dao'
+    alt = ', '.join(f'G{j + 1}' for j in sorted(others)) or 'không còn lỗ nào có mũi khoan'
     out = []
     if 'spindle_has_tool' in s and stage == 'post_release':
-        out += [f'KHÔNG đi tiếp sang nạp dao: spindle còn dao, nạp thêm sẽ va / hỏng dao.',
+        out += [f'KHÔNG đi tiếp sang nạp mũi khoan: spindle còn mũi khoan, nạp thêm sẽ va / hỏng mũi khoan.',
                 f'Thử nhả lại: hạ vào lỗ {kk}, quay NGƯỢC lâu hơn (đang {dwell_s:g} s → {2 * dwell_s:g} s), rồi rút lên và chụp lại.',
-                f'Nếu lỗ {kk} đã có dao khác hoặc chốt kẹt: đổi sang lỗ trống khác để nhả.',
+                f'Nếu lỗ {kk} đã có mũi khoan khác hoặc chốt kẹt: đổi sang lỗ trống khác để nhả.',
                 'Sau 2 lần thử vẫn lỗi: về home, dừng chu trình, gọi người kiểm tra collet / lực kẹp.']
     if 'slot_empty' in s and stage == 'post_release':
-        out += [f'Lỗ {kk} không giữ dao sau khi nhả: kiểm tra dao có rơi ngoài lỗ không, rồi hạ sâu hơn (giảm "Độ cao cắm") khi nhả.']
+        out += [f'Lỗ {kk} không giữ mũi khoan sau khi nhả: kiểm tra mũi khoan có rơi ngoài lỗ không, rồi hạ sâu hơn (giảm "Độ cao cắm") khi nhả.']
     if 'spindle_empty' in s and stage == 'post_load':
         out += [f'Thử nạp lại: hạ vào lỗ {kk}, quay THUẬN lâu hơn (đang {dwell_s:g} s → {2 * dwell_s:g} s), rút lên và chụp lại.',
-                f'Nếu lỗ {kk} vẫn còn dao sau khi rút: hạ sâu hơn (giảm "Độ cao cắm") rồi nạp lại.',
+                f'Nếu lỗ {kk} vẫn còn mũi khoan sau khi rút: hạ sâu hơn (giảm "Độ cao cắm") rồi nạp lại.',
                 'Sau 2 lần thử vẫn lỗi: về home, dừng chu trình, gọi người kiểm tra.']
     if 'spindle_wrong' in s and stage == 'post_load':
-        out += ['Camera thấy dao khác dao cần nạp: nhả dao này vào ĐÚNG lỗ trống của nó, kiểm tra thứ tự dao trên gá, rồi nạp lại dao đúng.',
-                'Không chạy khoan với dao sai: dừng chu trình cho tới khi người xác nhận.']
+        out += ['Camera thấy mũi khoan khác mũi khoan cần nạp: nhả mũi khoan này vào ĐÚNG lỗ trống của nó, kiểm tra thứ tự mũi khoan trên gá, rồi nạp lại mũi khoan đúng.',
+                'Không chạy khoan với mũi khoan sai: dừng chu trình cho tới khi người xác nhận.']
     if 'slot_full' in s and stage == 'post_load':
-        out += [f'Lỗ {kk} vẫn còn dao sau khi nạp: coi như nạp chưa thành công, thử nạp lại hoặc dùng dao ở lỗ khác.']
+        out += [f'Lỗ {kk} vẫn còn mũi khoan sau khi nạp: coi như nạp chưa thành công, thử nạp lại hoặc dùng mũi khoan ở lỗ khác.']
     if 'slot_empty' in s and stage == 'pre_load':
-        out += [f'Lỗ {kk} thực tế trống: BỎ bước hạ xuống lỗ {kk} (hạ vào lỗ trống sẽ không nạp được dao).',
-                f'Đổi sang lỗ còn dao: {alt}.',
-                f'Hoặc cập nhật bảng "dao đang gắn trên gá" cho khớp thực tế rồi lập lại quỹ đạo.',
+        out += [f'Lỗ {kk} thực tế trống: BỎ bước hạ xuống lỗ {kk} (hạ vào lỗ trống sẽ không nạp được mũi khoan).',
+                f'Đổi sang lỗ còn mũi khoan: {alt}.',
+                f'Hoặc cập nhật bảng "mũi khoan đang gắn trên gá" cho khớp thực tế rồi lập lại quỹ đạo.',
                 'Không cho phép nạp tiếp cho tới khi người xác nhận.']
     if 'spindle_has_tool' in s and stage == 'pre_load':
-        out += ['Spindle còn dao trước khi nạp: quay lại bước nhả (xem đề xuất ở điểm "sau khi nhả"), không hạ xuống lỗ nạp.']
+        out += ['Spindle còn mũi khoan trước khi nạp: quay lại bước nhả (xem đề xuất ở điểm "sau khi nhả"), không hạ xuống lỗ nạp.']
     if 'spindle_empty' in s and stage in ('pre_release', 'single'):
-        out += ['Spindle không có dao như dự kiến: bỏ bước nhả, cập nhật trạng thái "dao đang gắn" = Trống rồi lập lại quỹ đạo (chỉ nạp).']
+        out += ['Spindle không có mũi khoan như dự kiến: bỏ bước nhả, cập nhật trạng thái "mũi khoan đang gắn" = Trống rồi lập lại quỹ đạo (chỉ nạp).']
     if 'spindle_wrong' in s and stage in ('pre_release', 'single'):
-        out += [f'Dao trên spindle khác dao đã khai báo: sửa lại "dao đang gắn" cho khớp, hoặc nhả đúng lỗ của dao thật.']
+        out += [f'Mũi khoan trên spindle khác mũi khoan đã khai báo: sửa lại "mũi khoan đang gắn" cho khớp, hoặc nhả đúng lỗ của mũi khoan thật.']
     if 'slot_full' in s and stage == 'pre_release':
-        out += [f'Lỗ {kk} đã có dao khác: không nhả vào lỗ này; chọn lỗ trống khác ({alt} là các lỗ đang có dao).']
+        out += [f'Lỗ {kk} đã có mũi khoan khác: không nhả vào lỗ này; chọn lỗ trống khác ({alt} là các lỗ đang có mũi khoan).']
     if not out:
         out = ['Dừng chu trình, về home, gọi người kiểm tra.']
     return out

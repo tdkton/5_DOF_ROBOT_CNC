@@ -51,7 +51,7 @@ class PulseSim(QtCore.QObject):
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.mod = qv.plc_module()
-        self.drive = win.drive_win.drive if win.drive_win else self.mod.load_drive()
+        self.drive = win.drivep.drive if win.drivep else self.mod.load_drive()
 
     # ------------------------------------------------------------------ giao dien ----
     def build(self):
@@ -72,7 +72,7 @@ class PulseSim(QtCore.QObject):
         return cont
 
     def _build_sim(self):
-        box = QtWidgets.QGroupBox('① MÔ PHỎNG (giả lập)')
+        box = QtWidgets.QGroupBox('MÔ PHỎNG (giả lập)')
         box.setStyleSheet('QGroupBox { border: 2px solid #2f6fd1; border-radius: 4px; margin-top: 8px; font-weight: bold; '
                           'color: #1f4e8c } QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 3px }')
         box.setToolTip('PLC giả lập chạy trong máy tính, không nối thiết bị thật')
@@ -98,11 +98,11 @@ class PulseSim(QtCore.QObject):
         self.b_play.clicked.connect(self.toggle_play)
         self.variant = 'st'                                       # chi chay code ST; ladder / List chi de tham khao
         self.cb_kind = QtWidgets.QComboBox()
-        for k, n in (('rand', 'Ngẫu nhiên'), ('joints', 'PTP góc khớp (độ)'), ('xyz', 'PTP mũi dao xyz (mm)'),
+        for k, n in (('rand', 'Ngẫu nhiên'), ('joints', 'PTP góc khớp (độ)'), ('xyz', 'PTP mũi khoan xyz (mm)'),
                      ('lines', 'Đường thẳng xyz (mm)'), ('seq', 'Chuỗi J / P / L')):
             self.cb_kind.addItem(n, k)
         self.chk_line = QtWidgets.QCheckBox('Ngẫu nhiên: đi thẳng')
-        self.chk_line.setToolTip('Các điểm ngẫu nhiên (trừ điểm đầu, PTP) nối nhau bằng đường thẳng mũi dao')
+        self.chk_line.setToolTip('Các điểm ngẫu nhiên (trừ điểm đầu, PTP) nối nhau bằng đường thẳng mũi khoan')
         self.sp_n = QtWidgets.QSpinBox()
         self.sp_n.setRange(1, 20)
         self.sp_n.setValue(4)
@@ -161,7 +161,7 @@ class PulseSim(QtCore.QObject):
         return box
 
     def _build_real(self):
-        box = QtWidgets.QGroupBox('② THỰC TẾ (PLC thật, chỉ đọc)')
+        box = QtWidgets.QGroupBox('THỰC TẾ (PLC thật, chỉ đọc)')
         box.setStyleSheet('QGroupBox { border: 2px solid #d9822b; border-radius: 4px; margin-top: 8px; font-weight: bold; '
                           'color: #a45a00 } QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 3px }')
         g = QtWidgets.QGridLayout(box)
@@ -298,8 +298,7 @@ class PulseSim(QtCore.QObject):
         ker = np.ones(k) / k
         qdd = np.stack([np.convolve(qdd[:, i], ker, mode='same') for i in range(4)], axis=1)
         self.play = dict(t=t, q=q, qd=qd, qdd=qdd, tip=tip, t0=time.perf_counter(), p=p_pulse, v=v_ref)
-        w.cb_trail.setChecked(True)
-        w._clear_trail()
+        w.start_trail()
         self.b_play.setText('■ Dừng')
         self.timer.start(16)
 
@@ -307,9 +306,9 @@ class PulseSim(QtCore.QObject):
         w = self.win
         for rw, v in zip(w.fk_rows, np.degrees(q)):
             rw.set(v)
-        if qd is not None and w.drive_win:
-            w.drive_win.exact = (qd, qdd)
-        w.apply(w.cfg.joint_to_dh(q), target=tip)
+        if qd is not None and w.drivep:
+            w.drivep.exact = (qd, qdd)
+        w.apply(w.cfg.joint_to_dh(q), target=tip, src='real' if self.live else None)
 
     def _tick(self):
         if self.play:
@@ -349,7 +348,7 @@ class PulseSim(QtCore.QObject):
             self.b_live.blockSignals(True)
             self.b_live.setChecked(False)
             self.b_live.blockSignals(False)
-            self.lbl_live.setText('Đang chạy test spindle THẬT (giữ kết nối MC): bấm ■ DỪNG ở khung ④ rồi mới theo dõi PLC.')
+            self.lbl_live.setText('Đang chạy test spindle THẬT (giữ kết nối MC): bấm ■ DỪNG ở tab Spindle rồi mới theo dõi PLC.')
             return
         from gui import proc_console
         if proc_console.real_busy():                                   # CLI that (calib / thay mui) dang giu ket noi MC
@@ -377,9 +376,9 @@ class PulseSim(QtCore.QObject):
                                   'đang nối thì tắt nó, hoặc dùng nút "Nhận từ ptp_list".')
             return
         self.live = dict(plc=plc, fails=0, last=None)
-        self.win.set_badge('PLC THẬT: đang đọc', '#c62828')
-        self.win.cb_trail.setChecked(True)
-        self.win._clear_trail()
+        self.win.set_pose_source('real', 'theo dõi PLC', stream=True)
+        self.win.set_mc('Theo dõi PLC')
+        self.win.start_trail()
         self.timer.start(50)
 
     def toggle_udp(self, on):
@@ -403,9 +402,8 @@ class PulseSim(QtCore.QObject):
             return
         sk.setblocking(False)
         self.live = dict(sock=sk, fails=0, last=None, t_rx=time.perf_counter())
-        self.win.set_badge('ROBOT THẬT: nhận từ ptp_list', '#c62828')
-        self.win.cb_trail.setChecked(True)
-        self.win._clear_trail()
+        self.win.set_pose_source('real', 'đang chạy · UDP 5599', stream=True)   # GUI khong giu MC: tien trinh chay giu
+        self.win.start_trail()
         self.lbl_live.setText('Chờ ptp_list.py --real gửi xung sang... (không nối PLC)')
         self.timer.start(50)
 
@@ -434,11 +432,20 @@ class PulseSim(QtCore.QObject):
                 return
             L['t_rx'] = time.perf_counter()
             st = dict(pos=np.array(pkt['pos']), state=pkt['state'], no=pkt['seg'], err=pkt['err'])
+            if pkt.get('sys') is not None and pkt.get('sys') != L.get('sys'):     # goi cu khong co 'sys' -> bo qua
+                L['sys'] = pkt['sys']
+                self.win.gate.set_d325(pkt['sys'], 'gói UDP của tiến trình đang chạy')
         else:
             st = None
         try:
             if st is None:
                 st = self.mod.read_status(L['plc'], self.drive)
+                L['n'] = L.get('n', 0) + 1
+                if L['n'] % 5 == 1:                                    # D325 (den GOC) moi 5 chu ky doc
+                    sy = int(L['plc'].plc.batchread_wordunits(headdevice='D325', readsize=1)[0])
+                    if sy != L.get('sys'):
+                        L['sys'] = sy
+                        self.win.gate.set_d325(sy, 'theo dõi PLC')
         except Exception as e:                                         # noqa: BLE001
             L['fails'] += 1
             self.lbl_live.setText(f'Mất kết nối PLC ({L["fails"]}): {e}')
@@ -449,6 +456,7 @@ class PulseSim(QtCore.QObject):
                                       'thay cho "Theo dõi PLC thật".')
             return
         L['fails'] = 0
+        self.win.pose_tick()                                           # nguon THAT: vua co du lieu
         q = self.drive.to_rad(st['pos'])
         now = time.perf_counter()
         qd = qdd = None
@@ -474,7 +482,8 @@ class PulseSim(QtCore.QObject):
             except Exception:                                          # noqa: BLE001
                 pass
             self.live = None
-            self.win.set_badge('MÔ PHỎNG (không nối PLC)', '#2f6fd1')
+            self.win.set_pose_source('sim')
+            self.win.set_mc(None)
             self.lbl_live.setText('Đã ngắt. Robot trên màn hình lại là MÔ PHỎNG.')
 
     def shutdown(self):

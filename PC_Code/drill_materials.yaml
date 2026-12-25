@@ -1,6 +1,7 @@
 # Bộ mũi khoan + vật liệu + thông số cắt (người dùng cung cấp 2026-12-22). Đọc bởi robot/cam2/drill.py.
 # Nguồn số liệu: docs/spindle/drill_materials.md. Sửa số ở ĐÂY (một nơi duy nhất), rồi cập nhật tài liệu.
-# CHƯA nối vào planner / drill_job / config.ini [drill_set] (vẫn bộ cũ 2,0 / 2,5 / 3,0 / 3,5).
+# 2026-12-24: đã nối vào planner (drill_plan, tool_cycle.build_drill, gui/operate, plc_job, collision) qua robot/vision_tool.tool_bit;
+# config.ini [drill_set] đã đổi theo bộ này (3,0 / 3,5 / 5,0 / 6,0). Đổi đường kính ở đây thì đổi cả [drill_set], lệch là planner báo lỗi.
 
 max_drill_rpm: 1400          # tốc độ khoan tối đa cho phép (v/ph); mọi giá trị n bên dưới bị chặn ở mức này
 depth_mm: [5.0, 12.0]        # độ sâu chọn được: tính từ lúc đầu mũi chạm mặt phôi (quãng đầu mũi đi xuống)
@@ -8,28 +9,30 @@ stock_thickness_mm: 15.0     # độ dày phôi, chung cho cả 4 vật liệu
 min_floor_mm: 2.0            # đáy lỗ (đầu mũi) phải cách mặt gá ít nhất chừng này
 
 # Gá G1..G4 luôn xếp TĂNG DẦN đường kính. icon = biểu tượng chọn mũi trên GUI.
-# protrusion_mm = chiều dài mũi nhô ra khỏi mặt kẹp (người dùng đo 2026-12-22: 4 / 4,5 / 5 / 5,5 cm).
+# protrusion_mm = chiều dài mũi nhô ra tính từ mặt đai ốc ER11-A (mũi kẹp hết phần chuôi trơn trong collet ER11).
+# 2026-12-24, theo yêu cầu: bộ mới 3,0 / 3,5 / 5,0 / 6,0 mm, nhô 43 / 50 / 65 / 72 mm (bộ cũ 3,0 / 3,5 / 4,0 / 5,0, nhô 40..55).
 bits:
-  - {slot: 1, diameter_mm: 3.0, icon: circle,   protrusion_mm: 40.0}
-  - {slot: 2, diameter_mm: 3.5, icon: square,   protrusion_mm: 45.0}
-  - {slot: 3, diameter_mm: 4.0, icon: triangle, protrusion_mm: 50.0}
-  - {slot: 4, diameter_mm: 5.0, icon: star,     protrusion_mm: 55.0}
+  - {slot: 1, diameter_mm: 3.0, icon: circle,   protrusion_mm: 43.0}
+  - {slot: 2, diameter_mm: 3.5, icon: square,   protrusion_mm: 50.0}
+  - {slot: 3, diameter_mm: 5.0, icon: triangle, protrusion_mm: 65.0}
+  - {slot: 4, diameter_mm: 6.0, icon: star,     protrusion_mm: 72.0}
 
 # Mỗi vật liệu: một tốc độ ăn dao F (mm/phút) cho cả 4 mũi; n (v/ph) theo đường kính mũi.
+# n cho mũi 6,0 mm là SUY LUẬN (2026-12-24): giữ tốc độ cắt như mũi 5,0 (n x d không đổi) -> n6 = n5 x 5 / 6. Chưa thử cắt.
 materials:
   plywood:
     name: Ván ép
     feed_mm_min: 70
-    rpm: {3.0: 935, 3.5: 800, 4.0: 700, 5.0: 560}
+    rpm: {3.0: 935, 3.5: 800, 5.0: 560, 6.0: 467}
   bakelite:
     name: Bakelite
     feed_mm_min: 32
-    rpm: {3.0: 855, 3.5: 730, 4.0: 640, 5.0: 510}
+    rpm: {3.0: 855, 3.5: 730, 5.0: 510, 6.0: 425}
   pom:
     name: POM
     feed_mm_min: 80
-    rpm: {3.0: 1065, 3.5: 915, 4.0: 800, 5.0: 640}
+    rpm: {3.0: 1065, 3.5: 915, 5.0: 640, 6.0: 533}
   pvc_foam:
     name: PVC foam
     feed_mm_min: 140
-    rpm: {3.0: 1240, 3.5: 1065, 4.0: 930, 5.0: 745}
+    rpm: {3.0: 1240, 3.5: 1065, 5.0: 745, 6.0: 621}

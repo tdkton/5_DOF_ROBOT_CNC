@@ -23,17 +23,18 @@ from qtpy import QtCore, QtWidgets
 from dataclasses import replace as dc_replace
 
 from robot import camera_check as cam, planner as pl, tool_change as tc, tool_cycle as tcy, tool_rack, work_area, yaml_cfg
-from robot import vision_log as vlog, vision_tool as vtool
+from robot import path_phase, vision_log as vlog, vision_tool as vtool
 from robot.kinematics import Robot
 
+from .view_bar import PHASE_STYLE, PLAN_OPACITY, dwell_points, phase_mesh
 from .widgets import collapsible
 
 OVERRIDE = 0.35                      # co dinh (2026-12-22 nang 0.25 -> 0.35 theo yeu cau)
 CLEAR_WARN = 50.0                    # mm, nguong canh bao khe ho robot - camera (nguoi dung dat 2026-11-29)
 SPEEDS = [0.5, 1, 2, 5, 10]
 COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6']        # G1..G4
-SPIN_TXT = {0: ('Spindle: dừng', '#64748b'), -1: ('Spindle: quay NGƯỢC (nhả dao)', '#b91c1c'),
-            1: ('Spindle: quay THUẬN (nạp dao)', '#15803d'),
+SPIN_TXT = {0: ('Spindle: dừng', '#64748b'), -1: ('Spindle: quay NGƯỢC (nhả mũi khoan)', '#b91c1c'),
+            1: ('Spindle: quay THUẬN (nạp mũi khoan)', '#15803d'),
             2: ('Spindle: KHOAN (tốc độ theo đường kính, config.yaml)', '#7c3aed'),
             3: ('Spindle: CĂN GÓC lục giác (dừng ở bội số 360°)', '#0369a1')}      # chi hien thi trang thai, chua dieu khien quay that
 DRILL_HOLES = [(150.0, 350.0), (-200.0, 340.0)]      # lo khoan thu (cung 2 lo mac dinh cua plc_link/ptp_list / planner CLI)
@@ -63,7 +64,7 @@ class Operate(QtCore.QObject):
 
     # ------------------------------------------------------------------ giao dien ----
     def build(self):
-        box = QtWidgets.QGroupBox('④ VẬN HÀNH – THAY KHOAN (mô phỏng, không nối PLC)')
+        box = QtWidgets.QGroupBox('THAY KHOAN (mô phỏng, không nối PLC)')
         box.setStyleSheet('QGroupBox { border: 2px solid #0f766e; border-radius: 4px; margin-top: 8px; font-weight: bold; '
                           'color: #0f766e } QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 3px }')
         g = QtWidgets.QGridLayout(box)
@@ -80,7 +81,7 @@ class Operate(QtCore.QObject):
         self.cb_mode.addItem('PTP (xuống / lên lỗ thẳng đứng)')
         self.cb_mode.addItem('Đường thẳng toàn bộ (linear)')
         self.cb_old = QtWidgets.QComboBox()
-        self.cb_old.addItem('Trống (chưa gắn dao)', -1)
+        self.cb_old.addItem('Trống (chưa gắn mũi khoan)', -1)
         self.cb_new = QtWidgets.QComboBox()
         for k in range(4):
             self.cb_old.addItem(f'G{k + 1}', k)
@@ -99,18 +100,18 @@ class Operate(QtCore.QObject):
         self.sp_cho = spin(40.0, 25.0, 120.0)
         self.sp_gap = spin(20.0, 0.0, 40.0)
         self.sp_dwell = spin(2.0, 0.0, 10.0, 0.5, 1, ' s')
-        self.chk_change = QtWidgets.QCheckBox('Thay khoan (nhả dao cũ, nạp dao mới)')
+        self.chk_change = QtWidgets.QCheckBox('Thay khoan (nhả mũi khoan cũ, nạp mũi khoan mới)')
         self.chk_change.setChecked(True)
         self.chk_change.toggled.connect(lambda on: self.cb_new.setEnabled(on))
         self.chk_cam = QtWidgets.QCheckBox('Camera kiểm tra mũi khoan tại mỗi điểm dừng (trước / sau nhả, trước / sau nạp)')
         self.chk_cam.setChecked(True)
-        self.chk_vis = QtWidgets.QCheckBox('Nhận dạng ảnh: camera mô phỏng đo đường kính mũi (2,0 / 2,5 / 3,0 / 3,5 mm) và lỗ có dao')
+        self.chk_vis = QtWidgets.QCheckBox('Nhận dạng ảnh: camera mô phỏng đo đường kính mũi (' + ' / '.join(f'{d:.1f}'.replace('.', ',') for d in vtool.load_diameters()) + ' mm) và lỗ có mũi khoan')
         self.chk_vis.setChecked(True)
         self.chk_vis.setToolTip('Vẽ ảnh camera 1 ở mỗi điểm dừng rồi đo bằng xử lý ảnh (robot/vision_tool.py) thay cho so sánh trạng thái giả. '
                                 'Lưu ảnh + nhật ký vào PC_Code/logs/, hiện ở tab CAMERA. Ảnh là ảnh vẽ, thông số camera là giả định.')
         self.chk_dims = QtWidgets.QCheckBox('Hiển thị kích thước camera (cột, tia xuống bàn, tới gá)')
         self.chk_dims.setToolTip('Tùy chọn (mặc định tắt): chiều cao cột, tia thẳng từ tâm camera xuống mặt bàn, '
-                                 'khoảng cách ngang từ tâm camera tới tâm gá dao. Chỉ ở khung 3D.')
+                                 'khoảng cách ngang từ tâm camera tới tâm gá khoan. Chỉ ở khung 3D.')
         self.chk_dims.setStyleSheet(small)
         self.chk_dims.toggled.connect(self.win.set_cam_dims)
         self.chk_fov = QtWidgets.QCheckBox('Hiển thị tầm nhìn camera (hình chóp + trục quang)')
@@ -135,15 +136,15 @@ class Operate(QtCore.QObject):
         self.chk_yaml = QtWidgets.QCheckBox('Quy trình nạp / thả theo config.yaml (căn góc → ép → xoay N vòng → nâng)')
         self.chk_yaml.setChecked(True)
         self.chk_yaml.setToolTip('Bật: dùng [tool_change] trong PC_Code/config.yaml (cách mặt gá, ép xuống, số vòng, nâng lên...). Tắt: kiểu cũ (độ cao cắm ở trên).')
-        self.chk_drill = QtWidgets.QCheckBox('Khoan thử 2 lỗ sau khi nạp (tốc độ + ăn dao theo [drilling] config.yaml)')
+        self.chk_drill = QtWidgets.QCheckBox('Khoan thử 2 lỗ sau khi nạp (tốc độ + tiến khoan theo [drilling] config.yaml)')
         self.chk_drill.setChecked(True)
-        self.chk_return = QtWidgets.QCheckBox('Trả dao về đúng lỗ sau khi khoan (nhả: căn góc → ép → xoay ngược → nâng)')
+        self.chk_return = QtWidgets.QCheckBox('Trả mũi khoan về đúng lỗ sau khi khoan (nhả: căn góc → ép → xoay ngược → nâng)')
         self.chk_return.setChecked(True)
         self.cb_dia = QtWidgets.QComboBox()                              # chi hien thi: luon = mui cua "Dao can nap" ([drill_set] = drill_materials.yaml)
         for k, dia in enumerate(vtool.load_diameters()):
             self.cb_dia.addItem(f'G{k + 1}: {dia:g} mm', dia)
         self.cb_dia.setEnabled(False)
-        self.cb_dia.setToolTip('Khoan thử dùng mũi đang gắn (dao vừa nạp): đường kính + chiều dài nhô ra theo drill_materials.yaml')
+        self.cb_dia.setToolTip('Khoan thử dùng mũi đang gắn (mũi khoan vừa nạp): đường kính + chiều dài nhô ra theo drill_materials.yaml')
         self.cb_new.currentIndexChanged.connect(lambda _i: self.cb_dia.setCurrentIndex(max(self.cb_new.currentData(), 0)))
         self.cb_dia.setCurrentIndex(max(self.cb_new.currentData(), 0))
         for x in (self.chk_yaml, self.chk_drill, self.chk_return):
@@ -160,7 +161,7 @@ class Operate(QtCore.QObject):
         self.lbl_warn.hide()
 
         r = 0
-        for text, w in (('Kiểu di chuyển', self.cb_mode), ('Dao đang gắn (dao đem kiểm nếu không thay)', self.cb_old), ('Dao cần nạp', self.cb_new),
+        for text, w in (('Kiểu di chuyển', self.cb_mode), ('Mũi khoan đang gắn (mũi khoan đem kiểm nếu không thay)', self.cb_old), ('Mũi khoan cần nạp', self.cb_new),
                         ('Độ cao chờ trên mặt gá', self.sp_cho), ('Độ cao cắm (gap)', self.sp_gap),
                         ('Thời gian quay nhả / nạp', self.sp_dwell),
                         ('Thời gian camera chụp mỗi điểm', self.sp_cdw), ('Giả lập lỗi (thử camera)', self.cb_fault),
@@ -250,10 +251,10 @@ class Operate(QtCore.QObject):
             self._fail('Chọn ít nhất một việc: thay khoan và / hoặc kiểm tra mũi khoan bằng camera.')
             return
         if not change and old < 0:
-            self._fail('Chỉ kiểm camera mà không thay khoan: cần chọn "Dao đang gắn" là G1..G4 (spindle trống thì không có gì để kiểm).')
+            self._fail('Chỉ kiểm camera mà không thay khoan: cần chọn "Mũi khoan đang gắn" là G1..G4 (spindle trống thì không có gì để kiểm).')
             return
         if change and old == new:
-            self._fail('Dao đang gắn và dao cần nạp trùng nhau: chọn hai ô khác nhau.')
+            self._fail('Mũi khoan đang gắn và mũi khoan cần nạp trùng nhau: chọn hai ô khác nhau.')
             return
         line = self.cb_mode.currentIndex() == 1
         try:
@@ -343,23 +344,26 @@ class Operate(QtCore.QObject):
             cols['occ'].append(np.full(n, sum(1 << k for k in occ_)))
 
         spin_ref = [0]                                                   # trang thai spindle hien thi khi robot dang chay (0 dung, 2 khoan)
+        step_phase = []                                                  # giai doan cua tung buoc (to mau duong di, robot/path_phase)
 
-        def add_move(m, camflag=False):
+        def add_move(m, camflag=False, phase=None):
             nonlocal q, t_off
             moves.append(m)
             steps.append((m.name, spin_ref[0], m.T, camflag))
+            step_phase.append(phase or path_phase.classify(m.name, m.kind))
             push(m.tr.t, m.tr.q, spin_ref[0], held, occ, len(steps) - 1)
             t_off = cols['t'][-1][-1]
             q = m.tr.q[-1]
             return m
 
-        def go(kind, p, name):
-            return add_move(P.line(q, p, name) if kind == 'line' else P.ptp(q, p, name))
+        def go(kind, p, name, phase=None):
+            return add_move(P.line(q, p, name) if kind == 'line' else P.ptp(q, p, name), phase=phase)
 
         def dwell(name, spin, held_before, held_after, occ_before, occ_after, dt=None, camflag=False):
             nonlocal t_off
             dt = max(cc.dwell if dt is None else dt, 0.0)
             steps.append((name, spin, dt, camflag))
+            step_phase.append('dwell')
             n = max(int(dt / 0.02), 1) + 1
             tt = np.linspace(0.0, dt, n)
             qq = np.tile(q, (n, 1))
@@ -371,19 +375,21 @@ class Operate(QtCore.QObject):
         yc = yaml_cfg.load()
         ty = yc.tool_change
         use_y = self.chk_yaml.isChecked()
+        spin_rpm = {0: 0.0, 3: float(yc.spindle.align_rpm),                 # ma spindle -> v/ph lenh (cot Spindle tab Tinh toan)
+                    1: float(ty.rpm) if use_y else None, -1: float(ty.rpm) if use_y else None, 2: None}
 
         def descend(k):
             """xuong lo k tu diem cho: kieu config.yaml (vi tri cho -> can goc -> ep) hoac kieu cu (cam)."""
             if not use_y:
-                go('line', cam_in[k], f'Xuống lỗ G{k + 1}')
+                go('line', cam_in[k], f'Xuống lỗ G{k + 1}', 'tool')
                 return
             Pk = tcy.hole_points(k, rc, ty)
             if Pk['app'][2] < cho[k][2] - 1e-6:
-                go('line', Pk['app'], f'G{k + 1}: xuống vị trí chờ (+{ty.approach_mm:g} mm trên mặt gá)')
+                go('line', Pk['app'], f'G{k + 1}: xuống vị trí chờ (+{ty.approach_mm:g} mm trên mặt gá)', 'tool')
             if ty.align_before_descent:
                 dwell(f'G{k + 1}: căn góc lục giác (spindle dừng ở bội số {yc.spindle.index_deg:g}°)', 3, held, held, occ, occ,
                       dt=min(60.0 / max(yc.spindle.align_rpm, 1.0), 3.0))
-            go('line', Pk['press'], f'G{k + 1}: hạ ép {ty.press_mm:g} mm dưới mặt gá (lò xo)')
+            go('line', Pk['press'], f'G{k + 1}: hạ ép {ty.press_mm:g} mm dưới mặt gá (lò xo)', 'tool')
             if ty.dwell_after_press_s > 0:
                 dwell(f'G{k + 1}: chờ lò xo ổn định', 0, held, held, occ, occ, dt=ty.dwell_after_press_s)
 
@@ -396,16 +402,17 @@ class Operate(QtCore.QObject):
         def ascend(k):
             if use_y:
                 lift = tcy.hole_points(k, rc, ty)['lift']
-                go('line', lift, f'G{k + 1}: nâng lên (+{ty.lift_mm:g} mm trên mặt gá)')
+                go('line', lift, f'G{k + 1}: nâng lên (+{ty.lift_mm:g} mm trên mặt gá)', 'tool')
                 if cho[k][2] - lift[2] <= 0.5:                           # da o hoac cao hon diem cho: khong ha xuong lai
                     return
-            go('line', cho[k], f'Lên khỏi G{k + 1}')
+            go('line', cho[k], f'Lên khỏi G{k + 1}', 'tool')
 
         def drill_phase():
             nonlocal t_off
             bit = vtool.tool_bit(held)                                   # mui dang gan (held = dao vua nap)
             dia = bit.diameter_mm
             rpm, feed = yc.drill_params(dia)
+            spin_rpm[2] = float(rpm)
             wa = work_area.load_cfg()
             z_eef = wa.fixture_h + bit.protrusion_mm                     # planner dieu khien EEF = mat kep: cong phan mui nho ra
             plan0 = P.plan
@@ -439,7 +446,7 @@ class Operate(QtCore.QObject):
                 vlog_.event('camera1_shot', image=vlog.annotate_tool(obs.image, tv.cam, cho[k], obs, title, tv.diameters), stage=stage, k=k,
                             diameter_mm=obs.bit.diameter_mm, seen_held=seen, seen_occ=sorted(obs.seen_occ), summary=vis_txt)
             if seen == -2:
-                bad = [('vision_unsure', f'đường kính đo {obs.bit.diameter_mm:.2f} mm không khớp rõ với dao nào (tin cậy {obs.confidence:.2f})')]
+                bad = [('vision_unsure', f'đường kính đo {obs.bit.diameter_mm:.2f} mm không khớp rõ với mũi khoan nào (tin cậy {obs.confidence:.2f})')]
             else:
                 bad = cam.compare_state(e_held, e_occ, seen, seen_occ, k)
             ok_view, ah, av = cam.tool_visibility(camc, cho[k])
@@ -459,10 +466,10 @@ class Operate(QtCore.QObject):
                         checkpoint('pre_release', old)
                     descend(old)
                     if fault == 'release_fail':                          # nha khong ra: dao con tren spindle, lo van trong
-                        dwell(turn_name(f'Quay NGƯỢC nhả dao vào G{old + 1}', 'unload'), -1, old, old, occ, occ, dt=turn_dt('unload'))
+                        dwell(turn_name(f'Quay NGƯỢC nhả mũi khoan vào G{old + 1}', 'unload'), -1, old, old, occ, occ, dt=turn_dt('unload'))
                     else:
                         occ_after = occ | {old}
-                        dwell(turn_name(f'Quay NGƯỢC nhả dao vào G{old + 1}', 'unload'), -1, old, -1, occ, occ_after, dt=turn_dt('unload'))
+                        dwell(turn_name(f'Quay NGƯỢC nhả mũi khoan vào G{old + 1}', 'unload'), -1, old, -1, occ, occ_after, dt=turn_dt('unload'))
                         held, occ = -1, occ_after
                     ascend(old)
                     e_held, e_occ = -1, e_occ | {old}
@@ -475,10 +482,10 @@ class Operate(QtCore.QObject):
                     checkpoint('pre_load', new)
                 descend(new)
                 if fault == 'load_fail':                                 # nap khong vao: spindle van trong, lo van co dao
-                    dwell(turn_name(f'Quay THUẬN nạp dao G{new + 1}', 'load'), 1, -1, -1, occ, occ, dt=turn_dt('load'))
+                    dwell(turn_name(f'Quay THUẬN nạp mũi khoan G{new + 1}', 'load'), 1, -1, -1, occ, occ, dt=turn_dt('load'))
                 else:
                     occ_after = occ - {new}
-                    dwell(turn_name(f'Quay THUẬN nạp dao G{new + 1}', 'load'), 1, -1, new, occ, occ_after, dt=turn_dt('load'))
+                    dwell(turn_name(f'Quay THUẬN nạp mũi khoan G{new + 1}', 'load'), 1, -1, new, occ, occ_after, dt=turn_dt('load'))
                     held, occ = new, occ_after
                 ascend(new)
                 e_held, e_occ = new, e_occ - {new}
@@ -487,10 +494,10 @@ class Operate(QtCore.QObject):
                 if fault in ('none',) and held == new and self.chk_drill.isChecked():       # khoan thu, roi (tuy chon) tra dao ve lo
                     drill_phase()
                     if self.chk_return.isChecked():
-                        go(mv, cho[new], f'Về chờ G{new + 1} để trả dao')
+                        go(mv, cho[new], f'Về chờ G{new + 1} để trả mũi khoan')
                         descend(new)
                         occ_after = occ | {new}
-                        dwell(turn_name(f'Quay NGƯỢC nhả dao vào G{new + 1}', 'unload'), -1, new, -1, occ, occ_after, dt=turn_dt('unload'))
+                        dwell(turn_name(f'Quay NGƯỢC nhả mũi khoan vào G{new + 1}', 'unload'), -1, new, -1, occ, occ_after, dt=turn_dt('unload'))
                         held, occ = -1, occ_after
                         ascend(new)
                         e_held, e_occ = -1, e_occ | {new}
@@ -499,9 +506,9 @@ class Operate(QtCore.QObject):
                 checkpoint('single', old)
             if self.chk_home.isChecked():
                 if line:
-                    add_move(P.line(q, home_tip, 'Về home (thẳng)'))
+                    add_move(P.line(q, home_tip, 'Về home (thẳng)'), phase='home')
                 else:
-                    add_move(P.ptp_q(q, home_q, 'Về home (PTP)', vibration=False))
+                    add_move(P.ptp_q(q, home_q, 'Về home (PTP)', vibration=False), phase='home')
         except _Stop as s_:
             stop = s_.args[0]
 
@@ -538,12 +545,12 @@ class Operate(QtCore.QObject):
         D = dict(t=t, q=qa, step=np.concatenate(cols['step']), spin=np.concatenate(cols['spin']),
                  held=np.concatenate(cols['held']), occ=np.concatenate(cols['occ']), steps=steps, T=float(t[-1]),
                  mouths=mouths, problems=[f'{m.name}: {", ".join(m.problems)}' for m in moves if m.problems], line=line,
-                 cam_warn=cam_warn, fault=stop, checks=checks)
+                 cam_warn=cam_warn, fault=stop, checks=checks, spin_rpm=spin_rpm, step_phase=step_phase)
         D['tip'] = P.tip_path(qa[::5])
         what = ' + '.join(x for x, on in (('thay khoan', change), ('camera kiểm tra từng điểm dừng', camchk)) if on)
         lines = [f'Việc: {what} · kiểu: {"đường thẳng toàn bộ" if line else "PTP, xuống/lên thẳng"} · override {OVERRIDE:g} · '
                  f'chờ +{cc.h_cho:g} mm, cắm +{cc.gap:g} mm trên mặt gá',
-                 f'Dao đang gắn: {"trống" if old < 0 else f"G{old + 1}"}' + (f' → nạp: G{new + 1}' if change else '')
+                 f'Mũi khoan đang gắn: {"trống" if old < 0 else f"G{old + 1}"}' + (f' → nạp: G{new + 1}' if change else '')
                  + f' · tổng ~{D["T"]:.1f} s' + (f' · lỗi giả lập: {self.cb_fault.currentText()}' if fault != 'none' else '')
                  + (' · DỪNG do camera báo sai' if stop else ''), *cam_txt, '']
         tt = 0.0
@@ -556,7 +563,8 @@ class Operate(QtCore.QObject):
     # ------------------------------------------------------------------ 3D ----
     def _clear_actors(self):
         pl_ = self.win.plotter
-        for name in ['op_path', 'op_held'] + [f'op_slot{k}' for k in range(4)]:
+        self.win.paths.unregister('operate')
+        for name in ['op_path', 'op_dwell', 'op_held'] + [f'op_slot{k}' for k in range(4)]:
             try:
                 pl_.remove_actor(name, render=False)
             except Exception:                                  # noqa: BLE001
@@ -569,13 +577,22 @@ class Operate(QtCore.QObject):
         pl_ = w.plotter
         pl_.subplot(0)
         tip = w.cfg.from_world(D['tip'])
-        a = pl_.add_mesh(pv.lines_from_points(tip), name='op_path', color='#0f766e', line_width=4, pickable=False,
-                         reset_camera=False)
-        self.actors.append(a)
-        for idx in (1, 2, 3):
-            pl_.subplot(idx)
-            pl_.add_actor(a, reset_camera=False)
-        pl_.subplot(0)
+        sp = D.get('step_phase') or []
+        ph = [sp[s] if s < len(sp) else 'line' for s in D['step'][::5]][:len(tip)]   # cung buoc lay mau voi D['tip']
+        paths = [('op_path', phase_mesh(tip, ph), dict(scalars='rgb', rgb=True, preference='cell', line_width=4,
+                                                       opacity=PLAN_OPACITY)),
+                 ('op_dwell', dwell_points(tip, ph), dict(color=PHASE_STYLE['dwell'][1], point_size=11,
+                                                          render_points_as_spheres=True))]
+        for name, mesh, kw in paths:
+            if mesh is None:
+                continue
+            a = pl_.add_mesh(mesh, name=name, pickable=False, reset_camera=False, **kw)
+            self.actors.append(a)
+            for idx in (1, 2, 3):
+                pl_.subplot(idx)
+                pl_.add_actor(a, reset_camera=False)
+            pl_.subplot(0)
+        w.paths.register('operate', self.actors, set(ph))
         for k in range(4):                                     # dao nam trong tung lo
             c = w.cfg.from_world(D['mouths'][k] + np.array([0.0, 0.0, TOOL_DZ]))
             cyl = pv.Cylinder(center=c, direction=(0, 0, 1), radius=TOOL_R, height=TOOL_H)
@@ -600,9 +617,9 @@ class Operate(QtCore.QObject):
 
     def _slots_text(self, held, occ):
         s = '&nbsp;'.join(f'<span style="color:{COLORS[k]}">{"●" if occ >> k & 1 else "○"}</span> G{k + 1}' for k in range(4))
-        self.lbl_slots.setText('Lỗ trên gá (● có dao, ○ trống): ' + s)
+        self.lbl_slots.setText('Lỗ trên gá (● có mũi khoan, ○ trống): ' + s)
         h = f'<span style="color:{COLORS[held]}">●</span> G{held + 1}' if held >= 0 else 'trống'
-        self.lbl_held.setText(f'Dao trên spindle: {h}')
+        self.lbl_held.setText(f'Mũi khoan trên spindle: {h}')
 
     # ------------------------------------------------------------------ phat ----
     def _show(self, j):
@@ -623,6 +640,9 @@ class Operate(QtCore.QObject):
             self.held_actor.SetUserMatrix(vm)
         self._apply_state(held, occ)
         self._spin_status(sp)
+        dp = getattr(w, 'drivep', None)
+        if dp is not None:
+            dp.set_spindle(D.get('spin_rpm', {}).get(sp), forward=sp != -1, src='Thay khoan (mô phỏng)')
         stp = D['steps'][int(D['step'][j])]
         j_step = int(D['step'][j])
         self._cam_status(bool(stp[3]), stp[0].startswith('Camera kiểm tra'),
@@ -668,8 +688,7 @@ class Operate(QtCore.QObject):
         self._release_others()
         t = self.D['t']
         j0 = self.sl.value() if self.sl.value() < len(t) - 1 else 0
-        self.win.cb_trail.setChecked(True)
-        self.win._clear_trail()
+        self.win.start_trail()
         self.play = dict(t0=time.perf_counter(), ts=t[j0])
         self.b_play.setText('■ Dừng')
         self.timer.start(33)

@@ -86,12 +86,59 @@ def solve_extrinsics(pairs, K, dist, W, H, cc=None, plate_z=None):
         if hold and h2['rms'] < rep['holdout_mm']['rms']:
             m, rep['affine'], rep['holdout_mm_no_affine'], rep['holdout_mm'] = m2, True, rep['holdout_mm'], h2
             rep['fit_mm'] = err_mm(inl, m)
+    # ---- mo hinh PHANG (homography mat ga + thi sai theo tam camera): so sanh, chon mo hinh kiem tra tot hon
+    rep['model'] = 'pose'
+    try:
+        mp, rp = _plane_model(uv, P, fit, hold, K, dist, W, H, pz, m, cc, err_mm)
+    except ValueError as e:
+        rep['plane_error'] = str(e)
+        mp = None
+    if mp is not None:
+        key = 'holdout_mm' if hold else 'fit_mm'
+        rep['pose'] = {k: rep[k] for k in ('fit', 'outliers', 'reproj_px', 'fit_mm', 'holdout_mm', 'affine')}
+        rep['plane'] = rp
+        if rp[key]['max'] < rep['pose'][key]['max']:
+            m = mp
+            rep.update(rp, model='plane')
     worst = (rep['holdout_mm'] or rep['fit_mm'])['max']
     rep['pass'] = bool(worst <= cc.max_error_mm)
     rep['plate_z'] = pz
     rep['mm_per_px'] = m.mm_per_px(pz)
     m.info = dict(rep, pairs=pairs)
     return m, rep
+
+
+PLANE_RANSAC_MM = 3.0      # mo hinh phang: diem cham lech hon chung nay (mm) bi loai khi tinh
+
+
+def _plane_model(uv, P, fit, hold, K, dist, W, H, pz, pose, cc, err_mm):
+    """Homography: toa do chuan hoa (khu meo) -> xy robot (mat cham), RANSAC theo mm roi binh phuong toi thieu tren diem tot.
+    Tam camera Cpar cho thi sai: lay tu nghiem PnP; neu nghiem cho camera DUOI mat (he truc robot bi guong so voi camera)
+    thi giai lai voi x dao dau roi dao lai (vi tri tam khong phu thuoc chieu truc). -> (CameraModel, bao cao)."""
+    import cv2
+    n = cv2.undistortPoints(uv.reshape(-1, 1, 2), K, dist).reshape(-1, 2)
+    Hr, msk = cv2.findHomography(n[fit], P[fit, :2], cv2.RANSAC, PLANE_RANSAC_MM)
+    if Hr is None or msk is None or int(msk.sum()) < 6:
+        raise ValueError('homography: qua it diem tot')
+    inl = [fit[i] for i in np.flatnonzero(msk.ravel())]
+    Hp = cv2.findHomography(n[inl], P[inl, :2], 0)[0]
+    mirror = False
+    C = pose.center
+    if C[2] <= pz + 50.0:                                      # nghiem camera nhin LEN: giai lai trong he x guong
+        Q = P[inl] * np.array([-1.0, 1.0, 1.0])
+        ok, rv, tv = cv2.solvePnP(Q.reshape(-1, 1, 3), uv[inl].reshape(-1, 1, 2), K, dist, flags=cv2.SOLVEPNP_SQPNP)
+        rv, tv = cv2.solvePnPRefineLM(Q.reshape(-1, 1, 3), uv[inl].reshape(-1, 1, 2), K, dist, rv, tv)
+        Cm = -cv2.Rodrigues(rv)[0].T @ tv.ravel()
+        if not ok or Cm[2] <= pz + 50.0:
+            raise ValueError('khong tim duoc tam camera phia tren mat ga')
+        C, mirror = np.array([-Cm[0], Cm[1], Cm[2]]), True
+    mp = CameraModel(K, dist, pose.R, pose.t, W, H, plate_z=pz, source='calib', trim=pose.trim, Hp=Hp, Cpar=C)
+    rp = dict(fit=inl, outliers=[i for i in fit if i not in inl], affine=False, mirror=mirror,
+              cam_center=[float(v) for v in C], cam_height_mm=float(C[2] - pz))
+    rp['reproj_px'] = float(np.sqrt(np.nanmean(np.sum((mp.project(P[inl]) - uv[inl]) ** 2, 1))))
+    rp['fit_mm'] = err_mm(inl, mp)
+    rp['holdout_mm'] = err_mm(hold, mp)
+    return mp, rp
 
 
 def drift_reference(model, img, cc=None):

@@ -1,7 +1,7 @@
 """Chay THU (GIA LAP, KHONG noi PLC that) mot chu trinh day du: home -> NAP mui khoan -> KHOAN -> dung + can goc -> THAO mui -> ve home.
 
-    python tools\\demo_tool_cycle.py                  # lo G1, 2 lo khoan, duong kinh 2.5 mm
-    python tools\\demo_tool_cycle.py --slot 3 --dia 3 --holes 150,350 --holes=-200,340
+    python tools\\demo_tool_cycle.py                  # lo G1, 2 lo khoan, duong kinh = mui G1 (drill_materials.yaml)
+    python tools\\demo_tool_cycle.py --slot 3 --dia 5 --holes 150,350 --holes=-200,340
 
 Chuong trinh PLC chay la CHINH Mitsubishi_Code/st/*.st (PLC gia lap + QD75D4 / QD75MH4 gia lap). Ket qua = kiem logic + hinh hoc,
 KHONG phai thu tren servo that. Moi so lay tu config.yaml (docs/23).
@@ -32,11 +32,11 @@ def ang_err(sp_fake, off, upr=d.SP_UPR):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument('--slot', type=int, default=1, help='lo ga 1..4')
-    ap.add_argument('--dia', type=float, default=2.5, help='duong kinh mui khoan (mm) -> toc do quay + feed theo config.yaml')
+    ap.add_argument('--dia', type=float, default=None, help='duong kinh mui khoan (mm) -> toc do quay + feed theo config.yaml; mac dinh = mui cua ga --slot')
     ap.add_argument('--holes', action='append', metavar='X,Y')
     ap.add_argument('--ztop', type=float, default=100.0, help='mat phoi (mm) = [work_area] fixture_height_mm')
     ap.add_argument('--depth', type=float, default=8.0)
-    ap.add_argument('--override', type=float, default=0.25)
+    ap.add_argument('--override', type=float, default=0.35)
     ap.add_argument('--plan-only', action='store_true', help='chi lap + kiem, khong chay PLC gia lap')
     a = ap.parse_args(argv)
 
@@ -49,7 +49,7 @@ def main(argv=None):
     q0 = np.zeros(4)
 
     load = tcy.build_tool_cycle(planner, q0, k, 'load', cfg_y)
-    drill, q_d, prob_d = tcy.build_drill(planner, load.q_end, holes, a.ztop, a.depth, a.dia, cfg_y)
+    drill, q_d, prob_d = tcy.build_drill(planner, load.q_end, holes, a.ztop, a.depth, a.dia, cfg_y, slot=k)
     unload = tcy.build_tool_cycle(planner, q_d, k, 'unload', cfg_y)
     home = planner.ptp_q(unload.q_end, q0, 'V. PTP ve home', vibration=False)
     steps = load.steps + drill + unload.steps + [tcy.Step('move', home.name, move=home)]    # build_drill da co buoc dung spindle; can goc nam trong build_tool_cycle

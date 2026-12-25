@@ -1,7 +1,7 @@
 """Chay chuoi chuyen dong (PTP noi suy + duong thang + cho) qua PLC bang giao thuc lenh D320 (ladder PLC V2).
 
-    python plc_job.py --hole 150,350 --hole=-200,340 --override 0.2           # CHAY THU voi PLC gia lap (mac dinh, an toan)
-    python plc_job.py --hole 150,350 --override 0.1 --real              # PLC that (can ladder V2 da nap, robot o goc)
+    python plc_job.py --slot 1 --hole 150,350 --hole=-200,340 --override 0.2   # CHAY THU voi PLC gia lap (mac dinh, an toan)
+    python plc_job.py --slot 1 --hole 150,350 --override 0.1 --real      # PLC that (can ladder V2 da nap, robot o goc)
 
 Moi chuyen dong: quy dao -> doan (truc chuan, Pr.20 = 1) -> kiem tra -> nap -> kiem vi tri dau -> chay -> doi xong ->
 so xung cuoi voi ke hoach. Giao thuc: PC ghi [D320 ma lenh, D321 so thu tu], PLC chap nhan / tu choi co ly do
@@ -20,6 +20,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "Shared"))              # qd75_defs.py
 import qd75_defs as d                                   # noqa: E402
 import qd75_trajectory as qt                            # noqa: E402
+import run_confirm as rc                                # noqa: E402  (cau hoi 'yes' dung chung)
 
 
 class Rejected(RuntimeError):
@@ -53,7 +54,9 @@ def udp_feed(port=FEED_PORT):
     def feed(st):
         try:
             sk.sendto(json.dumps(dict(pos=[int(x) for x in st["pos"]], state=int(st["state"]), seg=int(st["seg"]),
-                                      err=[int(x) for x in st["err"]])).encode(), ("127.0.0.1", port))
+                                      err=[int(x) for x in st["err"]],
+                                      sys=int(st["sys"]) if st.get("sys") is not None else None)).encode(),
+                      ("127.0.0.1", port))                  # sys = D325: den GOC tren GUI khi tien trinh giu ket noi MC
         except OSError:
             pass
     return feed
@@ -257,7 +260,9 @@ def main():
     ap = argparse.ArgumentParser(description="Chay chu ky khoan / chuyen dong qua PLC V2")
     ap.add_argument("--hole", action="append", default=[], metavar="X,Y", help="lo khoan x,y (mm, he the gioi); lap lai cho nhieu lo, vd --hole 150,350 --hole=-200,340")
     ap.add_argument("--demo", choices=["ptp", "line"], help="quy dao mau thay cho --holes")
-    ap.add_argument("--ztop", type=float, default=50.0)
+    ap.add_argument("--ztop", type=float, default=50.0, help="mat phoi = cao do DAU MUI (mm); planner cong protrusion_mm cua mui --slot")
+    ap.add_argument("--slot", type=int, choices=[1, 2, 3, 4],
+                    help="ga cua mui dang gan G1..G4 (BAT BUOC khi --hole): lay chieu dai mui nho ra khoi mat kep tu drill_materials.yaml")
     ap.add_argument("--depth", type=float, default=8.0)
     ap.add_argument("--override", type=float, default=0.2)
     ap.add_argument("--real", action="store_true", help="noi PLC THAT (mac dinh: PLC gia lap)")
@@ -275,11 +280,17 @@ def main():
         tr = qt.demo_trajectory(a.demo, a.override)
         moves, q0 = [pl.Move(f"demo {a.demo}", "demo", tr)], tr.q[0]
     else:
+        if a.slot is None:
+            sys.exit("Khoan can --slot 1..4 (ga cua mui dang gan) de cong chieu dai mui nho ra (drill_materials.yaml); khong chay.")
+        from robot import vision_tool as vt
+        bit = vt.tool_bit(a.slot - 1)
+        z_eef = a.ztop + bit.protrusion_mm                            # planner dieu khien EEF = mat kep ER11
+        print(f"Mui G{a.slot}: {bit.diameter_mm:g} mm, nho {bit.protrusion_mm:g} mm -> z EEF tren mat phoi = {z_eef:g}")
         planner = pl.Planner(cfg, robot, override=a.override)
         moves, q = [], np.zeros(4)
         for i, h in enumerate(a.hole or ["150,350"], 1):
             x, y = (float(t) for t in h.split(","))
-            m, q = planner.hole(q, x, y, a.ztop, a.depth, i)
+            m, q = planner.hole(q, x, y, z_eef, a.depth, i)
             moves += m
         moves.append(planner.ptp_q(q, np.zeros(4), "V. PTP ve home", vibration=False))
         q0 = np.zeros(4)
@@ -292,11 +303,11 @@ def main():
         from plc_comm import QPlc
         with QPlc() as plc:
             link = Link(plc.plc, drive)
-            ok = a.confirm_home
-            if ok:
-                ok = input("Robot DANG O GOC (cac khop ve vi tri 0, mui dao o tren phoi)? Go XAC NHAN de tiep tuc: ").strip() == "XAC NHAN"
-                if not ok:
-                    sys.exit("Khong xac nhan - dung.")
+            ok = a.confirm_home                         # chi quyet dinh co gui CONFIRM; cau hoi 'yes' LUON co khi --real
+            if not rc.ask_yes(f"Chay THAT {len(moves)} chuyen dong. " + (
+                    "Se gui CONFIRM: robot DANG O GOC (cac khop ve vi tri 0, mui khoan o tren phoi)?" if ok else
+                    "Khong --confirm-home: PLC phai SAN SANG (D325 = 3) tu truoc. Tay canh nut dung khan?")):
+                sys.exit("Khong xac nhan - dung.")
             n, T = run_moves(link, moves, p0, confirm_home=ok)
     else:
         sys.path.insert(0, str(REPO / "PLC_Simulation"))              # PLC gia lap (chi dung o che do thu)

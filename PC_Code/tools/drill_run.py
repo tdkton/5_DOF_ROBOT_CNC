@@ -8,8 +8,8 @@ spindle n (v/ph, bang vat lieu, chan max_drill_rpm) -> moi lo: PTP tren lo, ha, 
 -> dung spindle. Het: tra mui ve ga (tru khi job.keep_tool) -> PTP ve home.
 Toa do z: planner dieu khien EEF = mat dau kep; EEF = dau mui + protrusion_mm (drill_materials.yaml). Xem robot/cam2/drill.py.
 
-An toan dung lai tools/tool_cycle_run.py: override_max (config.ini), --confirm-home bat buoc, chay thu PLC gia truoc, precheck PLC CHI DOC,
-cau XAC NHAN, STOP / Esc / stdin STOP -> dung spindle + 4 truc, KHONG tu ve home, KHONG nha D520.
+An toan dung lai tools/tool_cycle_run.py: override_max (config.ini), --confirm-home tuy chon (khong co: D325 = 3), chay thu PLC gia truoc, precheck PLC CHI DOC,
+cau 'yes', STOP / Esc / stdin STOP -> dung spindle + 4 truc, KHONG tu ve home, KHONG nha D520.
 CHUA CHAY TREN MAY THAT. d_tool toi mat kep va protrusion chua doi chieu tren may (cham thu 1 diem truoc khi khoan).
 """
 import argparse
@@ -46,7 +46,7 @@ def drill_group(planner, q, slot, pts, job, table, cfg_y, idx0=0):
                 problems.extend(f'{m.name}: {s}' for s in m.problems)
                 if i == idx0 + 1 and k == 0:          # chi quay spindle khi da o mat an toan tren lo dau tien (khong quay gan ga)
                     steps.append(tcy.Step('spindle', f'G{slot} (D{b.diameter_mm:g}): khoi dong spindle {rpm:g} v/ph, '
-                                          f'an dao {rows[0]["feed_mm_min"]:g} mm/ph', op='run', args=dict(rpm=rpm)))
+                                          f'an khoan {rows[0]["feed_mm_min"]:g} mm/ph', op='run', args=dict(rpm=rpm)))
                     steps.append(tcy.Step('wait', 'cho spindle dat toc do',
                                           move=pl.Move('cho spindle dat toc do', 'cho', wait=cfg_y.drilling.spin_up_s)))
         steps.append(tcy.Step('spindle', 'dung spindle', op='stop'))
@@ -161,7 +161,7 @@ def parse_args(argv=None):
     ap.add_argument('--override', type=float, default=0.35)
     ap.add_argument('--step', action='store_true', help='--real: cho Enter truoc moi buoc')
     ap.add_argument('--real', action='store_true', help='noi PLC THAT (mac dinh: chi gia lap)')
-    ap.add_argument('--confirm-home', action='store_true', help='--real (bat buoc): nguoi van hanh xac nhan robot dang o goc')
+    ap.add_argument('--confirm-home', action='store_true', help='--real: gui CONFIRM (nguoi van hanh xac nhan robot dang o goc); khong co: PLC phai SAN SANG (D325 = 3)')
     ap.add_argument('--preview', action='store_true', help='(luon ghi XEM TRUOC; giu de tuong thich)')
     ap.add_argument('--stdin-keys', action='store_true', help='--real: doc lenh tu stdin (GUI); dong trong = Enter, STOP = huy')
     ap.add_argument('--no-prerun', action='store_true', help='chi lap ke hoach, khong chay thu PLC gia (khong dung voi --real)')
@@ -177,7 +177,8 @@ def confirm_text(a, job, steps, cfg_y):
         f'Spindle luc dau: {"dang gan G%d" % job.held if job.held else "TRONG"}; cac lo ga chua dung mui G1..G4 tuong ung.',
         'd_tool toi mat kep + protrusion mui CHUA doi chieu tren may: da cham thu 1 diem chua?',
         'Spindle SE QUAY THAT. Tay canh nut dung khan, che chan, kinh bao ho.',
-        'Robot DANG O GOC (cac khop ve 0)? Go XAC NHAN de tiep tuc: '])
+        'Robot DANG O GOC (cac khop ve 0)? ' + ('Se gui CONFIRM (xac nhan goc).' if a.confirm_home
+                                               else 'PLC da SAN SANG (D325 = 3), khong gui CONFIRM.')])
 
 
 def main(argv=None):
@@ -191,8 +192,6 @@ def main(argv=None):
     ov_max = float(tier.get('override_max', 0.1))
     if a.real and a.override > ov_max + 1e-9:
         sys.exit(f'--real voi override {a.override:g} > {ov_max:g} (config.ini [safety_tier]). Khong co --allow-fast o tool nay.')
-    if a.real and not a.confirm_home:
-        sys.exit('--real can --confirm-home.')
     if a.real and a.no_prerun:
         sys.exit('--real khong dung duoc voi --no-prerun.')
     job = dr.Job.load(a.job)
@@ -231,7 +230,7 @@ def main(argv=None):
         return 1
     if not a.real:
         tcr.publish_sim(planner, cfg, drive, steps, trace, a, tier)
-        print('Chua noi PLC that. Muon chay that: them --real --confirm-home.')
+        print('Chua noi PLC that. Muon chay that: them --real (+ --confirm-home neu PLC chua xac nhan goc).')
         return 0
 
     import ptp_list
@@ -239,18 +238,19 @@ def main(argv=None):
     sim = ptp_list.simulate(drive, mv, log=lambda *x: None)
     ptp_list.publish_preview(planner, cfg, mv, [], sim, a, tier, real=True)
     import plc_job as pj
+    import run_confirm as rc
     from plc_comm import QPlc
     from spindle_link import Spindle
     import robot_reset as rr
     with QPlc() as plc:
-        s, bad = tcr.precheck(plc.plc)
+        s, bad = tcr.precheck(plc.plc, need_ready=not a.confirm_home)
         print('\n--- TRANG THAI PLC THAT (chi doc) ---\n' + rr.format_state(s))
         if bad:
             print('\nKHONG chay:')
             for b in bad:
                 print('  -', b)
             return 2
-        if input('\n' + confirm_text(a, job, steps, cfg_y)).strip() != 'XAC NHAN':
+        if not rc.ask_yes('\n' + confirm_text(a, job, steps, cfg_y)):
             print('Khong xac nhan - dung.')
             return 1
         link = pj.Link(plc.plc, drive)
@@ -260,7 +260,7 @@ def main(argv=None):
         sp = Spindle(link, cfg_y)
         print('>>> DANG CHAY THAT. Go STOP + Enter hoac Esc de HUY (dung spindle + robot, KHONG tu ve home). E-stop that van la cach dung chinh.')
         try:
-            tcr.prepare_session(link, sp, p0)
+            tcr.prepare_session(link, sp, p0, confirm=a.confirm_home)
         except BaseException as e:                            # noqa: BLE001
             print(f'LOI luc chuan bi ({type(e).__name__}: {e}): chua chay buoc nao.')
             return 3

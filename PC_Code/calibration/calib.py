@@ -10,7 +10,7 @@
   che_do:   confirm        : dung o TUNG DIEM W1..W4, cho lenh; cho phep nhich x+2 y-0.5 z-1, read, luu diem, can chinh
             no_confirm     : chay LIEN TUC het quy dao, khong dung o tung diem, KHONG cho nhich (chi dung / thoat)
   tuy chon: --slot 2 (1..4)  --override 0.35  --mouth-z 130  --preview  --real --confirm-home
-            --yes (bo cau XAC NHAN luc bat dau, ca hai che do)  --spin-rpm 100  --spin-revs 50
+            --yes (bo cau 'yes' luc bat dau, ca hai che do)  --spin-rpm 100  --spin-revs 50
 
 LENH KHI CHAY (che do confirm, tai moi diem):
     x+2 | y-0.5 | z-1     nhich mm theo duong thang (0,2..50 mm; kiem IK / gioi han mem / z_min / jog.max_total_offset_mm)
@@ -39,6 +39,7 @@ from robot import config as rconfig, planner as pl            # noqa: E402
 from robot.kinematics import Robot                            # noqa: E402
 from robot.planner import Move                                # noqa: E402
 import plc_job as pj                                          # noqa: E402
+import run_confirm as rc                                      # noqa: E402  (cau hoi 'yes' dung chung)
 import qd75_trajectory as qt                                  # noqa: E402
 from spindle_link import Spindle                              # noqa: E402
 
@@ -236,8 +237,8 @@ def parse_args(argv=None):
     ap.add_argument('--override', type=float, default=0.35)
     ap.add_argument('--preview', action='store_true', help='chi lap quy dao + ghi cho tab XEM TRUOC cua GUI roi THOAT')
     ap.add_argument('--real', action='store_true', help='noi PLC THAT (mac dinh: gia lap)')
-    ap.add_argument('--confirm-home', action='store_true', help='--real (bat buoc): nguoi van hanh xac nhan robot o goc')
-    ap.add_argument('--yes', action='store_true', help='bo cau XAC NHAN luc bat dau (--real)')
+    ap.add_argument('--confirm-home', action='store_true', help='--real: gui CONFIRM (nguoi van hanh xac nhan robot o goc); khong co: PLC phai SAN SANG (D325 = 3)')
+    ap.add_argument('--yes', action='store_true', help="bo cau 'yes' luc bat dau (--real)")
     ap.add_argument('--stdin-keys', action='store_true', help='--real: doc lenh tu stdin (GUI tab CALIBRATION) thay ban phim; het stdin = THOAT')
     ap.add_argument('--spin-rpm', type=float, default=SPIN_RPM, help='nap_test_nha: toc do quay thu (v/ph, mac dinh 100)')
     ap.add_argument('--spin-revs', type=float, default=SPIN_REVS, help='nap_test_nha: so vong quay thu (mac dinh 50, khong can nguyen)')
@@ -257,7 +258,7 @@ def confirm_prompt(a, cfg_y, top, T):
             + ', '.join(parts) + '. ALIGN / TURNS / JOG va chieu "thuan" CHUA TUNG CHAY tren may that; G2 o tier D (Pr.12/13 chua xac nhan); '
             f'chuck_len_mm = {y.chuck_len_mm:g} chua do. Robot tu HOME, ' + ('dau kep TRONG, lo dang giu mui can nap' if a.traj in ('nap', 'nap_nha', 'nap_test_nha')
                                                                          else 'mui dang gan tren spindle, lo G trong')
-            + ', tay canh E-stop, che chan, khong ai o gan ga. Dung ngay: THOAT + Enter hoac Esc. Go XAC NHAN: ')
+            + ', tay canh E-stop, che chan, khong ai o gan ga. Dung ngay: THOAT + Enter hoac Esc.')
 
 
 def main(argv=None):
@@ -275,8 +276,6 @@ def main(argv=None):
     ov_max = float(tier.get('override_max', 0.1))
     if a.real and a.override > ov_max + 1e-9:
         sys.exit(f'--real voi override {a.override:g} > {ov_max:g} (config.ini [safety_tier]).')
-    if a.real and not a.confirm_home:
-        sys.exit('--real can --confirm-home (nguoi van hanh xac nhan robot o goc).')
     cfg_y = yaml_cfg.load()
     y, sy = cfg_y.tool_change, cfg_y.spindle
     cfg = rconfig.load()
@@ -336,14 +335,14 @@ def main(argv=None):
 
     from plc_comm import QPlc
     with QPlc() as plc:
-        s, bad = tcr.precheck(plc.plc)
+        s, bad = tcr.precheck(plc.plc, need_ready=not a.confirm_home)
         print('\n--- TRANG THAI PLC THAT (chi doc) ---\n' + tcr.rr.format_state(s))
         if bad:
             print('\nKHONG chay:')
             for b in bad:
                 print('  -', b)
             return 2
-        if not a.yes and input(confirm_prompt(a, cfg_y, top, T)).strip() != 'XAC NHAN':
+        if not a.yes and not rc.ask_yes(confirm_prompt(a, cfg_y, top, T)):
             print('Khong xac nhan - dung.')
             return 1
         link = pj.Link(plc.plc, drive)
@@ -353,7 +352,7 @@ def main(argv=None):
         sp = Spindle(link, cfg_y)
         print('>>> THAT. THOAT + Enter (hoac Esc) = dung ngay, KHONG RESET / ve home / nha D520. E-stop that la cach dung chinh.')
         try:
-            tcr.prepare_session(link, sp, p0)
+            tcr.prepare_session(link, sp, p0, confirm=a.confirm_home)
         except BaseException as e:                              # noqa: BLE001
             print(f'LOI luc chuan bi ({type(e).__name__}: {e}): chua chay buoc nao.')
             return 3

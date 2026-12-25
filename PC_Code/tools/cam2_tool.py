@@ -185,6 +185,20 @@ def cmd_px2robot(a, cc):
     print(f'({a.u}, {a.v}) px -> X {x:.2f}  Y {y:.2f} mm tren z {z:g} | mo hinh: {m.source}')
 
 
+def cmd_plate(a, cc):
+    from robot.cam2 import plate as pl
+    img = _img(a)
+    res = pl.find_plate(img)
+    out, msg = pl.draw(img, res)
+    print(('OK  ' if res.ok else 'KHONG DAT  ') + msg)
+    if res.ok:
+        print('4 goc (px, TL TR BR BL): ' + ' '.join(f'({u:.1f},{v:.1f})' for u, v in res.corners_px))
+    if a.out:
+        _save_png(Path(a.out), out)
+        print(f'-> {a.out}')
+    return 0 if res.ok else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -197,10 +211,11 @@ def main():
     s.add_argument('--out', required=True)
     s = sub.add_parser('intrinsics')
     s.add_argument('--images', required=True)
-    for n in ('detect', 'drift-ref', 'drift'):
+    for n in ('detect', 'drift-ref', 'drift', 'plate'):
         s = sub.add_parser(n)
         s.add_argument('--image')
         s.add_argument('--grab', action='store_true', help='chup luon tu camera 2')
+    s.add_argument('--out', help='plate: luu anh da ve vung lam viec')
     s = sub.add_parser('touch')
     s.add_argument('--id', type=int, required=True)
     for k in ('x', 'y', 'z'):
@@ -214,7 +229,7 @@ def main():
     s.add_argument('--v', type=float, required=True)
     s.add_argument('--z', type=float)
     a = ap.parse_args()
-    if a.cmd in ('detect', 'drift-ref', 'drift') and not (a.image or a.grab):
+    if a.cmd in ('detect', 'drift-ref', 'drift', 'plate') and not (a.image or a.grab):
         sys.exit('can --image FILE hoac --grab')
     cc = load_cam2()
     return globals()['cmd_' + a.cmd.replace('-', '_')](a, cc) or 0

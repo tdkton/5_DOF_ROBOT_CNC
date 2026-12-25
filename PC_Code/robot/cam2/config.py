@@ -28,6 +28,7 @@ class Cam2Cfg:
     height: int = 1080
     exposure: object = None
     focus: object = None
+    wb_temp: object = None                       # can bang trang (K); None = de camera tu chinh
     live_fourcc: str = 'MJPG'
     average_frames: int = 5
     drop_frames: int = 10
@@ -62,6 +63,7 @@ def load_cam2(path=CAM2_YAML):
     c.height = int(cam.get('height_px', c.height))
     c.exposure = cam.get('exposure', c.exposure)
     c.focus = cam.get('focus', c.focus)
+    c.wb_temp = cam.get('wb_temp', c.wb_temp)
     c.live_fourcc = cam.get('live_fourcc', c.live_fourcc) or ''
     c.average_frames = int(cam.get('average_frames', c.average_frames))
     c.drop_frames = int(cam.get('drop_frames', c.drop_frames))

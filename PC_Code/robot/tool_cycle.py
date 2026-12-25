@@ -151,8 +151,19 @@ def build_tool_cycle(planner, q0, k, mode='load', cfg=None, rc=None):
     return Cycle(steps, q, problems, clr, z)
 
 
-def build_drill(planner, q0, holes, z_top, depth, diameter, cfg=None):
-    """Khoan cac lo [(x, y), ...] : quay spindle theo duong kinh (config.yaml), an dao theo feed_per_rev. -> (steps, q, problems)."""
+def build_drill(planner, q0, holes, z_top, depth, diameter=None, cfg=None, slot=None):
+    """Khoan cac lo [(x, y), ...] bang mui dang gan o ga `slot` (0..3 = G1..G4, BAT BUOC): quay spindle theo duong kinh (config.yaml),
+    an dao theo feed_per_rev. z_top = mat phoi (cao do DAU MUI); planner dieu khien EEF = mat kep nen cong protrusion_mm cua mui
+    (drill_materials.yaml). diameter None -> duong kinh cua mui o ga; khac duong kinh mui -> loi. -> (steps, q, problems)."""
+    from . import vision_tool as vt
+    if slot is None:
+        raise ValueError('build_drill: can slot (ga cua mui dang gan) de biet chieu dai mui nho ra (protrusion_mm)')
+    bit = vt.tool_bit(slot)
+    if diameter is None:
+        diameter = bit.diameter_mm
+    elif abs(float(diameter) - bit.diameter_mm) > 1e-6:
+        raise ValueError(f'build_drill: duong kinh {diameter:g} mm khac mui G{int(slot) + 1} ({bit.diameter_mm:g} mm, drill_materials.yaml)')
+    z_eef = float(z_top) + bit.protrusion_mm
     cfg = cfg or yaml_cfg.load()
     rpm, feed = cfg.drill_params(diameter)
     pl0 = planner.plan
@@ -163,7 +174,7 @@ def build_drill(planner, q0, holes, z_top, depth, diameter, cfg=None):
         steps.append(Step('spindle', f'khoi dong spindle {rpm:g} v/ph (duong kinh {diameter:g} mm)', op='run', args=dict(rpm=rpm)))
         steps.append(Step('wait', 'cho spindle dat toc do', move=Move('cho spindle dat toc do', 'cho', wait=cfg.drilling.spin_up_s)))
         for i, (x, yy) in enumerate(holes, 1):
-            moves, q = planner.hole(q, x, yy, z_top, depth, i)
+            moves, q = planner.hole(q, x, yy, z_eef, depth, i)                # z EEF = z mui + protrusion
             for m in moves:
                 steps.append(Step('wait' if m.tr is None else 'move', m.name, move=m))
                 problems.extend(f'{m.name}: {p}' for p in m.problems)

@@ -10,7 +10,7 @@ Thuat toan (ANH THAT, nen dua tren mau + hinh dang, khong dung anh ve mo phong):
   2. Giu cau truc thep MANH, DAI, thang (bo cac mang phan chieu rong), mot dau phai co dai kep toi => do la mui khoan, tim goc va mui.
   3. Do rong mui o 25..65% chieu dai nhin thay (doan than, tranh phan sat dai kep va rang xoan o mui), lay trung vi -> pixel.
   4. Ti le: lay be rong dai kep (vung toi) vuong goc truc mui = NUT_D (24 mm, GIA DINH) -> duong kinh mui (mm) uoc tinh,
-     phan loai ve mui gan nhat trong bo [drill_set] (2,0 / 2,5 / 3,0 / 3,5), kem do tin cay.
+     phan loai ve mui gan nhat trong bo [drill_set] (config.ini, hien 3,0 / 3,5 / 5,0 / 6,0), kem do tin cay.
 GIOI HAN: chua hieu chuan ong kinh (meo, FOV), ti le dua tren dai kep co the lech neu dai kep khac co / nhin xien;
 anh sang phan chieu tren go co the lam hong mat na (da loc theo hinh dang); do chinh xac ~ +-1 pixel tren be rong mui.
 """
@@ -28,7 +28,11 @@ sys.path.insert(0, os.path.dirname(HERE))
 DEBUG_VT = False                    # True: in cac ung vien mui thang dung
 HILITE_MIN = 190                    # V (HSV) phan vi 90 cua pixel mui phai >= gia tri nay (chinh tren 1 anh: mui 207..227, day cap 164, cot 148)
 NUT_D_MM = 24.0                     # GIA DINH (cung gia tri robot/sim_camera.NUT_D)
-DRILL_SET = (2.0, 2.5, 3.0, 3.5)    # mm, theo [drill_set] trong config.ini
+try:                                 # mm, theo [drill_set] trong config.ini (truoc 2026-12-24 ghi cung bo cu 2,0..3,5)
+    from robot.vision_tool import load_diameters
+    DRILL_SET = tuple(load_diameters())
+except Exception:                    # noqa: BLE001
+    DRILL_SET = (3.0, 3.5, 5.0, 6.0)
 OUT_DIR = os.path.join(os.path.dirname(HERE), 'logs')
 
 

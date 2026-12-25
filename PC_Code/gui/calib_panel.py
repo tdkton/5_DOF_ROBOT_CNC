@@ -1,8 +1,8 @@
 """Tab CALIBRATION: chay calibration/calib.py (che do confirm) tu GUI, GIA LAP hoac PLC THAT, dan tung diem bang nut, doc diem,
 cuoi phien log QUY DAO DA CHINH (diem that da luu W1..W4 + chuoi --seq ptp_list) vao calibration/results/*.json.
 
-GUI chi la ban phim cho calib.py (qua --stdin-keys): moi kiem tra cua CLI giu nguyen (override_max, --confirm-home, precheck PLC,
-cau XAC NHAN do nguoi van hanh go). KHONG tu sua config.yaml. Ban truoc: _backup/calib_truoc_gui_2026-12-22/.
+GUI chi la ban phim cho calib.py (qua --stdin-keys): moi kiem tra cua CLI giu nguyen (override_max, D325 = 3, precheck PLC);
+cau hoi 'yes' do cong chay that tra loi (gui/real_gate.py, GD2 2026-12-24). KHONG tu sua config.yaml. Ban truoc: _backup/calib_truoc_gui_2026-12-22/.
 """
 import json
 import re
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from gui.proc_console import ConfirmRealDialog, ProcConsole, free_plc_for_cli, plc_blocked
+from gui.proc_console import ProcConsole, _is_prompt, free_plc_for_cli, plc_blocked
 
 ROOT = Path(__file__).resolve().parents[1]                     # PC_Code
 CALIB = ROOT / 'calibration' / 'calib.py'
@@ -64,12 +64,12 @@ class CalibPanel(QtCore.QObject):
         self.con.finished.connect(lambda _c: self.load_results())
         t = sub_tabs()
         self.tabs = t
-        t.addTab(scrolled(self._page_prep(page)), '① Chuẩn bị')
-        t.addTab(scrolled(self._page_steps(page)), '② Dẫn điểm')
-        t.addTab(scrolled(self._page_results(page)), '③ Kết quả')
+        t.addTab(scrolled(self._page_prep(page)), 'Chuẩn bị')
+        t.addTab(scrolled(self._page_steps(page)), 'Dẫn điểm')
+        t.addTab(scrolled(self._page_results(page)), 'Kết quả')
         from gui.cam2_calib_panel import Cam2CalibPanel
         self.cam2 = Cam2CalibPanel(self.win)
-        t.addTab(scrolled(self.cam2.build()), '④ Camera 2')       # scrolled: khong khoa splitter
+        t.addTab(scrolled(self.cam2.build()), 'Camera 2')       # scrolled: khong khoa splitter
         self._on_state(False)
         return t
 
@@ -91,13 +91,13 @@ class CalibPanel(QtCore.QObject):
         self.sp_mz.setSuffix(' mm')
         self.sp_mz.setValue(_mouth_z_default())
         self.sp_mz.setToolTip('Độ cao miệng lỗ THẬT (mặc định config.yaml tool_change.mouth_z_mm).\n'
-                              'Gá dao mới (2026-12-22): CAD 125,5 mm; 130 là số đo trên gá CŨ -> đo lại bằng chính phiên này.')
+                              'Gá khoan mới (2026-12-22): CAD 125,5 mm; 130 là số đo trên gá CŨ -> đo lại bằng chính phiên này.')
         self.sp_ov = QtWidgets.QDoubleSpinBox()
         self.sp_ov.setRange(0.05, OVR_MAX_GUI)
         self.sp_ov.setDecimals(2)
         self.sp_ov.setSingleStep(0.05)
         self.sp_ov.setValue(OVR_DEFAULT_GUI)
-        self.sp_ov.setToolTip(f'Tối đa {OVR_MAX_GUI:g} (mặc định {OVR_DEFAULT_GUI:g}). calib.py còn tự kiểm override_max trong config.ini.')
+        self.sp_ov.setToolTip(f'Tối đa {OVR_MAX_GUI:g}. Còn tự kiểm override_max trong config.ini.')
         f.addRow('Lỗ gá:', self.sp_slot)
         f.addRow('Quỹ đạo:', self.cb_traj)
         f.addRow('Miệng lỗ z:', self.sp_mz)
@@ -105,32 +105,19 @@ class CalibPanel(QtCore.QObject):
         v.addWidget(g)
 
         self.b_prev = _btn('Xem trước quỹ đạo (giả lập)', self.run_preview,
-                           tip='calib.py ... --preview: chỉ lập quỹ đạo, hiện ở tab XEM TRƯỚC. Không nối PLC.')
+                           tip='Chỉ lập quỹ đạo, hiện ở tab XEM TRƯỚC. Không nối PLC.')
         self.b_sim = _btn('Chạy phiên dẫn điểm GIẢ LẬP', lambda: self.run_session(False), '#2e7d32',
                           tip='PLC giả + spindle giả: tập dẫn điểm, kiểm quy trình. Kết quả ghi *_sim_*.json (không phải số đo).')
         self.b_real = _btn('Kết nối PLC THẬT và calib', lambda: self.run_session(True), '#b00020',
-                           tip='calib.py ... --real --confirm-home --stdin-keys. Hỏi xác nhận 2 lần. Lệnh dẫn điểm ở tab ②.')
+                           tip='Cần D325 = 3 (Xác nhận gốc ở đầu tab). Chờ yes (xem trước nếu bật). Lệnh dẫn điểm ở tab Dẫn điểm.')
         for b in (self.b_prev, self.b_sim, self.b_real):
             v.addWidget(b)
         note = QtWidgets.QLabel('Khi chạy THẬT: GUI tự tắt "Theo dõi PLC", JOG / Spindle thật (PLC chỉ nhận 1 kết nối MC) và bật '
                                 '"Nhận từ ptp_list" để khung 3D theo robot thật. Đóng GX Works2 monitor trước. '
-                                'Dừng: nút THOÁT (Esc) ở tab ② hoặc E-stop thật (cách dừng chính).')
+                                'Dừng: nút THOÁT (Esc) ở tab Dẫn điểm hoặc E-stop thật (cách dừng chính).')
         note.setWordWrap(True)
         note.setStyleSheet('color: #666; font-size: 11px')
         v.addWidget(note)
-        g2 = QtWidgets.QGroupBox('Lệnh CLI tương đương (copy)')
-        l2 = QtWidgets.QVBoxLayout(g2)
-        self.ed_cmd = QtWidgets.QLineEdit()
-        self.ed_cmd.setReadOnly(True)
-        self.ed_cmd.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
-        bc = _btn('Copy lệnh', lambda: QtWidgets.QApplication.clipboard().setText(self.ed_cmd.text()))
-        l2.addWidget(self.ed_cmd)
-        l2.addWidget(bc)
-        v.addWidget(g2)
-        for s in (self.sp_slot, self.sp_mz, self.sp_ov):
-            s.valueChanged.connect(self._update_cmd)
-        self.cb_traj.currentIndexChanged.connect(self._update_cmd)
-        self._update_cmd()
         v.addStretch(1)
         return w
 
@@ -211,10 +198,8 @@ class CalibPanel(QtCore.QObject):
         v.addWidget(self.detail, 1)
         hb = QtWidgets.QHBoxLayout()
         self.b_seq_prev = _btn('Xem trước quỹ đạo đã chỉnh (giả lập)', self.preview_corrected,
-                               tip='ptp_list.py --seq "..." --preview: chỉ lập + hiện ở XEM TRƯỚC, không nối PLC')
-        self.b_seq_copy = _btn('Copy --seq', lambda: QtWidgets.QApplication.clipboard().setText(self._sel_seq() or ''))
+                               tip='Chỉ lập + hiện ở XEM TRƯỚC, không nối PLC')
         hb.addWidget(self.b_seq_prev)
-        hb.addWidget(self.b_seq_copy)
         v.addLayout(hb)
         note = QtWidgets.QLabel('Chỉ đọc. File *_sim_* là giả lập, không phải số đo. Muốn áp dụng: sửa tay config.yaml '
                                 'tool_change.hole_offset_mm / mouth_z_mm (hoặc báo Claude). z trong quỹ đạo đã chỉnh là vị trí đã '
@@ -230,10 +215,6 @@ class CalibPanel(QtCore.QObject):
         return [self.cb_traj.currentText(), 'confirm', '--slot', str(self.sp_slot.value()),
                 '--override', f'{self.sp_ov.value():g}', '--mouth-z', f'{self.sp_mz.value():g}']
 
-    def _update_cmd(self, *_):
-        self.ed_cmd.setText('.\\calib.bat ' + ' '.join(self._args()) + ' --real --confirm-home')
-        self.ed_cmd.setCursorPosition(0)
-
     def _send_raw(self):
         t = self.ed_raw.text().strip()
         if t:
@@ -241,7 +222,7 @@ class CalibPanel(QtCore.QObject):
             self.ed_raw.clear()
 
     def run_preview(self):
-        self.con.start(CALIB, self._args() + ['--preview'], real=False)
+        self.con.start(CALIB, self._args() + ['--preview'], real=False, title='Xem trước calibration (giả lập)')
 
     def run_session(self, real):
         args = self._args()
@@ -253,20 +234,20 @@ class CalibPanel(QtCore.QObject):
             traj = self.cb_traj.currentText()
             chuck = ('đầu kẹp spindle TRỐNG, lỗ G{0} đang giữ mũi cần nạp' if traj.startswith('nap')
                      else 'mũi đang gắn trên spindle, lỗ G{0} TRỐNG').format(self.sp_slot.value())
-            dlg = ConfirmRealDialog(self.win, 'Calibration THẬT',
-                                    ['Robot đang ở HOME (các khớp về 0)', chuck,
-                                     'Tay cạnh E-stop, có che chắn, không ai ở gần gá',
-                                     'GX Works2 monitor / plc_cli / chương trình khác đã ngắt khỏi PLC',
-                                     f'Miệng lỗ z = {self.sp_mz.value():g} mm là số đúng cho gá đang lắp'],
-                                    '.\\calib.bat ' + ' '.join(args) + ' --real --confirm-home --stdin-keys')
-            if dlg.exec() != QtWidgets.QDialog.Accepted:
+            title = f'Calibration THẬT G{self.sp_slot.value()} ({traj})'
+            if not self.win.gate.before_start(title, [
+                    'Robot đang ở HOME (các khớp về 0)', chuck, 'Có che chắn, không ai ở gần gá',
+                    'GX Works2 monitor / chương trình khác đã ngắt khỏi PLC',
+                    f'Miệng lỗ z = {self.sp_mz.value():g} mm là số đúng cho gá đang lắp']):
                 return
             ok, why = free_plc_for_cli(self.win)                    # chi doi ket noi khi nguoi van hanh da dong y
             if not ok:
                 QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
                 return
-            args += ['--real', '--confirm-home', '--stdin-keys']
-        if self.con.start(CALIB, args, real=real):
+            args += ['--real', '--stdin-keys']                       # khong --confirm-home: CLI doi D325 = 3
+        else:
+            title = f'Calibration giả lập G{self.sp_slot.value()}'
+        if self.con.start(CALIB, args, real=real, title=title):
             self.tabs.setCurrentIndex(1)
 
     def preview_corrected(self):
@@ -274,7 +255,8 @@ class CalibPanel(QtCore.QObject):
         if not seq:
             QtWidgets.QMessageBox.information(self.win, 'Chưa có', 'File chọn chưa có quỹ đạo đã chỉnh đủ 4 điểm.')
             return
-        self.con.start(PTP_LIST, ['--seq', seq, '--override', f'{self.sp_ov.value():g}', '--preview'], real=False)
+        self.con.start(PTP_LIST, ['--seq', seq, '--override', f'{self.sp_ov.value():g}', '--preview'], real=False,
+                       title='Xem trước quỹ đạo đã chỉnh (giả lập)')
 
     # ------------------------------------------------------------------ cap nhat ----
     def _on_state(self, on):
@@ -308,7 +290,7 @@ class CalibPanel(QtCore.QObject):
         m = RE_FILE.search(ln)
         if m:
             self.last_file = Path(m.group(1).strip())
-        if 'Go XAC NHAN' in ln or 'XEM TRUOC: id' in ln:
+        if _is_prompt(ln) or 'XEM TRUOC: id' in ln:
             self.tabs.setCurrentIndex(1)
 
     def load_results(self):

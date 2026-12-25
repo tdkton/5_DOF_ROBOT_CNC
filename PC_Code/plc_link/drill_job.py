@@ -23,9 +23,9 @@ def main():
     ap = argparse.ArgumentParser(description='Quy trinh khoan tu dong (camera 2 -> ke hoach -> camera 1 -> PLC gia lap)')
     ap.add_argument('--job', default='sample_plate.json', help='file job (JSON) trong PC_Code/jobs hoac duong dan')
     ap.add_argument('--wp', default='20,400,10', help='tu the THAT cua phoi trong mo phong: x,y,theta_do (camera 2 phai tim lai)')
-    ap.add_argument('--held0', type=int, default=-1, help='dao dang gan luc dau: -1 trong, 0..3 = G1..G4')
+    ap.add_argument('--held0', type=int, default=-1, help='mui dang gan luc dau: -1 trong, 0..3 = G1..G4')
     ap.add_argument('--fault', default='none', choices=['none', 'release_fail', 'load_fail', 'new_empty', 'wrong_tool'],
-                    help='chen loi gia lap vao lan thay dao dau tien phu hop')
+                    help='chen loi gia lap vao lan thay khoan dau tien phu hop')
     ap.add_argument('--override', type=float, default=0.35)
     ap.add_argument('--variant', choices=['il', 'st'], default='st')
     ap.add_argument('--no-collision', action='store_true')

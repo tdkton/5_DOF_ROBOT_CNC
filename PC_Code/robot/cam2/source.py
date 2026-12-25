@@ -44,6 +44,11 @@ def open_camera(cc=None, index=None, locks=True, fourcc=None):
             cap.set(cv2.CAP_PROP_EXPOSURE, float(cc.exposure))
         else:
             cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.75)
+        if cc.wb_temp is not None:                       # khoa can bang trang: mau anh khong troi theo vat trong khung / den
+            cap.set(cv2.CAP_PROP_AUTO_WB, 0)
+            cap.set(cv2.CAP_PROP_WB_TEMPERATURE, float(cc.wb_temp))
+        else:
+            cap.set(cv2.CAP_PROP_AUTO_WB, 1)
     return cap
 
 

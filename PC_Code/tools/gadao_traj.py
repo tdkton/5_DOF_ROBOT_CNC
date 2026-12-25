@@ -1,7 +1,7 @@
 """Quy dao toi 4 lo thay dao G1..G4: chon thu tu toi uu, kiem tra, in chuoi --seq cho plc_link/ptp_list.py (GIA LAP, khong noi PLC).
 
-    python tools\\gadao_traj.py                       # mac dinh override 0.25, h_cho 40, gap 20
-    python tools\\gadao_traj.py --h-cho 40 --gap 15 --order 4,3,2,1
+    python tools\\gadao_traj.py                       # mac dinh override 0.35, h_cho 79,5 (z cho 200), gap 20
+    python tools\\gadao_traj.py --h-cho 79.5 --gap 15 --order 4,3,2,1
 """
 import argparse
 import itertools
@@ -18,8 +18,8 @@ from robot.kinematics import Robot  # noqa: E402
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument('--override', type=float, default=0.25)
-    ap.add_argument('--h-cho', type=float, default=40.0, help='mm tren mat ga: do cao cho')
+    ap.add_argument('--override', type=float, default=0.35)
+    ap.add_argument('--h-cho', type=float, default=79.5, help='mm tren mat ga: do cao cho (79,5 -> z cho = 200)')
     ap.add_argument('--gap', type=float, default=20.0, help='mm tren mat ga: do cao mui khi lap / thao dao')
     ap.add_argument('--dwell', type=float, default=0.0)
     ap.add_argument('--order', default='', help='thu tu lo, vd 4,3,2,1 (mac dinh: tim thu tu toi uu)')

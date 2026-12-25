@@ -1,12 +1,14 @@
-"""Cửa sổ "Thông số truyền động": QD75D4 -> driver -> motor -> hộp số -> khớp, cập nhật theo mô phỏng.
+"""Tab con MO PHONG > Tinh toan: QD75 -> driver -> motor -> hop so -> khop (J1..J4) + spindle, cap nhat theo mo phong.
 
-Tốc độ / gia tốc khớp tính bằng đạo hàm số (lọc EMA) từ các tư thế mô phỏng nhận được (kéo thanh trượt, kéo chuột,
-demo, PTP thử). Nút "Chạy PTP" chạy quỹ đạo thật (bậc 7 / S-curve / bậc 5) theo THỜI GIAN THỰC để xem tốc độ motor,
-tần số xung thật sự khi robot chạy.
+Luoi: hang = dai luong, cot = J1 J2 J3 J4 Spindle + don vi. Ba nhom: Cau hinh / Trang thai / % gioi han.
+Nhan ngan, giai thich nam trong tooltip (re chuot len hang). Nut Gon / Day du an cac hang chi tiet.
 
-Giao diện gọn: nhãn ngắn, bấm vào một hàng để xem giải thích chi tiết ở khung dưới bảng; nút "Hiển thị" cho phép
-ẩn / hiện từng nhóm hàng; nhóm "Chạy thử PTP" thu gọn được.
+Toc do / gia toc khop tinh bang dao ham so (loc EMA) tu cac tu the nhan duoc (keo thanh truot, keo chuot, demo,
+PTP thu). Nhom "Chay thu PTP" chay quy dao (bac 7 / S-curve / bac 5) theo THOI GIAN THUC.
+Spindle: so LENH do mo phong dat qua set_spindle() (vd. tab Thay khoan dang phat). PLC that chua co ham doc toc do
+spindle (spindle_link.status() khong co toc do) -> de '-', khong doan.
 """
+import sys
 import time
 
 import numpy as np
@@ -14,151 +16,206 @@ from qtpy import QtCore, QtGui, QtWidgets
 
 from gui.widgets import collapsible, load_set, save_set
 from robot import trajectory as tj
+from robot import yaml_cfg
+from robot.config import ROOT
 from robot.kinematics import wrap
 
 WARN_BG, BAD_BG = QtGui.QColor('#fde3b5'), QtGui.QColor('#f6c4bd')
+HDR_BG = QtGui.QColor('#e4eaf4')
+SP = 4                                   # cot spindle
+NA = '–'
+SP_HW = 'MR-J3-10B + HF-KP13'            # driver + motor spindle (CLAUDE.md / config.yaml spindle)
 
-GROUPS = (('cfg', 'Cấu hình'), ('pos', 'Vị trí'), ('spd', 'Tốc độ'), ('pct', 'Tỉ lệ so với giới hạn'),
-          ('acc', 'Gia tốc'), ('max', 'Giá trị cực đại'))
-COMPACT_GROUPS = {'pos', 'spd', 'pct'}          # chế độ gọn: chỉ giữ các nhóm này
+GROUPS = (('cfg', 'Cấu hình'), ('st', 'Trạng thái'), ('pct', '% giới hạn'))
 
-ROWS = [  # (khóa, nhãn ngắn, đơn vị, định dạng, nhóm, giải thích chi tiết)
-    ('axis', 'Trục QD75', '', None, 'cfg',
-     'Trục (Axis #) của khớp trong GX Works2. Thứ tự trục khác thứ tự khớp: J1 = Axis 2, J2 = Axis 1, '
-     'J3 = Axis 4, J4 = Axis 3.'),
-    ('driver', 'Driver (tủ)', '', None, 'cfg', 'Loại driver servo và vị trí driver trong tủ điện.'),
-    ('ratio', 'Hộp số', '', None, 'cfg',
-     'Tỉ số hộp số N: motor quay N vòng thì khớp quay 1 vòng.'),
-    ('ppd', 'Xung / độ khớp', 'xung/°', '{:,.2f}', 'cfg',
-     'Số xung phát ra driver cho 1° khớp = (xung lệnh / vòng motor) × N / 360.'),
-    ('res', 'Phân giải', '°/xung', '{:.6f}', 'cfg',
-     'Góc khớp nhỏ nhất ứng với 1 xung = 1 / (xung / độ khớp). Rất nhỏ so với sai số cơ khí.'),
-    ('q_deg', 'Góc khớp', '°', '{:,.3f}', 'pos', 'Góc khớp thực sau hộp số, 0 = home.'),
-    ('motor_rev', 'Góc trục motor', 'vòng', '{:,.3f}', 'pos',
-     'Góc quay trục motor (trước hộp số) = xung / (xung lệnh mỗi vòng motor).'),
-    ('pulse', 'Vị trí xung', 'xung', '{:,.0f}', 'pos',
-     'Số xung tích lũy QD75 gửi cho driver tính từ home (có dấu theo chiều quay).'),
-    ('cmd', 'Giá trị lệnh QD75', '', '{:,.0f}', 'pos',
-     'Giá trị lệnh nhập vào QD75 (Pr.1 = pulse). Bằng số xung khi bánh răng điện tử = 1, tức Pr.3 = Pr.2.'),
-    ('soft_gap', 'Cách giới hạn mềm', '°', '{:,.2f}', 'pos',
-     'Khoảng cách còn lại tới giới hạn mềm (hoặc giới hạn khớp nếu đang tắt giới hạn mềm). '
-     'Vàng: < 5°, đỏ: đã vượt.'),
-    ('qd_deg', 'Tốc độ khớp', '°/s', '{:,.2f}', 'spd', 'Tốc độ góc của khớp sau hộp số.'),
-    ('motor_rpm', 'Tốc độ motor', 'v/ph', '{:,.1f}', 'spd',
-     'Tốc độ trục motor trước hộp số = tốc độ khớp × N / 6. Định mức thường 3 000 v/ph.'),
-    ('pps', 'Tần số xung', 'xung/s', '{:,.0f}', 'spd',
-     'Tần số xung QD75 cấp cho driver = |tốc độ khớp| × xung / độ khớp.'),
-    ('pr8_pct', '% Pr.8 (QD75)', '%', '{:.1f}', 'pct',
-     'Tần số lệnh so với Pr.8 (giới hạn tốc độ QD75). LƯU Ý: so với giá trị ĐỀ XUẤT trong config.ini '
-     '(speed_limit_pps), không phải giá trị đang cài trên PLC. Vàng: > 80 %, đỏ: > 100 %.'),
-    ('vmax_pct', '% v_max khớp', '%', '{:.1f}', 'pct',
-     'Tốc độ khớp so với v_max trong [motion_limits] của config.ini.'),
-    ('rated_pct', '% định mức motor', '%', '{:.1f}', 'pct',
-     'Tốc độ motor so với tốc độ định mức (motor_rated_rpm).'),
-    ('amax_pct', '% a_max khớp', '%', '{:.1f}', 'pct',
-     'Gia tốc khớp so với a_max trong [motion_limits] của config.ini.'),
-    ('qdd_deg', 'Gia tốc khớp', '°/s²', '{:,.1f}', 'acc',
-     'Gia tốc góc khớp. Khi chạy PTP thử lấy thẳng từ quỹ đạo (chính xác); khi kéo tay là đạo hàm số của '
-     'tốc độ nên chỉ để tham khảo.'),
-    ('max_qd', 'Max tốc độ khớp', '°/s', '{:,.2f}', 'max', 'Giá trị lớn nhất từ lúc bấm "Reset max".'),
-    ('max_rpm', 'Max tốc độ motor', 'v/ph', '{:,.1f}', 'max', 'Giá trị lớn nhất từ lúc bấm "Reset max".'),
-    ('max_pps', 'Max tần số xung', 'xung/s', '{:,.0f}', 'max', 'Giá trị lớn nhất từ lúc bấm "Reset max".'),
-    ('max_qdd', 'Max gia tốc khớp', '°/s²', '{:,.1f}', 'max', 'Giá trị lớn nhất từ lúc bấm "Reset max".'),
+ROWS = [  # (khoa, nhan <= 3 tu, don vi, dinh dang, nhom, chi hien o che do Day du, tooltip)
+    ('axis', 'Trục QD75', '', None, 'cfg', True,
+     'Trục (Axis #) trong GX Works2. Thứ tự trục khác thứ tự khớp: J1 = Axis 2, J2 = Axis 1, J3 = Axis 4, J4 = Axis 3. '
+     'Spindle: Axis 1 của module QD75MH4 (Shared/qd75_defs.py SP_AXIS).'),
+    ('driver', 'Driver', '', None, 'cfg', True, f'Loại driver servo và vị trí trong tủ điện. Spindle: {SP_HW}.'),
+    ('ratio', 'Hộp số', '', None, 'cfg', False,
+     'Tỉ số N: motor quay N vòng thì khớp quay 1 vòng. Spindle: config.yaml spindle.gear_ratio.'),
+    ('ppd', 'Xung / độ', 'xung/°', '{:,.2f}', 'cfg', False,
+     'Số xung (đơn vị lệnh) cho 1° khớp = xung / vòng motor × N / 360. Spindle: units_per_rev × N / 360.'),
+    ('res', 'Phân giải', '°/xung', '{:.5f}', 'cfg', True, 'Góc nhỏ nhất ứng với 1 xung = 1 / (xung / độ).'),
+    ('q_deg', 'Góc khớp', '°', '{:,.2f}', 'st', False, 'Góc khớp thực sau hộp số, 0 = home.'),
+    ('dir', 'Chiều quay', '', None, 'st', False,
+     'Khớp: dấu tốc độ (+ / − / 0). Spindle: thuận (nạp ren) / ngược (nhả) / dừng.'),
+    ('qd_deg', 'Tốc độ khớp', '°/s', '{:,.1f}', 'st', False, 'Tốc độ góc sau hộp số. Spindle: v/ph × 6.'),
+    ('motor_rpm', 'Tốc độ motor', 'v/ph', '{:,.0f}', 'st', False,
+     'Tốc độ trục motor trước hộp số = tốc độ khớp × N / 6. Spindle: số v/ph LỆNH của mô phỏng.'),
+    ('pps', 'Tần số xung', 'xung/s', '{:,.0f}', 'st', False,
+     'Tần số xung QD75 cấp cho driver = |tốc độ khớp| × xung / độ. Spindle: |v/ph| × units_per_rev / 60.'),
+    ('soft_gap', 'Cách giới hạn', '°', '{:,.1f}', 'st', False,
+     'Khoảng còn lại tới giới hạn mềm (giới hạn khớp nếu đang tắt giới hạn mềm). Vàng: < 5°, đỏ: đã vượt.'),
+    ('motor_rev', 'Vòng motor', 'vòng', '{:,.2f}', 'st', True, 'Góc trục motor = xung / (xung lệnh mỗi vòng motor).'),
+    ('pulse', 'Vị trí xung', 'xung', '{:,.0f}', 'st', True, 'Số xung tích lũy QD75 gửi driver từ home (có dấu).'),
+    ('cmd', 'Lệnh QD75', '', '{:,.0f}', 'st', True,
+     'Giá trị lệnh QD75 (Pr.1 = pulse). Bằng số xung khi bánh răng điện tử = 1 (Pr.3 = Pr.2).'),
+    ('qdd_deg', 'Gia tốc khớp', '°/s²', '{:,.0f}', 'st', True,
+     'Chạy PTP thử: lấy thẳng từ quỹ đạo. Kéo tay: đạo hàm số, chỉ để tham khảo.'),
+    ('max_qd', 'Max tốc độ', '°/s', '{:,.1f}', 'st', True, 'Tốc độ khớp lớn nhất từ lúc bấm "Reset max".'),
+    ('max_rpm', 'Max motor', 'v/ph', '{:,.0f}', 'st', True, 'Tốc độ motor lớn nhất từ lúc bấm "Reset max".'),
+    ('max_pps', 'Max tần số', 'xung/s', '{:,.0f}', 'st', True, 'Tần số xung lớn nhất từ lúc bấm "Reset max".'),
+    ('max_qdd', 'Max gia tốc', '°/s²', '{:,.0f}', 'st', True, 'Gia tốc khớp lớn nhất từ lúc bấm "Reset max".'),
+    ('pr8_pct', '% Pr.8', '%', '{:.0f}', 'pct', False,
+     'Tần số lệnh so với Pr.8 (giới hạn tốc độ QD75). Khớp: so với speed_limit_pps ĐỀ XUẤT trong config.ini, '
+     'không phải giá trị đang cài trên PLC. Spindle: so với config.yaml qd75_speed_limit_units_s. '
+     'Vàng > 80 %, đỏ > 100 %.'),
+    ('vmax_pct', '% v_max', '%', '{:.0f}', 'pct', False, 'Tốc độ khớp so với v_max trong config.ini [motion_limits].'),
+    ('rated_pct', '% định mức', '%', '{:.0f}', 'pct', False,
+     'Tốc độ motor so với định mức (config.ini motor_rated_rpm). Spindle: so với config.yaml spindle.max_rpm.'),
+    ('drill_pct', '% trần khoan', '%', '{:.0f}', 'pct', False,
+     'Chỉ spindle: v/ph so với max_drill_rpm trong drill_materials.yaml.'),
+    ('amax_pct', '% a_max', '%', '{:.0f}', 'pct', True, 'Gia tốc khớp so với a_max trong config.ini [motion_limits].'),
 ]
-PCT_ROWS = {'pr8_pct', 'vmax_pct', 'rated_pct', 'amax_pct'}
+PCT_ROWS = {'pr8_pct', 'vmax_pct', 'rated_pct', 'drill_pct', 'amax_pct'}
 KINDS = (('septic', 'Bậc 7 (êm nhất)'), ('scurve', 'S-curve 7 đoạn'), ('quintic', 'Bậc 5'))
-HINT = 'Bấm vào một hàng (hoặc dấu "?") để xem giải thích chi tiết.'
 
 STYLE = '''
-QTableWidget { font-size: 11px; gridline-color: #e6e6e6; alternate-background-color: #f7f8fa; }
-QHeaderView::section { font-size: 11px; padding: 1px 4px; }
+QTableWidget { font-size: 11px; gridline-color: #e6e6e6; }
+QHeaderView::section { font-size: 11px; padding: 1px 3px; }
 QGroupBox { font-weight: 600; }
 '''
 
 
-class DriveWindow(QtWidgets.QWidget):
+def _fmt(fmt, v):
+    """Dinh dang so, bo dau tru cua gia tri lam tron ve 0 ('-0.0' -> '0.0')."""
+    t = fmt.format(v)
+    return t[1:] if t.startswith('-') and not any(ch in t for ch in '123456789') else t
+
+
+def _sp_axis():
+    """Axis cua QD75MH4 noi servo spindle (Shared/qd75_defs.SP_AXIS); khong doc duoc -> None."""
+    try:
+        p = str(ROOT.parent / 'Shared')
+        if p not in sys.path:
+            sys.path.insert(0, p)
+        import qd75_defs
+        return int(qd75_defs.SP_AXIS)
+    except Exception:
+        return None
+
+
+def _max_drill_rpm():
+    try:
+        from robot.cam2.config import load_drill
+        return float(load_drill().max_rpm)              # = drill_materials.yaml max_drill_rpm
+    except Exception:
+        return None
+
+
+class DrivePanel(QtWidgets.QWidget):
+    """Widget nhung trong tab MO PHONG > Tinh toan (truoc 2026-12-24 la cua so roi DriveWindow)."""
+
     def __init__(self, main, drive):
-        super().__init__(None, QtCore.Qt.Window)
+        super().__init__()
         self.main, self.drive, self.cfg = main, drive, main.cfg
         self.lim = tj.load_limits()
-        self.setWindowTitle('Thông số truyền động')
-        self.resize(600, 820)
+        try:
+            self.sp_cfg = yaml_cfg.load().spindle
+        except Exception:
+            self.sp_cfg = yaml_cfg.Spindle()
+        self.sp_drill_max = _max_drill_rpm()
         self.setStyleSheet(STYLE)
         self.q = self.qd = self.qdd = np.zeros(4)
         self.t_last = None
         self.tip = None
         self.v_tip = 0.0
         self.play = None
-        self.exact = None             # (qd, qdd) lấy thẳng từ quỹ đạo khi đang chạy PTP thử
+        self.exact = None             # (qd, qdd) lay thang tu quy dao khi dang chay PTP thu
         self.source = 'đạo hàm số'
-        self.hidden = load_set('drive_hidden_groups', ())
+        self.sp = dict(rpm=None, fwd=True, src='')   # spindle: v/ph lenh (None = khong biet)
+        self.full = 'full' in load_set('drive_view', ())
         self.reset_max()
 
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(6, 6, 6, 6)
-        lay.setSpacing(4)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(3)
         d = drive
 
         top = QtWidgets.QHBoxLayout()
         ppr = f'{d.ppr[0]:,.0f}' if np.allclose(d.ppr, d.ppr[0]) else ', '.join(f'{p:,.0f}' for p in d.ppr)
-        self.chain_lbl = QtWidgets.QLabel(
-            f'QD75 → driver ({ppr} xung/vòng) → motor → hộp số 1:N → khớp  <a href="chain">(?)</a>')
-        self.chain_lbl.setStyleSheet('color: #444')
-        self.chain_lbl.linkActivated.connect(self._link)
-        top.addWidget(self.chain_lbl, 1)
-        self.btn_show = QtWidgets.QToolButton()
-        self.btn_show.setText('Hiển thị ▾')
-        self.btn_show.setPopupMode(QtWidgets.QToolButton.InstantPopup)
-        self.btn_show.setToolTip('Ẩn / hiện từng nhóm hàng để bảng gọn hơn')
-        self.btn_show.setMenu(self._build_menu())
-        top.addWidget(self.btn_show)
+        chain = QtWidgets.QLabel(f'QD75 → driver ({ppr} xung/vòng) → motor → hộp số 1:N → khớp')
+        chain.setStyleSheet('color: #444; font-size: 11px')
+        chain.setToolTip('Lệnh QD75 (Pr.1 = pulse) → bánh răng điện tử QD75 (Pr.2 / (Pr.3 × Pr.4)) → xung PULSE/SIGN → '
+                         'driver (xung lệnh / vòng motor) → motor → hộp số 1:N → khớp.\n'
+                         'Xung / độ khớp = xung / vòng × N / 360.\n'
+                         f'Spindle: QD75MH4 → {SP_HW}, {self.sp_cfg.units_per_rev:g} đơn vị / vòng, '
+                         f'tỉ số {self.sp_cfg.gear_ratio:g}.')
+        top.addWidget(chain, 1)
+        self.btn_full = QtWidgets.QToolButton()
+        self.btn_full.setCheckable(True)
+        self.btn_full.setChecked(self.full)
+        self.btn_full.setToolTip('Gọn: chỉ các hàng chính. Đầy đủ: thêm driver, phân giải, xung, gia tốc, giá trị max.')
+        self.btn_full.toggled.connect(self._set_full)
+        top.addWidget(self.btn_full)
         lay.addLayout(top)
 
         self.gear_lbl = QtWidgets.QLabel()
-        self.gear_lbl.linkActivated.connect(self._link)
+        self.gear_lbl.setStyleSheet('font-size: 11px')
         lay.addWidget(self.gear_lbl)
 
-        self.table = QtWidgets.QTableWidget(len(ROWS), 5)
-        self.table.setHorizontalHeaderLabels(['J1', 'J2', 'J3', 'J4', 'Đơn vị'])
-        self.table.setVerticalHeaderLabels([r[1] for r in ROWS])
+        # hang bang: tieu de nhom + cac hang du lieu
+        self.layout_rows = []                          # ('hdr', khoa nhom) | ('row', chi so ROWS)
+        for g, _ in GROUPS:
+            self.layout_rows.append(('hdr', g))
+            self.layout_rows += [('row', i) for i, r in enumerate(ROWS) if r[4] == g]
+        self.row_of = {ROWS[i][0]: r for r, (k, i) in enumerate(self.layout_rows) if k == 'row'}
+
+        n = len(self.layout_rows)
+        self.table = QtWidgets.QTableWidget(n, 6)
+        self.table.setHorizontalHeaderLabels(['J1', 'J2', 'J3', 'J4', 'Spindle', ''])
+        self.table.horizontalHeaderItem(SP).setToolTip(f'Spindle: QD75MH4 → {SP_HW} (không phải khớp robot)')
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
-        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
+        self.table.setFocusPolicy(QtCore.Qt.NoFocus)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
-        hh.setSectionResizeMode(4, QtWidgets.QHeaderView.ResizeToContents)
-        self.table.verticalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Fixed)
-        self.table.verticalHeader().setDefaultSectionSize(20)
+        hh.setSectionResizeMode(5, QtWidgets.QHeaderView.ResizeToContents)
+        hh.setMinimumSectionSize(30)
+        vh = self.table.verticalHeader()
+        vh.setSectionResizeMode(QtWidgets.QHeaderView.Fixed)
+        vh.setDefaultSectionSize(19)
         mono = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont)
-        mono.setPointSizeF(max(8.0, mono.pointSizeF() - 1))
-        for r, row in enumerate(ROWS):
-            self.table.verticalHeaderItem(r).setToolTip(row[5])
-            for c in range(5):
+        mono.setPointSizeF(max(7.5, mono.pointSizeF() - 1.5))
+        bold = QtGui.QFont()
+        bold.setBold(True)
+        labels = []
+        for r, (kind, x) in enumerate(self.layout_rows):
+            if kind == 'hdr':
+                labels.append(dict(GROUPS)[x])
                 it = QtWidgets.QTableWidgetItem('')
-                it.setTextAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-                it.setToolTip(row[5])
-                if c < 4:
+                it.setBackground(HDR_BG)
+                self.table.setItem(r, 0, it)
+                self.table.setSpan(r, 0, 1, 6)
+                continue
+            key, label, unit, _, _, _, tip = ROWS[x]
+            labels.append(label)
+            for c in range(6):
+                it = QtWidgets.QTableWidgetItem('')
+                it.setToolTip(tip)
+                if c < 5:
                     it.setFont(mono)
+                    it.setTextAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
                 else:
                     it.setForeground(QtGui.QBrush(QtGui.QColor('#777')))
                     it.setTextAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
                 self.table.setItem(r, c, it)
-            self.table.item(r, 4).setText(row[2])
-        self.table.itemSelectionChanged.connect(self._row_help)
-        self.table.verticalHeader().sectionClicked.connect(self._header_help)
+            self.table.item(r, 5).setText(unit)
+        self.table.setVerticalHeaderLabels(labels)
+        for r, (kind, x) in enumerate(self.layout_rows):
+            hi = self.table.verticalHeaderItem(r)
+            if kind == 'hdr':
+                hi.setFont(bold)
+                hi.setBackground(HDR_BG)
+            else:
+                hi.setToolTip(ROWS[x][6])
         lay.addWidget(self.table, stretch=1)
-
-        self.help_lbl = QtWidgets.QLabel(HINT)
-        self.help_lbl.setWordWrap(True)
-        self.help_lbl.setMinimumHeight(44)
-        self.help_lbl.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
-        self.help_lbl.setStyleSheet('background: #f1f4f9; border: 1px solid #d5dbe6; border-radius: 3px; '
-                                    'padding: 3px 6px; color: #333; font-size: 11px')
-        lay.addWidget(self.help_lbl)
 
         self.sum_lbl = QtWidgets.QLabel()
         self.sum_lbl.setStyleSheet('font-size: 11px')
+        self.sum_lbl.setWordWrap(True)
         lay.addWidget(self.sum_lbl)
 
         g = QtWidgets.QGroupBox('Chạy thử PTP (thời gian thực, 4 khớp đồng bộ)')
@@ -181,7 +238,7 @@ class DriveWindow(QtWidgets.QWidget):
             s.setSuffix('°')
             s.setPrefix(f'q{i + 1} ')
             s.setButtonSymbols(QtWidgets.QAbstractSpinBox.NoButtons)
-        b_run = QtWidgets.QPushButton('Chạy PTP')
+        self.b_run = b_run = QtWidgets.QPushButton('Chạy PTP')
         b_run.clicked.connect(self.run_ptp)
         b_stop = QtWidgets.QPushButton('Dừng')
         b_stop.clicked.connect(self.stop_ptp)
@@ -197,107 +254,91 @@ class DriveWindow(QtWidgets.QWidget):
         h.addWidget(b_reset, 2, 3)
         self.play_lbl = QtWidgets.QLabel('')
         self.play_lbl.setStyleSheet('color: #555; font-size: 11px')
+        self.play_lbl.setWordWrap(True)
         h.addWidget(self.play_lbl, 3, 0, 1, 4)
         lay.addWidget(g)
         collapsible(g, key='drive_ptp')
 
         self._fill_static()
-        self._apply_groups()
+        self._set_full(self.full)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(50)
 
-    # ---------------------------------------------------------- giao diện ----
-    def _build_menu(self):
-        menu = QtWidgets.QMenu(self)
-        self.group_acts = {}
-        for key, label in GROUPS:
-            a = menu.addAction(label)
-            a.setCheckable(True)
-            a.setChecked(key not in self.hidden)
-            a.toggled.connect(lambda on, k=key: self._set_group(k, on))
-            self.group_acts[key] = a
-        menu.addSeparator()
-        menu.addAction('Chế độ gọn (vị trí, tốc độ, tỉ lệ)').triggered.connect(
-            lambda: self._set_groups(COMPACT_GROUPS))
-        menu.addAction('Hiện tất cả').triggered.connect(lambda: self._set_groups({k for k, _ in GROUPS}))
-        return menu
+    # ---------------------------------------------------------- giao dien ----
+    def _set_full(self, on):
+        self.full = bool(on)
+        self.btn_full.setText('Đầy đủ' if self.full else 'Gọn')
+        save_set('drive_view', {'full'} if self.full else set())
+        for key, r in self.row_of.items():
+            row = next(x for x in ROWS if x[0] == key)
+            self.table.setRowHidden(r, row[5] and not self.full)
 
-    def _set_group(self, key, on):
-        (self.hidden.discard if on else self.hidden.add)(key)
-        save_set('drive_hidden_groups', self.hidden)
-        self._apply_groups()
+    def _set(self, key, c, text, bg=None):
+        it = self.table.item(self.row_of[key], c)
+        it.setText(text)
+        it.setBackground(bg if bg is not None else QtGui.QBrush())
 
-    def _set_groups(self, shown):
-        for k, a in self.group_acts.items():
-            a.blockSignals(True)
-            a.setChecked(k in shown)
-            a.blockSignals(False)
-        self.hidden = {k for k, _ in GROUPS if k not in shown}
-        save_set('drive_hidden_groups', self.hidden)
-        self._apply_groups()
-
-    def _apply_groups(self):
-        for r, row in enumerate(ROWS):
-            self.table.setRowHidden(r, row[4] in self.hidden)
-
-    def _set_help(self, text):
-        self.help_lbl.setText(text)
-
-    def _row_help(self):
-        rows = self.table.selectionModel().selectedRows()
-        if rows:
-            self._header_help(rows[0].row())
-
-    def _header_help(self, r):
-        key, label, unit, _, _, detail = ROWS[r]
-        self._set_help(f'<b>{label}</b>{f" ({unit})" if unit else ""}: {detail}')
-
-    def _link(self, name):
-        d = self.drive
-        if name == 'chain':
-            self._set_help(
-                '<b>Chuỗi truyền động</b>: lệnh QD75 (Pr.1 = pulse) → bánh răng điện tử QD75 '
-                '(Pr.2 / (Pr.3 × Pr.4)) → xung PULSE/SIGN → driver (xung lệnh / vòng motor) → motor → '
-                'hộp số 1:N → khớp. Xung / độ khớp = xung / vòng × N / 360.')
-        elif d.gear_ok:
-            self._set_help('<b>Bánh răng điện tử QD75</b> = Pr.2 / (Pr.3 × Pr.4) = 1: '
-                           '1 đơn vị lệnh = 1 xung ra driver, 10 000 xung = 1 vòng motor.')
+    # ------------------------------------------------------------ du lieu ----
+    def _fill_static(self):
+        d, sc = self.drive, self.sp_cfg
+        ax = _sp_axis()
+        sp_ppd = sc.units_per_rev * sc.gear_ratio / 360.0
+        static = {'axis': [f'Axis {a}' for a in d.axis] + [f'MH4 Ax {ax}' if ax else NA],
+                  'driver': [dr.replace('MR-', '') for dr in d.driver] + ['J3-10B'],
+                  'ratio': [f'1:{n:g}' for n in d.ratio] + [f'1:{sc.gear_ratio:g}'],
+                  'ppd': [f'{v:,.2f}' for v in d.pulses_per_deg] + [f'{sp_ppd:,.2f}'],
+                  'res': [f'{1 / v:.5f}' for v in d.pulses_per_deg] + [f'{1 / sp_ppd:.5f}']}
+        for key, vals in static.items():
+            for c, v in enumerate(vals):
+                self._set(key, c, v)
+        for c, (dr, cab) in enumerate(zip(d.driver, d.cabinet)):
+            self.table.item(self.row_of['driver'], c).setToolTip(f'{dr} · tủ {cab}')
+        self.table.item(self.row_of['driver'], SP).setToolTip(SP_HW)
+        for key in ('q_deg', 'soft_gap', 'motor_rev', 'pulse', 'cmd', 'qdd_deg', 'max_qd', 'max_qdd', 'vmax_pct',
+                    'amax_pct'):
+            self._set(key, SP, NA)
+        for c in range(4):
+            self._set('drill_pct', c, NA)
+        if d.gear_ok:
+            self.gear_lbl.setText('Bánh răng điện tử QD75 = 1 ✓')
+            self.gear_lbl.setStyleSheet('color: #2a7a2a; font-size: 11px')
+            self.gear_lbl.setToolTip('Pr.2 / (Pr.3 × Pr.4) = 1: 1 đơn vị lệnh = 1 xung ra driver.')
         else:
-            self._set_help(
-                '<b>Bánh răng điện tử QD75</b> = Pr.2 / (Pr.3 × Pr.4) = '
-                f'{", ".join(f"{g:g}" for g in d.qd75_gear)}: 1 đơn vị lệnh chỉ ra {d.qd75_gear[0]:g} xung. '
-                'Cần đặt Pr.3 = Pr.2 = 10 000 trong GX Works2 rồi ghi xuống QD75 '
+            self.gear_lbl.setText(f'⚠ Bánh răng điện tử QD75 = {d.qd75_gear[0]:g} (Pr.3 ≠ Pr.2)')
+            self.gear_lbl.setStyleSheet('color: #b00020; font-weight: bold; font-size: 11px')
+            self.gear_lbl.setToolTip(
+                f'Pr.2 / (Pr.3 × Pr.4) = {", ".join(f"{g:g}" for g in d.qd75_gear)}: 1 đơn vị lệnh chỉ ra '
+                f'{d.qd75_gear[0]:g} xung. Cần đặt Pr.3 = Pr.2 trong GX Works2 rồi ghi xuống QD75 '
                 '(code chặn gửi quỹ đạo cho đến khi sửa trong config.ini).')
 
-    # ------------------------------------------------------------ dữ liệu ----
-    def _fill_static(self):
-        d = self.drive
-        static = {'axis': [f'Axis {a}' for a in d.axis],
-                  'driver': [f'{dr.replace("MR-", "")} · tủ {c}' for dr, c in zip(d.driver, d.cabinet)],
-                  'ratio': [f'1:{n:g}' for n in d.ratio],
-                  'ppd': [f'{v:,.2f}' for v in d.pulses_per_deg],
-                  'res': [f'{1 / v:.6f}' for v in d.pulses_per_deg]}
-        for r, row in enumerate(ROWS):
-            if row[0] in static:
-                for c in range(4):
-                    self.table.item(r, c).setText(static[row[0]][c])
-        if d.gear_ok:
-            self.gear_lbl.setText('Bánh răng điện tử QD75 = 1 ✓  <a href="gear">(?)</a>')
-            self.gear_lbl.setStyleSheet('color: #2a7a2a')
-        else:
-            self.gear_lbl.setText(
-                f'⚠ Bánh răng điện tử QD75 = {d.qd75_gear[0]:g} (Pr.3 ≠ Pr.2)  <a href="gear">(?)</a>')
-            self.gear_lbl.setStyleSheet('color: #b00020; font-weight: bold')
-
     def reset_max(self):
-        self.mx = dict(qd=np.zeros(4), rpm=np.zeros(4), pps=np.zeros(4), qdd=np.zeros(4), tip=0.0)
+        self.mx = dict(qd=np.zeros(4), rpm=np.zeros(4), pps=np.zeros(4), qdd=np.zeros(4), tip=0.0,
+                       sp_rpm=0.0, sp_pps=0.0)
+
+    def set_spindle(self, rpm, forward=True, src='mô phỏng'):
+        """Dat so v/ph LENH cua spindle de hien o cot Spindle (rpm None = khong biet -> '-'; 0 = dung)."""
+        self.sp = dict(rpm=None if rpm is None else float(rpm), fwd=bool(forward), src=src)
+        strip = getattr(self.main, 'strip', None)
+        if strip is not None:
+            if rpm is None:
+                strip.set_spindle(None)
+            else:
+                n = abs(float(rpm))
+                strip.set_spindle('dừng' if n < 1e-6 else f'{n:g} v/ph {"thuận" if forward else "ngược"} ({src})')
+
+    def set_locked(self, on):
+        """Nguon goc THAT: khoa Chay PTP thu (khong keo robot tren man hinh lech khoi vi tri that)."""
+        if on:
+            self.stop_ptp()
+        self.b_run.setEnabled(not on)
+        self.b_run.setToolTip('Đang hiện robot THẬT: không chạy PTP thử.' if on else '')
 
     def feed(self, q_real, tip_world):
-        """Gọi từ cửa sổ chính mỗi lần tư thế thay đổi."""
+        """Goi tu cua so chinh moi lan tu the thay doi."""
         t = time.perf_counter()
         q_real = np.asarray(q_real, float)
-        if self.exact is not None:                        # PTP thử: vận tốc / gia tốc chính xác từ quỹ đạo
+        if self.exact is not None:                        # PTP thu: van toc / gia toc chinh xac tu quy dao
             self.qd, self.qdd = self.exact
             self.exact = None
             self.source = 'quỹ đạo (chính xác)'
@@ -312,7 +353,7 @@ class DriveWindow(QtWidgets.QWidget):
             if dt < 1e-3:
                 return
             qd_new = wrap(q_real - self.q) / dt
-            if dt > 0.5:                                   # nghỉ lâu -> bắt đầu lại từ đứng yên
+            if dt > 0.5:                                   # nghi lau -> bat dau lai tu dung yen
                 qd_new = np.zeros(4)
             a = 0.5
             qd = a * qd_new + (1 - a) * self.qd
@@ -324,12 +365,16 @@ class DriveWindow(QtWidgets.QWidget):
         self.q, self.t_last, self.tip = q_real, t, np.asarray(tip_world, float)
 
     def _tick(self):
-        if self.t_last is not None and time.perf_counter() - self.t_last > 0.25:   # không còn chuyển động
+        if self.t_last is not None and time.perf_counter() - self.t_last > 0.25:   # khong con chuyen dong
             self.qd = self.qd * 0.0
             self.qdd = self.qdd * 0.0
             self.v_tip = 0.0
         if self.isVisible():
             self._refresh()
+
+    @staticmethod
+    def _pct_bg(v):
+        return BAD_BG if v > 100 else WARN_BG if v > 80 else None
 
     def _refresh(self):
         d, lim, cfg = self.drive, self.lim, self.cfg
@@ -345,27 +390,68 @@ class DriveWindow(QtWidgets.QWidget):
         st.update(max_qd=mx['qd'], max_rpm=mx['rpm'], max_pps=mx['pps'], max_qdd=mx['qdd'])
         lo, hi = (cfg.soft_min, cfg.soft_max) if self.main.soft else (cfg.q_min, cfg.q_max)
         st['soft_gap'] = np.degrees(np.minimum(self.q - lo, hi - self.q))
-        for r, (key, _, _, fmt, grp, _) in enumerate(ROWS):
-            if key not in st or grp in self.hidden:
+        st['dir'] = ['+' if v > 1e-3 else '−' if v < -1e-3 else '0' for v in st['qd_deg']]
+        full = self.full
+        for key, _, _, fmt, grp, full_only, _ in ROWS:
+            if key not in st or (full_only and not full):
                 continue
             for c in range(4):
+                if fmt is None:
+                    self._set(key, c, str(st[key][c]))
+                    continue
                 v = float(st[key][c])
-                it = self.table.item(r, c)
-                it.setText(fmt.format(v))
                 bg = None
                 if key in PCT_ROWS:
-                    bg = BAD_BG if v > 100 else WARN_BG if v > 80 else None
+                    bg = self._pct_bg(v)
                 elif key == 'soft_gap':
                     bg = BAD_BG if v < 0 else WARN_BG if v < 5 else None
-                it.setBackground(bg if bg is not None else QtGui.QBrush())
+                self._set(key, c, _fmt(fmt, v), bg)
+        self._refresh_spindle(full)
+        self._refresh_summary(st)
+
+    def _refresh_spindle(self, full):
+        sc, sp = self.sp_cfg, self.sp
+        rpm = sp['rpm']
+        keys = ('dir', 'qd_deg', 'motor_rpm', 'pps', 'max_rpm', 'max_pps', 'pr8_pct', 'rated_pct', 'drill_pct')
+        if rpm is None:                                   # khong co nguon (vd. PLC that: chua doc duoc toc do)
+            for k in keys:
+                self._set(k, SP, NA)
+            return
+        n = abs(rpm)
+        sgn = 1.0 if sp['fwd'] else -1.0
+        pps = n * sc.units_per_rev / 60.0
+        self.mx['sp_rpm'] = max(self.mx['sp_rpm'], n * sc.gear_ratio)
+        self.mx['sp_pps'] = max(self.mx['sp_pps'], pps)
+        self._set('dir', SP, 'dừng' if n < 1e-6 else 'thuận' if sp['fwd'] else 'ngược')
+        self._set('qd_deg', SP, _fmt('{:,.0f}', sgn * n * 6.0))
+        self._set('motor_rpm', SP, _fmt('{:,.0f}', sgn * n * sc.gear_ratio))
+        self._set('pps', SP, f'{pps:,.0f}')
+        if full:
+            self._set('max_rpm', SP, f'{self.mx["sp_rpm"]:,.0f}')
+            self._set('max_pps', SP, f'{self.mx["sp_pps"]:,.0f}')
+        v = 100.0 * pps / sc.qd75_speed_limit_units_s if sc.qd75_speed_limit_units_s else None
+        self._set('pr8_pct', SP, NA if v is None else f'{v:.0f}', None if v is None else self._pct_bg(v))
+        v = 100.0 * n * sc.gear_ratio / sc.max_rpm if sc.max_rpm else None
+        self._set('rated_pct', SP, NA if v is None else f'{v:.0f}', None if v is None else self._pct_bg(v))
+        v = 100.0 * n / self.sp_drill_max if self.sp_drill_max else None
+        self._set('drill_pct', SP, NA if v is None else f'{v:.0f}', None if v is None else self._pct_bg(v))
+
+    def _refresh_summary(self, st):
+        d, cfg, mx = self.drive, self.cfg, self.mx
         comp = float(np.sqrt(np.sum(d.to_cmd(st['pps']) ** 2)))
         ref = d.ref_joint
+        q34 = float(np.degrees(self.q[2] + self.q[3]))
+        q34_min = float(np.degrees(cfg.q34_min))
+        col = '#b00020' if q34 < q34_min - 1e-6 else '#b26a00' if q34 < q34_min + 5 else '#2a7a2a'
+        sp = self.sp
+        sp_txt = '' if sp['rpm'] is None else f' · spindle: {sp["src"]}'
         self.sum_lbl.setText(
-            f'Mũi dao: {self.v_tip:,.1f} mm/s (max {mx["tip"]:,.1f})   ·   '
-            f'Nội suy 4 trục: {comp:,.0f} xung/s = {100 * comp / d.vlim_pps[ref]:.0f} % Pr.8 trục 1 (J{ref + 1})'
-            f'   ·   nguồn: {self.source}')
+            f'Mũi khoan: {self.v_tip:,.1f} mm/s (max {mx["tip"]:,.1f}) · '
+            f'nội suy 4 trục: {comp:,.0f} xung/s = {100 * comp / d.vlim_pps[ref]:.0f} % Pr.8 trục 1 (J{ref + 1}) · '
+            f'<span style="color:{col}"><b>q3 + q4 = {q34:.1f}°</b> (giới hạn mềm ≥ {q34_min:g}°)</span> · '
+            f'nguồn: {self.source}{sp_txt}')
 
-    # ------------------------------------------------------------ PTP thử ----
+    # ------------------------------------------------------------ PTP thu ----
     def run_ptp(self):
         self.stop_ptp()
         cfg = self.cfg
@@ -403,7 +489,3 @@ class DriveWindow(QtWidgets.QWidget):
         if self.play:
             self.play['timer'].stop()
             self.play = None
-
-    def closeEvent(self, e):
-        self.stop_ptp()
-        super().closeEvent(e)

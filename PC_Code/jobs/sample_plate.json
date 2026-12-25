@@ -1,0 +1,18 @@
+{
+  "name": "sample_plate",
+  "note": "Phoi mau 150 x 100 mm. Toa do lo (u, v) trong he phoi: u theo canh dai, v theo canh ngan, goc o TAM phoi; dau den huong nam o (-57, -32). d = duong kinh mui (mm, phai thuoc [drill_set]; 2026-12-24 doi theo bo moi G1..G4 = 3,0 / 3,5 / 5,0 / 6,0); depth = chieu sau (mm).",
+  "holes": [
+    {"u": -40, "v": -30, "d": 3.0, "depth": 8},
+    {"u": -10, "v": -30, "d": 3.5, "depth": 8},
+    {"u":  20, "v": -30, "d": 5.0, "depth": 8},
+    {"u":  50, "v": -30, "d": 6.0, "depth": 8},
+    {"u": -50, "v":   0, "d": 5.0, "depth": 8},
+    {"u": -20, "v":   0, "d": 3.0, "depth": 8},
+    {"u":  10, "v":   0, "d": 6.0, "depth": 8},
+    {"u":  40, "v":   0, "d": 3.5, "depth": 8},
+    {"u": -50, "v":  30, "d": 3.5, "depth": 8},
+    {"u": -15, "v":  30, "d": 5.0, "depth": 8},
+    {"u":  20, "v":  30, "d": 3.0, "depth": 8},
+    {"u":  55, "v":  30, "d": 6.0, "depth": 8}
+  ]
+}

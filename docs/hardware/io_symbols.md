@@ -68,4 +68,4 @@ Md.20 pos `G800+100(i-1)` (2w); Md.22 speed G804; Md.23 error G806; Md.24 warnin
 ## 8. Config symbols
 `home_offset_deg` -90,90,-90,-90; drilling pitch -90°; world frame mm, z=0 table, `flip_y=true`; `d_tool` ≈250 mm (add drill length before real drilling); `MAX_SEG`=590; `MIN_REF_PULSE`=3; `ptp_tool_v_mm_s`=250 @override 1.0; anti-vibration `T ≥ N/f_min`, f_min=3 Hz; `straight_tol_mm`=0.5. Drill cycle: PTP above hole → descend → wait `settle_s` → (retract -0.5 → peck `peck_mm` → retract)* → lift.
 Tiers: A override 0.1 soft ±14°; B 0.25, ±44° (QD75 ±45°); C 0.5; D 1.0. Tier B Pr.8 = 37500/60000/5000/50000 (axis order). Live numbers: `PC_Code/config.ini`.
-Driver terms: PA05, PA06/07, PA11/12, PA13/14, PB03, PC43 (MR-JE)/PC01 (MR-J3) = AL.52 level, PD01, SON, EM2/EM1, LSP/LSN, RD, ALM, AL.50/51/52/35. FakeLink = `PLC_Simulation/fake_plc.py`; real-home confirm string `XAC NHAN`.
+Driver terms: PA05, PA06/07, PA11/12, PA13/14, PB03, PC43 (MR-JE)/PC01 (MR-J3) = AL.52 level, PD01, SON, EM2/EM1, LSP/LSN, RD, ALM, AL.50/51/52/35. FakeLink = `PLC_Simulation/fake_plc.py`; real-home confirm string `yes`.

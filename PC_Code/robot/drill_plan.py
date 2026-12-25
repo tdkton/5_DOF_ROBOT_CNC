@@ -152,7 +152,7 @@ def plan_job(job, pose, planner, held0=-1, collision=None, diameters=None, rc=No
         h.tool = tool_index(h.d, diameters)
         name = f'Lỗ {h.idx} ({h.u:g}, {h.v:g}) Ø{h.d:g}'
         if h.tool < 0:
-            skipped.append((name, f'đường kính {h.d:g} mm không có trong bộ dao {diameters}'))
+            skipped.append((name, f'đường kính {h.d:g} mm không có trong bộ mũi khoan {diameters}'))
             continue
         h.prot = prot[h.tool]
         ik = tj.ik_solver(cfg, robot, np.zeros(4))
@@ -273,7 +273,7 @@ def tool_protrusions(diameters=None):
     if diameters is not None:
         for k in range(4):
             if abs(vt.tool_bit(k).diameter_mm - float(diameters[k])) > 1e-6:
-                raise ValueError(f'G{k + 1}: bo dao {tuple(diameters)} lech drill_materials.yaml ({vt.tool_bit(k).diameter_mm:g} mm)')
+                raise ValueError(f'G{k + 1}: bo mui khoan {tuple(diameters)} lech drill_materials.yaml ({vt.tool_bit(k).diameter_mm:g} mm)')
     return out
 
 

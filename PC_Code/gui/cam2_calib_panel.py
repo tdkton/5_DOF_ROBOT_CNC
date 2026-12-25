@@ -1,4 +1,4 @@
-"""CALIBRATION > ④ Camera 2: hieu chuan camera 2 (pixel -> toa do robot) tung buoc, co huong dan.
+"""CALIBRATION > Camera 2: hieu chuan camera 2 (pixel -> toa do robot) tung buoc, co huong dan.
 
   0 Chuan bi      in marker, chon chi so camera
   1 Ong kinh      chup 15-25 anh bang ChArUco -> K, meo (cam2_intrinsics.json)
@@ -8,7 +8,7 @@
   5 Moc troi      luu / kiem marker co dinh; bam anh -> X, Y de doi chieu bang chot
 
 Cung file voi tools/cam2_tool.py (PC_Code/calibration/cam2/). Nguoi van hanh JOG o tab VAN HANH > JOG. Buoc 3 co nut "Dua robot toi" (dau chot cach mat ga 100 mm): goi JogPanel.goto_point,
-mo phong hoac PLC THAT theo o 'Gui xuong PLC THAT' cua tab JOG (hoi XAC NHAN, can D325 = 3).
+mo phong hoac PLC THAT theo o 'Gui xuong PLC THAT' cua tab JOG (qua cong chay that gui/real_gate.py, can D325 = 3).
 'Anh tap (gia lap)': anh tong hop co marker + nut dien toa do dung, de tap quy trinh; KHONG dung ket qua tap de khoan.
 """
 import json
@@ -62,7 +62,7 @@ Thiếu cái nào: dán lại / chỉnh đèn / lau ống kính rồi chụp l�
     """<b>Bước 3 – Robot chạm từng marker</b> (wizard tự chọn id 0 → 11; bấm dòng trong bảng để chọn id khác)<ol>
 <li>Nhập <b>Độ nhô chốt</b> (mm) ở ô bên dưới.</li>
 <li>Khung <b>Đưa robot tới</b>: bấm 1 lần ở mô phỏng để xem đường đi, rồi tích <b>Robot THẬT</b> ngay trong khung (cùng ô
-"Gửi xuống PLC THẬT" ở tab JOG) và bấm lại → đầu chốt lên cách mặt gá 10 cm (hỏi XAC NHAN, cần D325 = 3). Không kiểm va chạm cột camera.</li>
+"Gửi xuống PLC THẬT" ở tab JOG) và bấm lại → đầu chốt lên cách mặt gá 10 cm (xem trước + yes nếu đang bật xem trước, cần D325 = 3). Không kiểm va chạm cột camera.</li>
 <li>Bấm <b>→ Mở tab JOG</b>. Với marker có <span style="color:#f9a825"><b>vòng vàng</b></span> trên ảnh:
 JOG X, Y tới trên tâm dấu +; hạ Z <b>10 → 2 → 0,2 mm</b> (luôn đi −Z) tới khi đầu chốt <b>cách giấy 0,2–1 mm, chưa chạm</b>;
 chỉnh X, Y bước 0,2 mm cho đầu chốt <b>trúng tâm +</b> (nhìn từ 2 phía vuông góc).</li>
@@ -389,7 +389,7 @@ class Cam2CalibPanel(QtCore.QObject):
 
     def _goto_box(self):
         """Dua robot toi tren vung lam viec (dau chot cach mat ga 'cao' mm) de bat dau JOG nhanh. Chay qua JOG panel:
-        mo phong hoac PLC THAT theo o 'Gui xuong PLC THAT' cua tab JOG (hoi XAC NHAN)."""
+        mo phong hoac PLC THAT theo o 'Gui xuong PLC THAT' cua tab JOG (qua cong chay that)."""
         from robot import work_area as wa
         wc = wa.load_cfg()
         if wc.shape == 'annulus':
@@ -411,24 +411,22 @@ class Cam2CalibPanel(QtCore.QObject):
         h = QtWidgets.QHBoxLayout()
         self.b_goto = self._btn('Đưa robot tới', self.goto_above, '#6a1b9a',
                                 'Nâng thẳng lên (nếu đang thấp hơn) rồi PTP tới điểm. PLC thật chỉ khi ô "Robot THẬT" bên dưới đang bật '
-                                '(hỏi XAC NHAN, cần D325 = 3). Không kiểm va chạm cột camera.')
+                                '(xem trước + yes nếu đang bật, cần D325 = 3). Không kiểm va chạm cột camera.')
         h.addWidget(self.b_goto)
         h.addWidget(self._btn('Về HOME', self.go_home, '#37474f',
                               'Nâng thẳng tới độ cao "Cao trên mặt gá" (nếu đang thấp hơn) rồi PTP về HOME (mọi khớp = 0). '
-                              'Mô phỏng / robot THẬT theo ô bên dưới (hỏi XAC NHAN, cần D325 = 3). Không kiểm va chạm cột camera.'))
+                              'Mô phỏng / robot THẬT theo ô bên dưới (cần D325 = 3). Không kiểm va chạm cột camera.'))
         h.addWidget(self._btn('Lấy X, Y từ ô X, Y ở trên', lambda: (self.sp_gx.setValue(self.sp_x.value()), self.sp_gy.setValue(self.sp_y.value()))))
         g.addLayout(h, 2, 0, 1, 4)
         self.chk_real = QtWidgets.QCheckBox('Robot THẬT: gửi lệnh xuống PLC (nguy hiểm: robot chuyển động thật)')
         self.chk_real.setStyleSheet('color:#a00000; font-weight:bold')
         self.chk_real.setToolTip('Chính là ô "Gửi xuống PLC THẬT" ở VẬN HÀNH › JOG (đồng bộ 2 chiều): "Đưa robot tới" và JOG '
-                                 'gửi xuống PLC thật, mỗi lần hỏi gõ XAC NHAN, cần D325 = 3. PLC chỉ 1 kết nối MC: '
+                                 'gửi xuống PLC thật (bật ô: tick + yes 1 lần), cần D325 = 3. PLC chỉ 1 kết nối MC: '
                                  'đóng GX Works / MR Configurator2, tắt "Theo dõi PLC thật".')
         self.chk_real.toggled.connect(self._real_req)
         g.addWidget(self.chk_real, 3, 0, 1, 3)
-        self.b_home = self._btn('Xác nhận gốc', self.confirm_home, '#b00020',
-                                'Báo D325 = 1 (chưa xác nhận gốc): robot đang ở GỐC thì bấm, gõ XAC NHAN. Chỉ gửi CONFIRM, robot không chạy. '
-                                'Cùng nút ở VẬN HÀNH › JOG.')
-        g.addWidget(self.b_home, 3, 3)
+        self.b_home = self._btn('Xác nhận gốc', self.confirm_home, '#b00020', '')
+        self.b_home.setVisible(False)                         # GD2: nut chung "Xác nhận gốc…" o dai dau tab CALIBRATION
         self.lbl_goto = self._res()
         g.addWidget(self.lbl_goto, 4, 0, 1, 4)
         QtCore.QTimer.singleShot(0, self._link_real)          # tab JOG tao sau tab CALIBRATION
@@ -478,17 +476,7 @@ class Cam2CalibPanel(QtCore.QObject):
             if not jp.chk_real.isEnabled():
                 QtWidgets.QMessageBox.warning(self.win, 'Robot thật', 'Ô PLC thật ở JOG đang bị khóa (đang chạy calib / JOG / việc khác giữ kết nối MC).')
                 return
-            if QtWidgets.QMessageBox.warning(
-                    self.win, 'Robot THẬT',
-                    'Bật chế độ robot THẬT cho Camera 2 (và tab JOG)?\n\n'
-                    '- Servo không có alarm (xem MR Configurator2), gốc đã xác nhận (D325 = 3).\n'
-                    '- Đóng GX Works / MR Configurator2, tắt "Theo dõi PLC thật" (PLC chỉ 1 kết nối MC).\n'
-                    '- Spindle tắt, không ai trong vùng robot, tay cạnh nút dừng khẩn.\n'
-                    '- Không kiểm va chạm cột camera / gá / dây.\n\n'
-                    'Mỗi lần chạy vẫn hỏi gõ XAC NHAN.',
-                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
-                return
-            jp.chk_real.setChecked(True)                         # cac kiem tra cua JOG (ket noi MC dang bi giu...) chay o day
+            jp.chk_real.setChecked(True)                         # JOG hoi tick + yes 1 lan va kiem ket noi MC / D325
             self.say('Robot THẬT: bật' if jp.chk_real.isChecked() else 'Robot THẬT: không bật được (xem thông báo ở tab JOG).')
         finally:
             self._real_sync()

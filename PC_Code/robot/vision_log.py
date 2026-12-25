@@ -81,7 +81,7 @@ def annotate_tool(img, cam, tip, obs, title, diameters):
     x0, x1 = int(min(u0[0], u1[0]) - 30), int(max(u0[0], u1[0]) + 30)
     y0, y1 = int(min(v0[0], v1[0]) - 10), int(max(v0[0], v1[0]) + 10)
     cv2.rectangle(out, (x0, y0), (x1, y1), (0, 200, 255), 1)
-    txt = (f'd={obs.bit.diameter_mm:.2f}mm w={obs.bit.width_px:.1f}px -> dao {obs.diam_idx + 1} conf {obs.confidence:.2f}'
+    txt = (f'd={obs.bit.diameter_mm:.2f}mm w={obs.bit.width_px:.1f}px -> mui {obs.diam_idx + 1} conf {obs.confidence:.2f}'
            if obs.bit.present else 'no tool on spindle')
     cv2.putText(out, txt, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2, cv2.LINE_AA)
     cv2.putText(out, title, (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)

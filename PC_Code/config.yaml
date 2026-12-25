@@ -18,7 +18,7 @@ trajectory:
   h_safe_mm: null          # độ cao di chuyển giữa các lỗ, phía trên mặt phôi
   h_app_mm: null           # độ cao bắt đầu ăn dao, phía trên mặt phôi
   peck_mm: null            # bước ăn dao mỗi nhát
-  feed_mm_s: null          # tốc độ ăn dao cố định; BỎ QUA nếu drilling.feed_per_rev_mm > 0 (tính theo vòng quay)
+  feed_mm_s: 0.5333        # tốc độ ăn dao cố định (mm/s) = F 32 mm/ph của Bakelite (drill_materials.yaml); BỎ QUA nếu drilling.feed_per_rev_mm > 0. Tốc độ thật = số này x override (planner.line, feed=True)
   feed_a_mm_s2: null
   feed_j_mm_s3: null
   settle_s: null           # chờ tắt rung trước khi hạ dao
@@ -35,14 +35,18 @@ trajectory:
 
 # ------------------------------------------------------------------ khoan (spindle quay khi cắt) ----
 drilling:
-  default_rpm: 3000
-  # Tốc độ quay theo đường kính mũi (mm -> v/ph). Mũi nhỏ quay nhanh hơn. Gợi ý khởi đầu, phải chỉnh theo vật liệu thật.
+  # 2026-12-24, theo yêu cầu: theo docs/spindle/drill_materials.md / drill_materials.yaml, vật liệu BAKELITE (chậm nhất, thận trọng).
+  # Đường khoan CŨ (tool_cycle_run --drill, demo_tool_cycle, gui/operate, drill_job) chỉ có MỘT bảng, không chọn được vật liệu.
+  # Muốn vật liệu khác: chép dòng rpm của nó vào đây + F/60 vào trajectory.feed_mm_s, hoặc dùng tab Khoan (tools/drill_run.py, có chọn vật liệu).
+  default_rpm: 510         # <= max_drill_rpm 1400. (2026-12-24: 640 -> 510 = mũi 5,0 Bakelite, vì bỏ mũi 4,0) Dùng khi đường kính không có trong bảng (và làm tốc độ chạy mặc định của spindle_link)
+  # Tốc độ quay theo đường kính mũi (mm -> v/ph) = hàng rpm của Bakelite trong drill_materials.yaml. Mũi lớn quay chậm hơn.
+  # 2026-12-24: bộ mũi mới 3,0 / 3,5 / 5,0 / 6,0; số của 6,0 là SUY LUẬN (n x d không đổi), chưa thử cắt.
   rpm_by_diameter_mm:
-    2.0: 3000
-    2.5: 2700
-    3.0: 2400
-    3.5: 2100
-  feed_per_rev_mm: 0.03    # lượng ăn dao mỗi vòng quay (mm/vòng). > 0: tốc độ ăn dao = giá trị này x rpm / 60. 0 = dùng feed_mm_s
+    3.0: 855
+    3.5: 730
+    5.0: 510
+    6.0: 425
+  feed_per_rev_mm: 0       # 0 = ăn dao cố định theo trajectory.feed_mm_s (F không đổi theo đường kính, đúng bảng vật liệu); > 0: F = giá trị này x rpm
   feed_max_mm_s: 4.0       # chặn trên tốc độ ăn dao tính được
   spin_up_s: 1.2           # chờ spindle đạt tốc độ trước khi hạ xuống ăn dao. PHẢI >= thời gian tăng tốc tới rpm khoan (spindle.accel_ms, JOG limit; PC từ chối nếu thiếu)
   dwell_bottom_s: 0.2      # dừng ở đáy lỗ trước khi rút (bẻ phoi). CHƯA NỐI vào planner.hole (dự phòng), đổi giá trị chưa có tác dụng
@@ -58,7 +62,7 @@ spindle:
   qd75_jog_limit_units_s: 500000     # = "JOG speed limit value" đặt trong GX Works2 = 3000 v/ph (2026-12-17; trước đó 600000). GUI/PC không đọc được từ module: sửa module thì sửa cả dòng này
   # --- căn góc lục giác (xem docs/22 mục 5) ---
   index_deg: 360           # chu kỳ căn: 360 = về đúng bội số của vòng (theo yêu cầu). Lục giác đều khớp mỗi 60° nhưng 60° không chia nguyên 10000 đơn vị -> chỉ hỗ trợ 360, 180, 90, 45 (chu kỳ 10000 / 5000 / 2500 / 1250 đơn vị; dùng 360 là an toàn nhất)
-  hex_offset_deg: 0.0      # góc encoder (0..index) mà lúc đó cạnh lục giác đầu kẹp khớp lỗ lục giác ở gá. DẠY MỘT LẦN trên máy, xem docs/22 mục 5.3
+  hex_offset_deg: 0.0      # góc tham chiếu (0..index) mà spindle căn về trước khi nạp / tháo. KHÔNG cần dạy (đầu spindle ren ngoài tròn): giá trị nào cũng được, nhưng phải GIỮ NGUYÊN giữa lúc nạp và lúc tháo mũi, để lục giác của mũi khớp lại lỗ gá. Xem docs/spindle/spindle.md mục 3
   align_tol_deg: 1.0       # sai số cho phép sau khi căn; lớn hơn thì PLC báo chưa căn, PC dừng
   align_rpm: 20            # tốc độ xoay khi căn góc (chậm)
   forward_is_positive: true  # chiều "thuận" (nạp ren) = chiều tăng Md.20. Nếu servo quay ngược thì đổi bằng Rotation direction của QD75MH4 / PA14 trên driver, KHÔNG đổi ở đây
@@ -72,24 +76,28 @@ tool_change:
   rack_rotate_deg: null
   # Dịch điểm chờ từng gá G1..G4 theo (dx, dy) mm so với tâm miệng lỗ: chỉnh khi thấy robot lệch tâm gá.
   hole_offset_mm: [[0, 0], [0, 0], [0, 0], [0, 0]]
-  approach_mm: 30          # (2) điểm chờ phía trên mặt gá
-  press_mm: 10             # (3) ép xuống thấp hơn mặt gá (lò xo trong gá đẩy mũi khoan khi xoay). Tổng đi xuống = approach + press
-  revs: 5                  # (4) số vòng xoay để nạp (và để nhả)
+  # Quỹ đạo G2 người dùng chốt 2026-12-20 (mouth_z_mm = 130): chờ z=209.5, approach 147, ép 107, nhấc 157
+  approach_mm: 17          # (2) điểm chờ phía trên mặt gá (z = mouth_z + 17 = 147)
+  press_mm: 23             # (3) ép xuống thấp hơn mặt gá (z = mouth_z − 23 = 107; lò xo trong gá đẩy mũi khoan khi xoay). Tổng đi xuống = approach + press = 40
+  revs: 5                  # (4) số vòng xoay để nạp (và để nhả khi release_revs = null): 5 vòng thuận (người dùng chốt 2026-12-20; trước đó 7, rồi 6)
   load_direction: forward  # forward = thuận (nạp ren), reverse = nghịch
-  release_revs: null       # null = bằng revs; có thể đặt lớn hơn revs 1 vòng để chắc chắn tháo hết ren (phải là số nguyên vòng)
-  lift_mm: 50              # (5) nâng lên cao hơn mặt gá sau khi nạp / nhả (mũi đã nạp dài hơn nên cao hơn). Tổng đi lên = lift + press
-  rpm: 60                  # tốc độ xoay khi nạp / nhả: CHẬM
+  load_extra_deg: 180      # góc THUẬN thêm sau `revs` vòng nguyên khi nạp (PLC chỉ cho xoay số NGUYÊN vòng, nên nửa vòng làm bằng một lệnh ALIGN tới hex_offset_deg + góc này). 180 = nạp 5,5 vòng; mũi rời gá ở góc hex_offset + 180 và lúc nhả căn lại đúng góc đó. 0 / null = không thêm
+  release_revs: 6          # số vòng NGƯỢC khi nhả (nguyên vòng; null = bằng revs). 6 vòng ngược, người dùng chốt 2026-12-20
+  lift_mm: 27              # (5) nâng lên cao hơn mặt gá sau khi nạp / nhả (z = mouth_z + 27 = 157). Tổng đi lên = lift + press = 50
+  rpm: 20                  # tốc độ xoay khi nạp / nhả: CHẬM (20 v/ph từ 2026-12-20; trước đó 60 rồi 10; 5 vòng ≈ 15 s + nửa vòng ≈ 1,5 s + tăng/giảm tốc)
   dwell_after_press_s: 0.3 # chờ sau khi ép, trước khi xoay
   dwell_after_turn_s: 0.2  # chờ sau khi xoay, trước khi nâng
   align_before_descent: true   # bắt buộc căn lục giác trước mỗi lần xuống gá (cả nhả lẫn nạp)
   chuck_len_mm: 30         # phần đầu kẹp (đường kính nhỏ) được phép chui vào lỗ gá; thân spindle phải ở trên mặt gá. GIẢ ĐỊNH, cần đo
   # Chống va chạm: kiểm khoảng hở giữa thân spindle và gá dọc quỹ đạo; < clearance_min_mm thì lập kế hoạch báo lỗi
   clearance_min_mm: 2.0
+  # Độ cao miệng lỗ gá THẬT so với mặt bàn (mm), đo tay 2026-12-20. null = lấy 120,5 của mô hình CAD (tool_rack.py). Mọi z chờ / approach / ép / nhấc tính từ số này
+  mouth_z_mm: 130
 
 # ------------------------------------------------------------------ tịnh tiến XYZ trên giao diện ----
 jog:
-  steps_mm: [2, 5, 10, 20, 50]   # các bước chọn trong ô bên phải nút (0,2 cm ... 5 cm)
+  steps_mm: [0.2, 0.5, 1, 2, 5, 10, 20, 50]   # các bước chọn trong ô bên phải nút (0,2 mm ... 5 cm). 2026-12-22 thêm 0,2 / 0,5 / 1 mm để chạm marker khi hiệu chuẩn camera 2; robot/jog.py chỉ nhận 0,2..50 mm
   default_step_mm: 10
-  override: 0.25                 # hệ số tốc độ khi chạy bước jog (bị chặn bởi [safety_tier] override_max)
+  override: 0.35                 # hệ số tốc độ khi chạy bước jog (bị chặn bởi [safety_tier] override_max)
   line: true                     # chỉ hỗ trợ true (nội suy đường thẳng Descartes); false bị từ chối
   max_total_offset_mm: 200       # tổng dịch tích lũy tối đa so với điểm bắt đầu phiên jog (chống bấm nhầm liên tục)

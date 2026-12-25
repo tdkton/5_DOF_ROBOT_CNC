@@ -1,0 +1,361 @@
+"""Cong chay THAT dung chung (GD2, 2026-12-24). GUI la noi duy nhat duoc tra loi cau hoi 'yes' cua CLI.
+
+- Xem truoc TUY CHON (o "Xem trước khi chạy thật", luu QSettings 'real_preview', mac dinh BAT):
+  * BAT: CLI ghi quy dao (preview_io) roi hoi 'yes' -> khung "CHỜ CHẠY THẬT" o tab XEM TRUOC. Nut yes chi mo khi: quy dao
+    dang hien co id TRUNG id CLI vua in, da hien >= PREVIEW_MIN_S giay, tick du o, khong co diem bi bo qua (E9),
+    tien trinh van chay. Huy = gui dong trong (CLI dung). Khong bao gio tu chay khi het gio.
+  * TAT: lan chay THAT dau tien cua phien -> hop tick + yes (E1); cac lan sau trong phien GUI tu tra loi 'yes'.
+- D325 (den GOC tren khung 3D): chi cap nhat tu du lieu co san (theo doi PLC, goi UDP, nut "Đọc PLC", "Xác nhận gốc").
+  D325 da biet (<= D325_FRESH_S giay) ma khac 3 -> chan nut chay, ghi ly do. Chua biet -> cho chay (CLI tu kiem D325).
+- Override chung (E5): mot o o dau tab CALIBRATION / VAN HANH, cac o override cua tung panel theo no (chi doc).
+"""
+import time
+
+from qtpy import QtCore, QtWidgets
+
+from gui.widgets import settings
+from gui.yes_dialog import TICK_ESTOP, TICK_HOME, YesDialog
+
+PREVIEW_MIN_S = 5.0
+D325_FRESH_S = 120.0
+OVR_MIN, OVR_DEFAULT, OVR_MAX_GUI = 0.05, 0.35, 0.35
+
+
+def _bool_set(key, default):
+    v = settings().value(key, None)
+    return default if v is None else str(v).lower() in ('1', 'true', 'yes')
+
+
+class RealGate(QtCore.QObject):
+    changed = QtCore.Signal()
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.preview_on = _bool_set('real_preview', True)
+        self.session_ok = False                     # E1: da xac nhan lan dau trong phien (khi tat xem truoc)
+        self.d325 = self.d325_t = None
+        self.d325_src = ''
+        self.pending = None
+        self.task_lines = []                        # o tick rieng cua tac vu sap chay (before_start -> request)
+        from robot.config import read_ini
+        ini = read_ini()
+        tier = ini['safety_tier'] if ini.has_section('safety_tier') else {}
+        self.ov_max = min(OVR_MAX_GUI, float(tier.get('override_max', 0.1)))
+        self.override = min(OVR_DEFAULT, self.ov_max)
+        self.ov_spins = []
+
+    # ------------------------------------------------------------------ cai dat ----
+    def set_preview(self, on):
+        self.preview_on = bool(on)
+        settings().setValue('real_preview', '1' if on else '0')
+        self.changed.emit()
+
+    def set_override(self, v):
+        self.override = max(OVR_MIN, min(float(v), self.ov_max))
+        for sp in self.ov_spins:
+            sp.blockSignals(True)
+            sp.setValue(self.override)
+            sp.blockSignals(False)
+            sp.valueChanged.emit(sp.value())                # panel cap nhat ke hoach theo override moi
+        self.changed.emit()
+
+    def bind_override(self, spins):
+        """O override rieng cua panel -> chi doc, theo o chung."""
+        for sp in spins:
+            sp.setReadOnly(True)
+            sp.setButtonSymbols(QtWidgets.QAbstractSpinBox.NoButtons)
+            sp.setToolTip('Theo ô Override chung ở đầu tab (CALIBRATION / VẬN HÀNH).')
+            self.ov_spins.append(sp)
+        self.set_override(self.override)
+
+    # ------------------------------------------------------------------ D325 ----
+    def set_d325(self, v, src=''):
+        self.d325 = None if v is None else int(v)
+        self.d325_t = time.time() if v is not None else None
+        self.d325_src = src
+        strip = getattr(self.win, 'strip', None)
+        if strip is not None:
+            strip.set_home(self.d325, self.d325_t, src)
+        self.changed.emit()
+
+    def d325_known(self):
+        if self.d325 is None or self.d325_t is None:
+            return None
+        return self.d325 if time.time() - self.d325_t <= D325_FRESH_S else None
+
+    def home_block(self):
+        """Ly do chan chay THAT theo D325 da biet, '' neu khong chan."""
+        v = self.d325_known()
+        if v is None or v == 3:
+            return ''
+        why = {0: 'PLC KHÔNG AN TOÀN (D325 = 0): thiếu tín hiệu an toàn / alarm driver / QD75 chưa READY.',
+               1: 'Chưa xác nhận gốc (D325 = 1): đưa robot về gốc rồi bấm "Xác nhận gốc" ở đầu tab.',
+               4: 'PLC đang chạy quỹ đạo (D325 = 4).',
+               9: 'PLC đang LỖI chốt (D325 = 9): xử lý nguyên nhân rồi Reset robot (VẬN HÀNH > Spindle).'}
+        return why.get(v, f'D325 = {v}, chưa SẴN SÀNG.')
+
+    # ------------------------------------------------------------------ truoc khi bat tien trinh THAT ----
+    def before_start(self, title, lines):
+        """-> True neu duoc bat tien trinh chay THAT. lines: cac muc can tick rieng cua tac vu."""
+        why = self.home_block()
+        if why:
+            QtWidgets.QMessageBox.warning(self.win, 'Chưa chạy được', why)
+            return False
+        if self.preview_on:
+            self.task_lines = list(lines)               # tick o khung CHO CHAY THAT (tab XEM TRUOC)
+            return True
+        if self.session_ok:
+            return True
+        dlg = YesDialog(self.win, f'{title} · lần chạy THẬT đầu tiên của phiên',
+                        'Đang TẮT "Xem trước khi chạy thật": sau khi bấm yes, robot chạy ngay khi kế hoạch lập xong. '
+                        'Các lần chạy thật sau trong phiên này KHÔNG hỏi lại (bật lại "Xem trước" nếu muốn duyệt từng lần).',
+                        checks=list(lines) + [TICK_ESTOP])
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return False
+        self.session_ok = True
+        return True
+
+    # ------------------------------------------------------------------ CLI hoi 'yes' ----
+    def request(self, owner, title, pv_id, prompt, on_yes, on_cancel, alive):
+        """CLI (hoac tac vu trong GUI) dang cho 'yes'. Bat xem truoc -> khung CHO CHAY THAT; tat -> tra loi ngay (E1)."""
+        if not self.preview_on:
+            if not self.session_ok:                      # phong ho: chua qua before_start
+                dlg = YesDialog(self.win, f'{title} · xác nhận chạy THẬT', prompt[-1200:], checks=[TICK_HOME, TICK_ESTOP])
+                if dlg.exec() != QtWidgets.QDialog.Accepted:
+                    on_cancel()
+                    return
+                self.session_ok = True
+            on_yes()
+            return
+        self.drop(None)
+        self.pending = dict(owner=owner, title=title, pv_id=pv_id, prompt=prompt, on_yes=on_yes, on_cancel=on_cancel,
+                            alive=alive, checks=list(getattr(self, 'task_lines', [])) or [TICK_HOME], t_open=time.time())
+        self.task_lines = []
+        self.win.paths.exclusive = 'preview'            # chi con quy dao dang cho duyet (an vet cu / Thay khoan mo phong)
+        self.win.start_trail()
+        pv = self.win.preview
+        pv.gate.open(self.pending)
+        tabs = getattr(self.win, 'tabs', None)
+        if tabs is not None:
+            tabs.setCurrentWidget(pv.page_widget)
+        self.changed.emit()
+
+    def resolve(self, yes):
+        p, self.pending = self.pending, None
+        self._close_ui()
+        if p is None:
+            return
+        if yes:
+            p['on_yes']()
+            ps = getattr(self.win, 'pulse', None)
+            if ps is not None and getattr(ps, 'b_udp', None) is not None and ps.b_udp.isChecked():
+                self.win.set_pose_source('real', 'đang chạy · UDP 5599', stream=True)
+        else:
+            p['on_cancel']()
+        self.changed.emit()
+
+    def drop(self, owner):
+        """Tien trinh ket thuc / bi huy khi dang cho: dong khung (owner None = dong bat ky)."""
+        if self.pending is not None and (owner is None or self.pending['owner'] is owner):
+            self.pending = None
+            self._close_ui()
+            self.changed.emit()
+
+    def _close_ui(self):
+        self.win.paths.exclusive = None
+        self.win.paths.apply()
+        self.win.preview.gate.close()
+
+    # ------------------------------------------------------------------ doc PLC 1 lan ----
+    def read_plc(self):
+        """Doc D325 + vi tri 1 lan (mo MC, doc, dong). Khong doc khi ket noi dang bi giu."""
+        from gui import proc_console
+        ps = self.win.pulse
+        if ps.live:
+            return 'Đang theo dõi PLC / nhận UDP: đèn GỐC cập nhật liên tục, không cần đọc.'
+        if proc_console.any_busy():
+            return 'Có tiến trình đang chạy (giữ kết nối MC).'
+        sp_ = getattr(ps, 'spinp', None)
+        if sp_ is not None and sp_.real_active():
+            return 'Đang test spindle THẬT (giữ kết nối MC).'
+        jp = getattr(ps, 'jogp', None)
+        if jp is not None and jp._busy():
+            return 'JOG đang chạy.'
+        import sys
+        from robot import qd75_verify as qv
+        sys.path.insert(0, str(qv.PLC_DIR))
+        import plc_job as pj
+        from plc_comm import QPlc
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            with QPlc() as plc:
+                st = pj.Link(plc.plc, ps.drive).status()
+        except Exception as e:                                       # noqa: BLE001
+            self.set_d325(None, f'không đọc được: {e}')
+            return f'Không đọc được PLC thật: {e}'
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self.set_d325(int(st['sys']), 'nút Đọc PLC')
+        return f'D325 = {int(st["sys"])} ({pj.d.SYS.get(int(st["sys"]), "?")})'
+
+
+class GatePanel(QtWidgets.QGroupBox):
+    """Khung "CHỜ CHẠY THẬT" o tab XEM TRUOC (an khi khong cho)."""
+
+    def __init__(self, win, preview):
+        super().__init__('CHỜ CHẠY THẬT · duyệt quỹ đạo rồi bấm yes')
+        self.win, self.pv = win, preview
+        self.setStyleSheet('QGroupBox { border: 2px solid #b00020; border-radius: 4px; margin-top: 10px; font-weight: bold; '
+                           'color: #b00020 } QGroupBox::title { subcontrol-origin: margin; left: 8px }')
+        v = QtWidgets.QVBoxLayout(self)
+        self.lbl_task = QtWidgets.QLabel()
+        self.lbl_task.setWordWrap(True)
+        self.lbl_task.setStyleSheet('color: #222; font-weight: normal')
+        v.addWidget(self.lbl_task)
+        self.box_checks = QtWidgets.QVBoxLayout()
+        v.addLayout(self.box_checks)
+        self.lbl_why = QtWidgets.QLabel()
+        self.lbl_why.setWordWrap(True)
+        self.lbl_why.setStyleSheet('color: #b45309; font-weight: normal')
+        v.addWidget(self.lbl_why)
+        row = QtWidgets.QHBoxLayout()
+        self.b_yes = QtWidgets.QPushButton('yes')
+        self.b_yes.setStyleSheet('QPushButton:enabled { background: #b00020; color: white; font-weight: bold; padding: 5px 22px }')
+        self.b_no = QtWidgets.QPushButton('Hủy (không chạy)')
+        self.b_yes.clicked.connect(lambda: self.win.gate.resolve(True))
+        self.b_no.clicked.connect(lambda: self.win.gate.resolve(False))
+        row.addWidget(self.b_yes)
+        row.addWidget(self.b_no)
+        row.addStretch(1)
+        v.addLayout(row)
+        self.cbs = []
+        self.p = None
+        self.seen = 0.0
+        self.t_last = None
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self._upd)
+        self.setVisible(False)
+
+    def open(self, p):
+        self.p = p
+        for cb in self.cbs:
+            cb.setParent(None)
+        self.cbs = []
+        for t in list(p['checks']) + [TICK_ESTOP]:
+            cb = QtWidgets.QCheckBox(t)
+            cb.setStyleSheet('color: #222; font-weight: normal')
+            cb.toggled.connect(self._upd)
+            self.box_checks.addWidget(cb)
+            self.cbs.append(cb)
+        self.seen, self.t_last = 0.0, None
+        self.setVisible(True)
+        self.timer.start(200)
+        self._upd()
+
+    def close(self):
+        self.p = None
+        self.timer.stop()
+        self.setVisible(False)
+
+    def _upd(self, *_):
+        p = self.p
+        if p is None:
+            return
+        meta = self.pv.data['meta'] if self.pv.data is not None else {}
+        id_ok = p['pv_id'] is not None and meta.get('id') == p['pv_id']
+        if not id_ok:
+            self.pv._poll()                                 # chua nap quy dao dang cho: doc file ngay (khong cho chu ky 500 ms)
+            meta = self.pv.data['meta'] if self.pv.data is not None else {}
+            id_ok = p['pv_id'] is not None and meta.get('id') == p['pv_id']
+        now = time.monotonic()
+        tabs = getattr(self.win, 'tabs', None)
+        on_tab = tabs is None or tabs.currentWidget() is self.pv.page_widget
+        if id_ok and on_tab and self.t_last is not None:
+            self.seen += now - self.t_last
+        self.t_last = now
+        why = []
+        if not p['alive']():
+            why.append('tiến trình đã dừng')
+        if p['pv_id'] is None:
+            why.append('tiến trình không ghi được quỹ đạo xem trước: Hủy, hoặc tắt "Xem trước khi chạy thật" rồi chạy lại')
+        elif not id_ok:
+            why.append(f'đang chờ quỹ đạo id {p["pv_id"]} (đang hiện id {meta.get("id", "–")})')
+        skipped = meta.get('skipped') or []
+        if id_ok and skipped:
+            why.append(f'kế hoạch có {len(skipped)} điểm bị bỏ qua: không chạy kế hoạch thiếu điểm')
+        if id_ok and self.seen < PREVIEW_MIN_S:
+            why.append(f'xem quỹ đạo thêm {PREVIEW_MIN_S - self.seen:.0f} s' + ('' if on_tab else ' (ở tab này)'))
+        if not all(c.isChecked() for c in self.cbs):
+            why.append('tick đủ các ô')
+        T = meta.get('T')
+        self.lbl_task.setText(f'<b>{p["title"]}</b> · id {p["pv_id"] or "?"}'
+                              + (f' · {meta.get("n_moves", "?")} chuyển động · ~{T:.0f} s (PLC giả lập)' if id_ok and T else '')
+                              + (f' · override {meta.get("override"):g}' if id_ok and meta.get('override') is not None else ''))
+        self.lbl_why.setText('Chưa mở yes: ' + '; '.join(why) + '.' if why else 'Sẵn sàng: bấm yes để robot THẬT chạy.')
+        self.b_yes.setEnabled(not why)
+
+
+class RealBar(QtWidgets.QFrame):
+    """Dai dau tab CALIBRATION / VAN HANH: xem truoc tuy chon, override chung, doc PLC, xac nhan goc."""
+
+    def __init__(self, win):
+        super().__init__()
+        self.win, self.g = win, win.gate
+        self.setObjectName('realBar')
+        self.setStyleSheet('QFrame#realBar { background: #fff4f4; border-bottom: 1px solid #e7b4b4 }')
+        h = QtWidgets.QHBoxLayout(self)
+        h.setContentsMargins(6, 2, 6, 2)
+        self.cb_prev = QtWidgets.QCheckBox('Xem trước khi chạy thật')
+        self.cb_prev.setToolTip(f'Bật: quỹ đạo hiện ở tab XEM TRƯỚC, nút yes mở sau ≥ {PREVIEW_MIN_S:g} s + tick đủ ô.\n'
+                                'Tắt: robot chạy ngay khi kế hoạch lập xong (lần đầu mỗi phiên vẫn hỏi tick + yes).')
+        self.cb_prev.toggled.connect(self.g.set_preview)
+        h.addWidget(self.cb_prev)
+        h.addWidget(QtWidgets.QLabel('Override:'))
+        self.sp_ov = QtWidgets.QDoubleSpinBox()
+        self.sp_ov.setRange(OVR_MIN, self.g.ov_max)
+        self.sp_ov.setDecimals(2)
+        self.sp_ov.setSingleStep(0.05)
+        self.sp_ov.setToolTip(f'Override chung cho Calibration / Thay khoan / Khoan (tối đa {self.g.ov_max:g}: '
+                              'min(giới hạn GUI, override_max của bậc an toàn)). CLI vẫn tự kiểm override_max.')
+        self.sp_ov.valueChanged.connect(self.g.set_override)
+        h.addWidget(self.sp_ov)
+        h.addStretch(1)
+        self.b_read = QtWidgets.QPushButton('Đọc PLC')
+        self.b_read.setToolTip('Mở kết nối MC, đọc D325 + vị trí 1 lần rồi đóng (không ghi gì).')
+        self.b_read.clicked.connect(self._read)
+        self.b_home = QtWidgets.QPushButton('Xác nhận gốc…')
+        self.b_home.clicked.connect(self._home)
+        h.addWidget(self.b_read)
+        h.addWidget(self.b_home)
+        self.g.changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        g = self.g
+        self.cb_prev.blockSignals(True)
+        self.cb_prev.setChecked(g.preview_on)
+        self.cb_prev.blockSignals(False)
+        self.sp_ov.blockSignals(True)
+        self.sp_ov.setValue(g.override)
+        self.sp_ov.blockSignals(False)
+        v = g.d325_known()
+        can = v in (None, 1)
+        self.b_home.setEnabled(can and g.pending is None)
+        self.b_home.setToolTip('Robot đang ở gốc thật → đọc PLC, hỏi yes, gửi RESET + CONFIRM (robot không chuyển động). '
+                               'Cần sau mỗi lần bật điện PLC / mất an toàn.' if can else
+                               {3: 'PLC đã SẴN SÀNG (D325 = 3): không cần xác nhận.',
+                                0: 'PLC KHÔNG AN TOÀN (D325 = 0): xử lý an toàn trước.',
+                                4: 'PLC đang chạy (D325 = 4).',
+                                9: 'PLC LỖI (D325 = 9): Reset robot trước.'}.get(v, f'D325 = {v}'))
+
+    def _read(self):
+        msg = self.g.read_plc()
+        self.win.status.showMessage(msg, 8000)
+
+    def _home(self):
+        jp = getattr(self.win.pulse, 'jogp', None)
+        if jp is None:
+            return
+        ok, msg = jp.confirm_home_real(self.win)
+        self.win.status.showMessage(('Xác nhận gốc: ' if ok else 'Chưa xác nhận gốc: ') + msg, 10000)

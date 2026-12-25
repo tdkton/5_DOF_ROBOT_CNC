@@ -1,7 +1,8 @@
 """VAN HANH > Thay mui: chon mui (lo G1..G4) va NAP / NHA / DOI mui qua tools/tool_cycle_run.py, GIA LAP hoac PLC THAT.
 
-GUI chi la ban phim (--stdin-keys): tool_cycle_run tu kiem override_max, --confirm-home, precheck PLC (M139 / M110 / M111 / M116,
-Servo ON), chay thu gia lap truoc; cau XAC NHAN do nguoi van hanh go. Tham so quy trinh (approach, press, revs, rpm, mouth_z_mm)
+GUI chi la ban phim (--stdin-keys): tool_cycle_run tu kiem override_max, D325 = 3 (xac nhan goc o nut chung dau tab), precheck PLC
+(M139 / M110 / M111 / M116, Servo ON), chay thu gia lap truoc; cau hoi 'yes' do cong chay that tra loi (gui/real_gate.py).
+Tham so quy trinh (approach, press, revs, rpm, mouth_z_mm)
 lay tu config.yaml tool_change. Loi / STOP: CLI dung spindle + 4 truc, KHONG ve home, KHONG nha D520.
 """
 import re
@@ -9,7 +10,7 @@ from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from gui.proc_console import ConfirmRealDialog, ProcConsole, free_plc_for_cli, plc_blocked
+from gui.proc_console import ProcConsole, free_plc_for_cli, plc_blocked
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'tools' / 'tool_cycle_run.py'
@@ -82,9 +83,11 @@ class ToolChangePanel(QtCore.QObject):
         self._mode_changed()
 
         self.b_sim = _btn('Lập + chạy thử GIẢ LẬP', lambda: self.run(False), '#2e7d32',
-                          tip='tool_cycle_run.py (không --real): lập quỹ đạo, kiểm hình học, chạy thử trên PLC giả. Không nối PLC.')
+                          tip='Lập quỹ đạo, kiểm hình học, chạy thử trên PLC giả. Không nối PLC.')
+        self.b_sim.setVisible(False)                                 # GD2 muc 14: VAN HANH khong co nut gia lap (GD3 dua sang MO PHONG)
         self.b_real = _btn('Chạy THẬT với PLC', lambda: self.run(True), '#b00020',
-                           tip='tool_cycle_run.py ... --real --confirm-home --stdin-keys. Hỏi xác nhận 2 lần.')
+                           tip='Lập kế hoạch, chạy thử PLC giả, kiểm PLC (D325 = 3, servo, an toàn) rồi chờ yes '
+                               '(xem trước nếu bật ở đầu tab).')
         v.addWidget(self.b_sim)
         v.addWidget(self.b_real)
 
@@ -249,7 +252,7 @@ class ToolChangePanel(QtCore.QObject):
             ('chuck_len_mm', f'{y.chuck_len_mm:g}', 'dài đầu kẹp dưới thân spindle (GIẢ ĐỊNH, chưa đo)'),
             ('clearance_min_mm', f'{y.clearance_min_mm:g}', 'khe hở tối thiểu thân spindle - đỉnh gá'),
             ('hole_offset_mm', off, 'bù XY lỗ (calib)'),
-            ('rack (x, y, xoay)', f'({rc.cx:g}, {rc.cy:g}, {rc.rot_deg:g}°)', 'tâm gá dao'),
+            ('rack (x, y, xoay)', f'({rc.cx:g}, {rc.cy:g}, {rc.rot_deg:g}°)', 'tâm gá khoan'),
             ('override', f'{self.sp_ov.value():g}', f'GUI giới hạn ≤ {OVR_MAX_GUI:g}'),
         ]
         self._fill(self.tb_par, [list(r) for r in par])
@@ -281,20 +284,22 @@ class ToolChangePanel(QtCore.QObject):
                      'swap': f'Spindle đang gắn mũi, lỗ G{self.sp_from.value()} TRỐNG, lỗ G{g} chứa mũi mới'}[mode]
             if self.cb_step.isChecked():
                 args.append('--step')
-            dlg = ConfirmRealDialog(self.win, 'Thay mũi THẬT',
-                                    ['Robot đang ở HOME (các khớp về 0)', state,
-                                     'Tay cạnh E-stop, có che chắn, không ai ở gần gá',
-                                     'GX Works2 monitor / plc_cli / chương trình khác đã ngắt khỏi PLC',
-                                     'mouth_z_mm trong config.yaml đúng với gá đang lắp'],
-                                    'tool_cycle_run.py ' + ' '.join(args) + ' --real --confirm-home --stdin-keys')
-            if dlg.exec() != QtWidgets.QDialog.Accepted:
+            title = {'load': f'Nạp mũi G{g} THẬT', 'unload': f'Nhả mũi về G{g} THẬT',
+                     'swap': f'Đổi mũi G{self.sp_from.value()} → G{g} THẬT'}[mode]
+            if not self.win.gate.before_start(title, [
+                    'Robot đang ở HOME (các khớp về 0)', state,
+                    'Có che chắn, không ai ở gần gá',
+                    'GX Works2 monitor / chương trình khác đã ngắt khỏi PLC',
+                    'mouth_z_mm trong config.yaml đúng với gá đang lắp']):
                 return
             ok, why = free_plc_for_cli(self.win)                    # chi doi ket noi khi nguoi van hanh da dong y
             if not ok:
                 QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
                 return
-            args += ['--real', '--confirm-home', '--stdin-keys']
-        self.con.start(TOOL, args, real=real)
+            args += ['--real', '--stdin-keys']                       # khong --confirm-home: CLI doi D325 = 3 (xac nhan goc rieng)
+            self.con.start(TOOL, args, real=True, title=title)
+            return
+        self.con.start(TOOL, args, real=False, title=f'Thay mũi giả lập ({mode} G{g})')
 
     def _on_state(self, on):
         real = on and self.con.real
