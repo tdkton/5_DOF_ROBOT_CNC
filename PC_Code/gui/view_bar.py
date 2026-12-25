@@ -155,9 +155,12 @@ class StatusStrip(QtWidgets.QFrame):
         self.tier = QtWidgets.QLabel(tier_text)
         self.tier.setToolTip('Bậc an toàn + override tối đa khi chạy PLC thật (config.ini [safety_tier]).')
         self.spin = QtWidgets.QLabel()
+        self.bit = QtWidgets.QLabel()                          # E6: mui dang gan tren spindle THAT (RealGate.held)
+        self.bit.setToolTip('Mũi đang gắn trên spindle THẬT (chọn ở đầu tab CALIBRATION / VẬN HÀNH).')
         for w in (self.src, self.age, self.conn, self.home, self.b_stop):
             h.addWidget(w)
         h.addStretch(1)
+        h.addWidget(self.bit)
         h.addWidget(self.spin)
         h.addWidget(self.tier)
         self.kind, self.detail, self.stream = None, '', False
@@ -210,6 +213,10 @@ class StatusStrip(QtWidgets.QFrame):
             self.conn.setText('MC: không nối')
             self.conn.setStyleSheet('color: #555; font-size: 11px; padding: 1px 6px')
         self.conn.setToolTip('Kết nối MC tới PLC thật (PLC chỉ nhận 1 kết nối).')
+
+    def set_bit(self, text, known):
+        self.bit.setText(f'Mũi thật: {text}')
+        self.bit.setStyleSheet('font-size: 11px; padding: 1px 6px; ' + ('color: #333' if known else 'color: #b00020; font-weight: bold'))
 
     def set_spindle(self, text):
         self.spin.setText(f'Spindle: {text}' if text else 'Spindle: –')

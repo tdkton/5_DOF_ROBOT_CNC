@@ -71,6 +71,7 @@ class ProcConsole(QtCore.QObject):
         self.win, self.log, self.cwd = win, log_widget, str(cwd)
         self.proc, self.real, self._buf = None, False, ''
         self.title, self.pv_id = '', None
+        self.n_ask, self.yes_sent, self.held_end = 0, False, None
         RUNNERS.append(self)
 
     def running(self):
@@ -88,6 +89,7 @@ class ProcConsole(QtCore.QObject):
         self._buf = ''
         self.title = title or script.stem
         self.pv_id = None
+        self.n_ask, self.yes_sent, self.held_end = 0, False, None
         self._log0 = self.log.blockCount()                       # nhat ky chay that chi lay dong cua lan nay
         self.say(('=== THẬT: ' if real else '--- giả lập: ') + self.title)
         self.proc = QtCore.QProcess(self)
@@ -116,9 +118,14 @@ class ProcConsole(QtCore.QObject):
         self.proc.write((text + '\n').encode('utf-8'))
 
     def stop_now(self):
-        """THOAT / STOP: CLI dung spindle + 4 truc, khong ve home."""
-        if self.proc is not None:
+        """THOAT / STOP: CLI dung spindle + 4 truc, khong ve home. Tien trinh GIA LAP khong doc stdin -> tat han."""
+        if self.proc is None:
+            return
+        if self.real:
             self.send('THOAT')
+        else:
+            self.say('>> dừng tiến trình giả lập')
+            self.proc.kill()
 
     def _read(self):
         txt = self._buf + bytes(self.proc.readAllStandardOutput()).decode('utf-8', 'replace')
@@ -131,24 +138,45 @@ class ProcConsole(QtCore.QObject):
             m = PV_ID.search(ln)
             if m:
                 self.pv_id = m.group(1)
+            h = self._parse_held(ln)
+            if h is not None:
+                self.held_end = h
         if _is_prompt(self._buf):
             prompt, self._buf = self._buf, ''
             self.say(prompt)
             self._ask_confirm(prompt)
+
+    @staticmethod
+    def _parse_held(ln):
+        import run_confirm
+        return run_confirm.parse_held(ln)
+
+    def _yes(self):
+        self.yes_sent = True
+        self.send('yes', 'người vận hành đồng ý (GUI)')
 
     def _ask_confirm(self, prompt):
         """Script hoi 'yes'. Chi tien trinh THAT moi duoc tra loi (gia lap khong bao gio hoi); quyet dinh o RealGate."""
         if not self.real:
             self.send('', 'tiến trình giả lập không được hỏi yes: trả lời trống')
             return
-        self.win.gate.request(self, self.title, self.pv_id, prompt,
-                              on_yes=lambda: self.send('yes', 'người vận hành đồng ý (GUI)'),
-                              on_cancel=lambda: self.send('', 'hủy: không chạy'),
-                              alive=self.running)
+        pv_id, self.pv_id = self.pv_id, None                    # id chi dung cho DUNG cau hoi nay (lan sau phai co id moi)
+        self.n_ask += 1
+        title, checks = self.title, None
+        if self.n_ask > 1:                                       # giua phien (calib tung diem): robot KHONG o goc
+            step = next((x for x in prompt.strip().splitlines() if x.strip()), '')
+            title = f'{self.title} · {step.split(" Go yes")[0][:160]}'
+            checks = ['Đã xem đường đi của bước này: không vướng gá / kẹp, vị trí robot đúng như trên màn hình']
+        # huy = 'KHONG' (khac dong trong: KeyLine cua calib bo qua dong trong; ask_yes coi moi thu khac 'yes' la huy)
+        self.win.gate.request(self, title, pv_id, prompt, on_yes=self._yes,
+                              on_cancel=lambda: self.send('KHONG', 'hủy: không chạy'),
+                              alive=self.running, checks=checks)
 
     def _done(self, code, _status=None):
         if self._buf:
             self.say(self._buf)
+            h = self._parse_held(self._buf)
+            self.held_end = self.held_end if h is None else h
             self._buf = ''
         self.say(f'--- kết thúc, mã thoát {code} ---')
         was_real = self.real
@@ -160,6 +188,8 @@ class ProcConsole(QtCore.QObject):
             self.win.set_real_running(False, self.title)
             lines = self.log.toPlainText().splitlines()[max(getattr(self, '_log0', 1) - 1, 0):]
             self.win.log_real_run(self.title, int(code), lines[-15:])
+            if self.yes_sent:                                    # E6: chi tin dong 'MUI DANG GAN' script in; khong co -> chua ro
+                self.win.gate.set_held(self.held_end, self.title)
         self.state.emit(False)
         self.finished.emit(int(code))
         pv = getattr(self.win, 'preview', None)
@@ -171,6 +201,10 @@ class ProcConsole(QtCore.QObject):
         if self.proc is None:
             return
         try:
+            if not self.real:
+                self.proc.kill()
+                self.proc.waitForFinished(2000)
+                return
             self.proc.write(b'THOAT\n')
             self.proc.closeWriteChannel()
             if not self.proc.waitForFinished(timeout_ms):

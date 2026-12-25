@@ -1,8 +1,9 @@
-"""Tab CALIBRATION: chay calibration/calib.py (che do confirm) tu GUI, GIA LAP hoac PLC THAT, dan tung diem bang nut, doc diem,
+"""Tab CALIBRATION (chi PLC THAT, GD3 2026-12-25): chay calibration/calib.py (che do confirm) tu GUI, dan tung diem bang nut, doc diem,
 cuoi phien log QUY DAO DA CHINH (diem that da luu W1..W4 + chuoi --seq ptp_list) vao calibration/results/*.json.
 
 GUI chi la ban phim cho calib.py (qua --stdin-keys): moi kiem tra cua CLI giu nguyen (override_max, D325 = 3, precheck PLC);
-cau hoi 'yes' do cong chay that tra loi (gui/real_gate.py, GD2 2026-12-24). KHONG tu sua config.yaml. Ban truoc: _backup/calib_truoc_gui_2026-12-22/.
+cau hoi 'yes' do cong chay that tra loi (gui/real_gate.py, GD2 2026-12-24). Bat "Xem truoc" -> them --gui-preview: moi lan doi
+diem (W ke, XUONG, VE HOME) hien o XEM TRUOC va cho yes; nhich X/Y/Z di thang. KHONG tu sua config.yaml. Ban truoc: _backup/calib_truoc_gui_2026-12-22/.
 """
 import json
 import re
@@ -104,14 +105,10 @@ class CalibPanel(QtCore.QObject):
         f.addRow('Override:', self.sp_ov)
         v.addWidget(g)
 
-        self.b_prev = _btn('Xem trước quỹ đạo (giả lập)', self.run_preview,
-                           tip='Chỉ lập quỹ đạo, hiện ở tab XEM TRƯỚC. Không nối PLC.')
-        self.b_sim = _btn('Chạy phiên dẫn điểm GIẢ LẬP', lambda: self.run_session(False), '#2e7d32',
-                          tip='PLC giả + spindle giả: tập dẫn điểm, kiểm quy trình. Kết quả ghi *_sim_*.json (không phải số đo).')
-        self.b_real = _btn('Kết nối PLC THẬT và calib', lambda: self.run_session(True), '#b00020',
-                           tip='Cần D325 = 3 (Xác nhận gốc ở đầu tab). Chờ yes (xem trước nếu bật). Lệnh dẫn điểm ở tab Dẫn điểm.')
-        for b in (self.b_prev, self.b_sim, self.b_real):
-            v.addWidget(b)
+        self.b_real = _btn('Kết nối PLC THẬT và calib', self.run_session, '#b00020',
+                           tip='Cần D325 = 3 (Xác nhận gốc ở đầu tab). Chờ yes (xem trước nếu bật). Lệnh dẫn điểm ở tab Dẫn điểm.\n'
+                               'Bật "Xem trước": mỗi lần đổi điểm (W kế, XUỐNG, VỀ HOME) đều duyệt ở tab XEM TRƯỚC. Nhích X/Y/Z đi thẳng.')
+        v.addWidget(self.b_real)
         note = QtWidgets.QLabel('Khi chạy THẬT: GUI tự tắt "Theo dõi PLC", JOG / Spindle thật (PLC chỉ nhận 1 kết nối MC) và bật '
                                 '"Nhận từ ptp_list" để khung 3D theo robot thật. Đóng GX Works2 monitor trước. '
                                 'Dừng: nút THOÁT (Esc) ở tab Dẫn điểm hoặc E-stop thật (cách dừng chính).')
@@ -196,11 +193,9 @@ class CalibPanel(QtCore.QObject):
         self.detail.setStyleSheet('font-size: 11px')
         self.detail.setMinimumHeight(200)
         v.addWidget(self.detail, 1)
-        hb = QtWidgets.QHBoxLayout()
-        self.b_seq_prev = _btn('Xem trước quỹ đạo đã chỉnh (giả lập)', self.preview_corrected,
-                               tip='Chỉ lập + hiện ở XEM TRƯỚC, không nối PLC')
-        hb.addWidget(self.b_seq_prev)
-        v.addLayout(hb)
+        self.b_seq_prev = _btn('Xem quỹ đạo đã chỉnh ở tab XEM TRƯỚC', self.preview_corrected,
+                               tip='Chỉ lập và vẽ quỹ đạo qua 4 điểm đã lưu. Không nối PLC, không chạy robot.')
+        v.addWidget(self.b_seq_prev)
         note = QtWidgets.QLabel('Chỉ đọc. File *_sim_* là giả lập, không phải số đo. Muốn áp dụng: sửa tay config.yaml '
                                 'tool_change.hole_offset_mm / mouth_z_mm (hoặc báo Claude). z trong quỹ đạo đã chỉnh là vị trí đã '
                                 'nhích tới, không phải đo chạm.')
@@ -221,33 +216,28 @@ class CalibPanel(QtCore.QObject):
             self.con.send(t)
             self.ed_raw.clear()
 
-    def run_preview(self):
-        self.con.start(CALIB, self._args() + ['--preview'], real=False, title='Xem trước calibration (giả lập)')
-
-    def run_session(self, real):
-        args = self._args()
-        if real:
-            why = plc_blocked(self.win)
-            if why:
-                QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
-                return
-            traj = self.cb_traj.currentText()
-            chuck = ('đầu kẹp spindle TRỐNG, lỗ G{0} đang giữ mũi cần nạp' if traj.startswith('nap')
-                     else 'mũi đang gắn trên spindle, lỗ G{0} TRỐNG').format(self.sp_slot.value())
-            title = f'Calibration THẬT G{self.sp_slot.value()} ({traj})'
-            if not self.win.gate.before_start(title, [
-                    'Robot đang ở HOME (các khớp về 0)', chuck, 'Có che chắn, không ai ở gần gá',
-                    'GX Works2 monitor / chương trình khác đã ngắt khỏi PLC',
-                    f'Miệng lỗ z = {self.sp_mz.value():g} mm là số đúng cho gá đang lắp']):
-                return
-            ok, why = free_plc_for_cli(self.win)                    # chi doi ket noi khi nguoi van hanh da dong y
-            if not ok:
-                QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
-                return
-            args += ['--real', '--stdin-keys']                       # khong --confirm-home: CLI doi D325 = 3
-        else:
-            title = f'Calibration giả lập G{self.sp_slot.value()}'
-        if self.con.start(CALIB, args, real=real, title=title):
+    def run_session(self, *_):
+        traj, g = self.cb_traj.currentText(), self.sp_slot.value()
+        load = traj.startswith('nap')
+        why = self.win.gate.held_block(0 if load else g, f'Quỹ đạo "{traj}" ở G{g}') or plc_blocked(self.win)
+        if why:
+            QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
+            return
+        chuck = f'đầu kẹp spindle TRỐNG, lỗ G{g} đang giữ mũi cần nạp' if load else f'mũi G{g} đang gắn trên spindle, lỗ G{g} TRỐNG'
+        title = f'Calibration THẬT G{g} ({traj})'
+        if not self.win.gate.before_start(title, [
+                'Robot đang ở HOME (các khớp về 0)', chuck, 'Có che chắn, không ai ở gần gá',
+                'GX Works2 monitor / chương trình khác đã ngắt khỏi PLC',
+                f'Miệng lỗ z = {self.sp_mz.value():g} mm là số đúng cho gá đang lắp']):
+            return
+        ok, why = free_plc_for_cli(self.win)                        # chi doi ket noi khi nguoi van hanh da dong y
+        if not ok:
+            QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
+            return
+        args = self._args() + ['--real', '--stdin-keys']             # khong --confirm-home: CLI doi D325 = 3
+        if self.win.gate.preview_on:
+            args.append('--gui-preview')
+        if self.con.start(CALIB, args, real=True, title=title):
             self.tabs.setCurrentIndex(1)
 
     def preview_corrected(self):
@@ -256,17 +246,17 @@ class CalibPanel(QtCore.QObject):
             QtWidgets.QMessageBox.information(self.win, 'Chưa có', 'File chọn chưa có quỹ đạo đã chỉnh đủ 4 điểm.')
             return
         self.con.start(PTP_LIST, ['--seq', seq, '--override', f'{self.sp_ov.value():g}', '--preview'], real=False,
-                       title='Xem trước quỹ đạo đã chỉnh (giả lập)')
+                       title='Lập quỹ đạo đã chỉnh để xem')
 
     # ------------------------------------------------------------------ cap nhat ----
     def _on_state(self, on):
         real = on and self.con.real
-        self.lbl_mode.setText('ĐANG CHẠY THẬT · PLC thật' if real else ('Đang chạy giả lập' if on else 'Chưa chạy'))
+        self.lbl_mode.setText('ĐANG CHẠY THẬT · PLC thật' if real else ('Đang lập quỹ đạo để xem' if on else 'Chưa chạy'))
         self.lbl_mode.setStyleSheet('color: white; font-weight: bold; padding: 3px; background: '
                                     + ('#b00020' if real else ('#2e7d32' if on else '#777')))
         for b in self.jog_btns + self.cmd_btns + [self.b_stop]:
-            b.setEnabled(on)
-        for b in (self.b_prev, self.b_sim, self.b_real, self.b_seq_prev):
+            b.setEnabled(real)
+        for b in (self.b_real, self.b_seq_prev):
             b.setEnabled(not on)
         for s in (self.sp_slot, self.cb_traj, self.sp_mz, self.sp_ov):
             s.setEnabled(not on)

@@ -611,19 +611,19 @@ Dùng khi đã hiệu chuẩn nhưng khoan thử thấy lỗ **lệch đều**. 
 - Bảng điểm và đường vùng khoan cập nhật ngay khi chỉnh. Bấm **Lưu vào cam2_config.yaml** để giữ cho lần sau.
 - **Quy trình:** khoan thử 3 lỗ xa nhau trên phôi nháp → đo lệch → chỉnh → khoan lại. Nếu cần chỉnh quá 2 mm hoặc quá 1°, nên hiệu chuẩn lại thay vì chỉnh tay.
 
-## 5. Khoan bằng GUI (VẬN HÀNH > ⑤ Khoan)
-1. **Lấy ảnh:** đặt và kẹp phôi, robot ở HOME. Khi đã hiệu chuẩn, vào tab là camera thật tự bật (**▶ Xem trực tiếp**; rời tab thì tự tắt). Bấm **📷 Chụp camera 2** để giữ ảnh, rồi mới kéo thả điểm. **Ảnh giả lập** / **Mở ảnh…** chỉ để tập: CHẠY THẬT từ chối nếu ảnh không phải ảnh camera thật vừa chụp. Nếu tab Camera 2 đang xem trực tiếp thì camera bận: tắt bên đó trước.
+## 5. Khoan bằng GUI (thật: VẬN HÀNH › Khoan; tập: MÔ PHỎNG › Khoan tự động)
+1. **Lấy ảnh:** đặt và kẹp phôi, robot ở HOME. Khi đã hiệu chuẩn, vào tab là camera thật tự bật (**▶ Xem trực tiếp**; rời tab thì tự tắt). Bấm **📷 Chụp camera 2** để giữ ảnh, rồi mới kéo thả điểm. **Ảnh giả lập** / **Mở ảnh…** chỉ có ở MÔ PHỎNG › Khoan tự động; tab thật chỉ nhận ảnh camera thật vừa chụp và job đã lập bằng camera đã hiệu chuẩn. Nếu tab Camera 2 đang xem trực tiếp thì camera bận: tắt bên đó trước.
 2. **Đặt điểm:** kéo icon (● G1, ■ G2, ▲ G3, ★ G4) thả lên ảnh.
    - Hộp **Độ sâu** bật ra, cho thấy **độ nhô của mũi khỏi kẹp**, hình mặt cắt, đáy lỗ z, khe kẹp, n và F.
    - Chọn độ sâu 5–12 mm, OK.
    - Kéo điểm để chỉnh vị trí. Chuột phải để đổi mũi / sửa độ sâu / xóa. Cuộn chuột để phóng to.
    - Dòng dưới ảnh hiện u, v → X, Y khi rê chuột. Đường xanh đứt là biên vùng khoan.
 3. **Xem bảng:** mỗi điểm có u, v (pixel), X, Y (mm robot), độ sâu, độ nhô, đáy z, n, F, trạng thái. Bấm đúp một dòng để sửa độ sâu; có thể áp dụng cho cả nhóm cùng mũi hoặc cho tất cả.
-4. **Nhập thông số:** Vật liệu, Mặt gá z (mặc định theo hiệu chuẩn), Dày phôi 15, **Mũi đang gắn** trên spindle (Trống / G1..G4), có giữ mũi sau khi khoan không.
-5. **Giả lập → XEM TRƯỚC:** chương trình lập kế hoạch, chạy thử trên PLC giả rồi mở tab XEM TRƯỚC. Thứ tự: mũi đang gắn trước, sau đó G1 → G4, mỗi mũi khoan hết các lỗ của nó; cuối cùng trả mũi về gá và về HOME.
+4. **Nhập thông số:** Vật liệu, Mặt gá z (mặc định theo hiệu chuẩn), Dày phôi 15, **Mũi đang gắn** trên spindle (tab thật: lấy từ ô dùng chung trên đầu VẬN HÀNH, "không rõ" thì không cho chạy), có giữ mũi sau khi khoan không.
+5. **Giả lập → XEM TRƯỚC** (ở MÔ PHỎNG › Khoan tự động; mở job tương ứng ở đó): chương trình lập kế hoạch, chạy thử trên PLC giả rồi mở tab XEM TRƯỚC. Thứ tự: mũi đang gắn trước, sau đó G1 → G4, mỗi mũi khoan hết các lỗ của nó; cuối cùng trả mũi về gá và về HOME.
    - Sau mỗi lần nạp, robot **nâng thẳng rút mũi ra khỏi lỗ gá** rồi mới đi ngang. Spindle chỉ quay khi robot đã tới trên lỗ khoan đầu tiên.
    - Chương trình tự kiểm: trên mọi đoạn PTP khi đang gắn mũi, đầu mũi phải cao hơn miệng gá / mặt phôi ít nhất 5 mm; sai là không cho chạy.
-6. **CHẠY THẬT:** tick đủ các ô trong hộp xác nhận, rồi gõ `yes` khi được hỏi.
+6. **CHẠY THẬT:** chương trình mở XEM TRƯỚC; xem ít nhất 5 s, tick đủ ô rồi bấm nút **yes** (tắt "Xem trước khi chạy thật" thì chỉ hiện hộp hỏi yes).
    - Nên bật "Từng bước" và bấm **Bước tiếp** cho từng bước.
    - **STOP** hoặc Esc: dừng spindle và robot, **không tự về HOME**.
    - E-stop thật vẫn là cách dừng chính.

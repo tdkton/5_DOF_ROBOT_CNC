@@ -26,7 +26,7 @@
 | `tools/cam2_tool.py` | CLI: sheet, list, find [--save], lock [--save], unlock, grab, intrinsics, detect, touch, pairs, extrinsics, drift-ref, drift, px2robot. Data in `PC_Code/calibration/cam2/` (intrinsics, detected, pairs, cam2_calib.json, print/) |
 | `tools/cam2_selftest.py` | synthetic/sim tests, 8 checks |
 | `tools/drill_run.py` | drilling CLI on a job JSON; sim by default, `--real --confirm-home [--step] --stdin-keys` |
-| `gui/drill_panel.py` | GUI VẬN HÀNH > ⑤ Khoan (CLI tab moved to ⑥) |
+| `gui/drill_panel.py` | GUI drill panel, `mode=real` (VẬN HÀNH > Khoan) / `mode=sim` (MÔ PHỎNG > Khoan tự động) |
 | `gui/cam2_calib_panel.py` | GUI CALIBRATION > ④ Camera 2: 6-step wizard (prep/print + camera index -> ChArUco intrinsics -> detect -> touch pairs, X/Y/Z taken from `jogp.last_point` set by JOG "Đọc điểm" -> solve -> drift ref/check + click-to-XY). Same files as `cam2_tool`. Installs `cam2_calib.json` ONLY on pass (backup `cam2_calib_truoc.json`, fail -> `cam2_calib_khongdat.json`). Practice mode (synthetic image `source.sim_marker_image`) writes `*_tap.json` with source='practice', so the drill tab still refuses real runs. Robot motion only via step-3 "Đưa robot tới" -> `JogPanel.check_target` (pin tip xy inside `vision_work.in_region` margin 0, pin z >= plate z, < 20 mm asks) -> `JogPanel.goto_point`; checkbox "Robot THẬT" there = `jogp.chk_real` mirrored both ways (Yes/No warning; refused in practice mode or when JOG box is disabled; each run still needs yes + D325 = 3). Button "Xác nhận gốc" = `JogPanel.confirm_home_real` (also in JOG tab): refuses D325 0/9 or abs(Md.20) > 50 pulses; typed yes -> RESET + CONFIRM(expected 0, tol 50); no motion. |
 
 ## 3. Conventions
@@ -41,18 +41,19 @@
 ## 4. drill_run plan
 groups -> (unload held, load Gk via `tool_cycle.build_tool_cycle`) -> **lift_out**: straight vertical line to EEF z = max(standby 209.5, mouth + protrusion + 15). Needed because the load cycle ends at mouth + lift_mm = 157, where the bit tip is still 13 to 28 mm inside the rack hole. -> PTP to the first hole's P_safe -> spindle run n -> wait `drilling.spin_up_s` (the spindle never spins near the rack) -> `planner.hole(q, x, y, eef_top, depth)` per point with `plan.feed = F/60` -> spindle stop -> ... -> unload last bit (unless keep_tool) -> PTP home + rack clearance check. Safety flow is reused from `tool_cycle_run` (fake prerun, precheck read-only, yes, KeyWatch, execute_guarded, no auto-home on error). Hole numbers in the step log follow the drilling order, not the GUI row number.
 - `check_tip_heights`: for every PTP while a bit is held, the minimum tip z over the trajectory (EEF z − protrusion, sampled) must be ≥ max(rack mouth 130, z_top 118) + 5. A failure becomes a plan problem and blocks the run. `held_at` is tracked per step. A negative test with the lift removed flags L1.1 / L3.1 / next-load PTPs (tip down to 103-118). With the lift, the minimum tip is 148 on all PTPs.
-- Pre-existing, not fixed (reported): `tool_cycle_run --drill` and the plain load → home PTP have the same pattern. After the load the bit is still in the hole at EEF 157 and the PTP moves sideways. It was written before bit lengths were known.
+- `tool_cycle_run` (load, swap, `--drill`, `--until`) had the same pattern; fixed 2026-12-25: it uses the same `lift_out` and `check_tips` refuses a PTP with the tip still low. Sim only, not run on machine.
 - Feed is scaled by override (planner `.scaled(k)` on the feed segment). At 0.35, plywood 70 mm/min becomes about 24.5 mm/min [inf from step times: 6 mm in 16.3 s]. Open question for the user.
 - Peck = `config.ini [plan]` peck (holes 8-12 mm get 2-3 pecks). `dwell_bottom_s` is not used.
 - The preview tip path is the EEF path, not the bit tip.
 
-## 5. GUI (VẬN HÀNH > ⑤ Khoan)
+## 5. GUI (real: VẬN HÀNH > Khoan; sim: MÔ PHỎNG > Khoan tự động)
+- Split 2026-12-25: sim image, open image and the fake-PLC run exist only in sim (ideal model `CameraModel.from_sim`, job `jobs/cam2_sim_job.json`); live camera, capture, trim and real run only in real. Real shows a blank image until calibrated and refuses jobs whose `camera` is not `calib`; held bit comes from the shared "Mũi đang gắn" box.
 - Left side:
   - icon palette (drag) over an image view;
   - drop = new point; points can be dragged to move; right-click = depth / change bit / delete;
   - wheel = zoom; the green dashed line is the work-region boundary at z_top (`vision_work.in_region` margin 0);
   - hover readout shows u, v -> X, Y;
-  - image sources (2026-12-23): `▶ Xem trực tiếp` (`LiveCamera`, MJPG, locked focus/exposure; auto-opens when the tab is shown if model = calib and `camera.index` set; auto-stops on leaving the tab, last frame kept), `📷 Chụp camera 2` (average of `average_frames` from live, else `grab_real`; keeps the still, saves `jobs/cam2_job.png`), sim image, open file. Label under the view shows the source (sim / file / real / live).
+  - image sources (2026-12-23): `▶ Xem trực tiếp` (`LiveCamera`, MJPG, locked focus/exposure; auto-opens when the tab is shown if model = calib and `camera.index` set; auto-stops on leaving the tab, last frame kept), `📷 Chụp camera 2` (average of `average_frames` from live, else `grab_real`; keeps the still, saves `jobs/cam2_job.png`); sim tab: sim image, open file. Label under the view shows the source (sim / file / real / live).
   - CHẠY THẬT: if live, freezes the frame first; refused unless the shown image is a real capture (sim / file images refused).
 - Right side:
   - model status: red "CHƯA HIỆU CHUẨN" when source = sim;
@@ -60,7 +61,7 @@ groups -> (unload held, load Gk via `tool_cycle.build_tool_cycle`) -> **lift_out
   - trim spinboxes + "Lưu vào cam2_config.yaml";
   - point table (#, bit, u, v, X, Y, depth, protrusion, bottom z, n, F, status);
   - job save/open;
-  - Sim -> XEM TRƯỚC, CHẠY THẬT, Bước tiếp, STOP, log.
+  - one run button (real: CHẠY THẬT; sim: fake PLC -> XEM TRƯỚC), Bước tiếp, STOP, log.
 - DepthDialog: section drawing (clamp, protruding bit, stock 15, plate), a large red protrusion label, slider + spinbox 5..12 step 0.5, bottom z / floor gap / clamp gap / EEF z / n, F, problems. Scope: this point, all points with the same bit, or all points. It opens on drop when "Hỏi độ sâu khi thả" is ticked.
 - Real run is refused when the model is sim (not calibrated) or the job has problems. It uses ConfirmRealDialog + `free_plc_for_cli` (one MC connection) and writes `PC_Code/jobs/cam2_job.json`.
 

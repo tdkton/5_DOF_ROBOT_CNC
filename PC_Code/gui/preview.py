@@ -53,7 +53,7 @@ class Preview(QtCore.QObject):
         g.setSpacing(3)
         how = QtWidgets.QLabel('Khi bật <b>Xem trước khi chạy thật</b> (đầu tab CALIBRATION / VẬN HÀNH), mỗi lần chạy thật '
                                'quỹ đạo hiện ở đây cùng khung <b>CHỜ CHẠY THẬT</b>: xem ít nhất 5 s, tick đủ ô rồi bấm '
-                               '<b>yes</b>. Nút xem trước giả lập (CALIBRATION) cũng mở quỹ đạo ở đây. Tab này không điều khiển robot.')
+                               '<b>yes</b>. CALIBRATION hỏi lại như vậy trước mỗi lần robot đổi điểm. Tab này không điều khiển robot.')
         how.setWordWrap(True)
         how.setStyleSheet('font-size: 11px; color: #44546a; font-weight: normal')
         self.lbl_head = QtWidgets.QLabel('Chưa có quỹ đạo xem trước.')
@@ -171,7 +171,8 @@ class Preview(QtCore.QObject):
         lines = [f'id {meta["id"]}',
                  f'bậc {meta.get("tier", "?")} · override {meta.get("override", 0):g} (tối đa {meta.get("override_max", 0):g}) · '
                  f'{"kế hoạch CHẠY THẬT" if meta.get("real") else "chỉ giả lập"}',
-                 f'{meta.get("n_moves", 0)} chuyển động · ~{meta.get("T", 0):.1f} s (PLC giả lập, thời gian xấp xỉ)',
+                 f'{meta.get("n_moves", 0)} chuyển động · ~{meta.get("T", 0):.1f} s '
+                 f'({"thời gian kế hoạch" if meta.get("plan_time") else "PLC giả lập, thời gian xấp xỉ"})',
                  f'Giới hạn mềm PC đã dùng (độ): min {self._fmt(lo)} · max {self._fmt(hi)}',
                  f'q3+q4 ≥ {meta.get("q34_min_deg", 0):g}° · z ≥ {meta.get("z_min_mm", 0):g} mm · '
                  f'không vươn sau trục J1 quá {meta.get("back_margin_mm", 0):g} mm', '', 'Kế hoạch:']

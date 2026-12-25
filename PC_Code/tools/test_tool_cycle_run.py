@@ -6,6 +6,7 @@ import io
 import sys
 import threading
 import time
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -53,17 +54,47 @@ P0 = DRIVE.to_pulse(np.zeros(4))
 PLANNER = pl.Planner(CFG, Robot(CFG.params), override=0.25)
 
 
+def lift_case(case):
+    """1 ca: truoc PTP ve home phai co buoc .rut thang dung, dau mui cao hon mieng ga. -> (ten, dat, chi tiet)."""
+    sl, nm, kw = case
+    prot = tr.vision_tool.tool_bit(sl - 1).protrusion_mm
+    hp = tr.tcy.hole_points(sl - 1, None, CFG_Y.tool_change)
+    steps, prob, _ = tr.build_plan(PLANNER, CFG_Y, **kw)
+    k = max(i for i, s in enumerate(steps[:-1]) if s.move is not None and s.move.tr is not None)
+    p = PLANNER.tip(steps[k].move.tr.q[-1])
+    ok, msg = tr.fake_prerun(steps, DRIVE, CFG_Y, P0)
+    tip = float(p[2] - prot - hp['top'])
+    return (f'G{sl} {nm}: rut thang, dau mui >= mieng + {tr.LIFT_MARGIN:g} mm roi moi ve home',
+            bool(not prob and ok and '.rut ' in steps[k].label and tip > tr.LIFT_MARGIN - 0.1 and np.hypot(*(p[:2] - hp['standby'][:2])) < 0.5),
+            (round(tip, 1), prob or msg))
+
+
+def drill_case():
+    drl = dict(holes=[(100, 390)], ztop=100.0, depth=8.0, dia=None)
+    st_, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 2, drill=drl)
+    i_r = next(i for i, s in enumerate(st_) if '.rut ' in s.label)
+    i_d = next(i for i, s in enumerate(st_) if s.kind == 'spindle' and s.op == 'run')
+    return 'load + khoan: rut mui TRUOC khi quay spindle / di toi lo, khong van de', not prob and i_r < i_d, prob
+
+
 def main():
     sys.stdout.reconfigure(errors='replace')
+    steps_l, _, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1)
+    labels = [s.label for s in steps_l]
+    i_lock = next(i for i, s in enumerate(labels, 1) if '.4 khoa' in s)
+    i_unlock = next(i for i, s in enumerate(labels, 1) if '.8 nha khoa' in s)
+    # ---- rut mui khoi lo ga truoc khi di ngang ----
+    cases = [(sl, nm, kw) for sl in (1, 2, 3, 4) for nm, kw in (
+        ('load', dict(mode='load', slot=sl)), ('swap', dict(mode='swap', slot=sl, from_slot=sl % 4 + 1)),
+        ('load --until .8', dict(mode='load', slot=sl, until=i_unlock)), ('unload --until 2', dict(mode='unload', slot=sl, until=2)))]
+    ex = ProcessPoolExecutor(5)                               # moi ca 1 PLC gia rieng: chay song song voi phan con lai, lay ket qua o cuoi
+    futs = [ex.submit(lift_case, c) for c in cases] + [ex.submit(drill_case)]
+
     # ---- lap ke hoach ----
     for mode, kw in (('load', dict(slot=1)), ('unload', dict(slot=1)), ('swap', dict(slot=1, from_slot=2))):
         steps, prob, info = tr.build_plan(PLANNER, CFG_Y, mode, **kw)
         ok, msg = tr.fake_prerun(steps, DRIVE, CFG_Y, P0)
         check(f'Ke hoach + chay thu gia lap mode {mode}: khong van de, ve home, D520 = 0', not prob and ok and steps[-1].label.startswith('V.'), msg or prob)
-    steps_l, _, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1)
-    labels = [s.label for s in steps_l]
-    i_lock = next(i for i, s in enumerate(labels, 1) if '.4 khoa' in s)
-    i_unlock = next(i for i, s in enumerate(labels, 1) if '.8 nha khoa' in s)
     _, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=i_lock + 1)
     check('--until nam trong luc khoa cum ga (D520 = 1): bi tu choi', any('KHOA' in p for p in prob), prob)
     s2, prob, _ = tr.build_plan(PLANNER, CFG_Y, 'load', 1, until=2)
@@ -76,6 +107,14 @@ def main():
         check('swap thieu --from-slot: bi tu choi', False)
     except ValueError as e:
         check('swap thieu --from-slot: bi tu choi', True, e)
+
+    y = CFG_Y.tool_change
+    st_, _, info = tr.build_plan(PLANNER, CFG_Y, 'load', 3)
+    bad = [s for s in st_ if '.rut ' not in s.label]
+    k = next(i for i, s in enumerate(bad) if '.7 nang' in s.label)
+    m = PLANNER.ptp_q(bad[k].move.tr.q[-1], np.zeros(4), 'V. PTP ve home', vibration=False)
+    check('check_tips bat duoc ke hoach CU (ve home khi mui con trong lo)', tr.check_tips(PLANNER, [tr.tcy.Step('move', m.name, move=m)], [3], y),
+          tr.check_tips(PLANNER, [tr.tcy.Step('move', m.name, move=m)], [3], y))
 
     # ---- chay co bao ve: binh thuong ----
     fl, link, sp, keys, calls = new_session()
@@ -228,6 +267,9 @@ def main():
     with redirect_stdout(buf):
         rc = tr.main(['--mode', 'load', '--slot', '1', '--override', '0.25'])
     check('main khong --real: chay thu gia lap dat, KHONG noi PLC that, tra 0', rc == 0 and 'CHAY THU GIA LAP: DAT' in buf.getvalue() and 'Chua noi PLC that' in buf.getvalue())
+    for f in futs:
+        check(*f.result())
+    ex.shutdown()
     n = sum(RES)
     print(f'\nKET LUAN: {n}/{len(RES)} dat')
     return 0 if n == len(RES) else 1

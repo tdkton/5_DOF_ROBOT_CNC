@@ -10,6 +10,7 @@
   che_do:   confirm        : dung o TUNG DIEM W1..W4, cho lenh; cho phep nhich x+2 y-0.5 z-1, read, luu diem, can chinh
             no_confirm     : chay LIEN TUC het quy dao, khong dung o tung diem, KHONG cho nhich (chi dung / thoat)
   tuy chon: --slot 2 (1..4)  --override 0.35  --mouth-z 130  --preview  --real --confirm-home
+            --gui-preview (confirm: moi lan doi diem ghi XEM TRUOC roi cho yes / KHONG; GUI tu them khi bat "Xem truoc")
             --yes (bo cau 'yes' luc bat dau, ca hai che do)  --spin-rpm 100  --spin-revs 50
 
 LENH KHI CHAY (che do confirm, tai moi diem):
@@ -217,11 +218,15 @@ def confirm_session(S, a, cfg_y, k, traj, log=print):
             if line is None or line.upper() not in ('TIEP TUC', 'TT'):
                 log('Khong nha mui. Robot o home.')
                 return rec_all, False
-        rec, ok = tpc.session(S, a, cfg_y, k, log, mode=st, xy_start=xy if st == 'unload' else None)
+        rec, ok = tpc.session(S, a, cfg_y, k, log, mode=st, xy_start=xy if st == 'unload' else None, ask_first=n > 0)
         rec_all += rec
         tpc.summary(rec, cfg_y, k, a, log, mode=st)
+        turned = any(r['key'] == 'W3' and r.get('saved') for r in rec)    # W3 da luu = da xoay ren (VE HOME som: chua xoay)
         if not ok:
+            S.held = None if turned else S.held                       # dung khi / sau khi xoay ren: khong biet chac mui o dau
             return rec_all, False
+        if turned and S.sp is not None:
+            S.held = k + 1 if st == 'load' else 0
         if st == 'load':
             xy = saved_xy(rec)
     return rec_all, True
@@ -239,6 +244,7 @@ def parse_args(argv=None):
     ap.add_argument('--real', action='store_true', help='noi PLC THAT (mac dinh: gia lap)')
     ap.add_argument('--confirm-home', action='store_true', help='--real: gui CONFIRM (nguoi van hanh xac nhan robot o goc); khong co: PLC phai SAN SANG (D325 = 3)')
     ap.add_argument('--yes', action='store_true', help="bo cau 'yes' luc bat dau (--real)")
+    ap.add_argument('--gui-preview', action='store_true', help='confirm: moi lan doi diem (W ke, XUONG, VE HOME) ghi XEM TRUOC roi cho yes / KHONG')
     ap.add_argument('--stdin-keys', action='store_true', help='--real: doc lenh tu stdin (GUI tab CALIBRATION) thay ban phim; het stdin = THOAT')
     ap.add_argument('--spin-rpm', type=float, default=SPIN_RPM, help='nap_test_nha: toc do quay thu (v/ph, mac dinh 100)')
     ap.add_argument('--spin-revs', type=float, default=SPIN_REVS, help='nap_test_nha: so vong quay thu (mac dinh 50, khong can nguyen)')
@@ -311,10 +317,14 @@ def main(argv=None):
         return 0
 
     def go(S):
+        S.held = 0 if STAGES[a.traj][0] == 'load' else a.slot       # dung cu luc bat dau (nguoi van hanh da tick)
+        if a.gui_preview:
+            S.approve = tpc.make_approver(S, planner, cfg, a, tier)
         if a.mode == 'confirm':
             rec, ok = confirm_session(S, a, cfg_y, k, a.traj)
             return ok
         ok, marks = run_auto(S, steps)
+        S.held = (a.slot if STAGES[a.traj][-1] == 'load' else 0) if ok else None
         if ok and a.traj in ('nap_nha', 'nap_test_nha'):
             ok = verdict(marks, cfg_y)
         return ok
@@ -331,7 +341,10 @@ def main(argv=None):
             print(f'DA DUNG / LOI luc chuan bi ({type(e).__name__}: {e}): chua chay buoc nao.')
             return 3
         S = tpc.Session(link, planner, keys, True, sp, cfg_y)
-        return 0 if go(S) else 1
+        ok = go(S)
+        if S.held is not None:
+            print(rc.held_line(S.held))
+        return 0 if ok else 1
 
     from plc_comm import QPlc
     with QPlc() as plc:
@@ -358,6 +371,8 @@ def main(argv=None):
             return 3
         S = tpc.Session(link, planner, keys, False, sp, cfg_y)
         ok = go(S)
+        if S.held is not None:
+            print(rc.held_line(S.held))
         if ok:
             pos = link.status()['pos']
             print(f'Robot o home, xung lech toi da {int(np.abs(pos - p0).max())}; D520 = {link.rd(tcr.d.SP_D_RACKREQ)[0]}')

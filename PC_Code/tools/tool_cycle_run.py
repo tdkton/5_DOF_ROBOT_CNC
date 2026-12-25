@@ -29,7 +29,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 for _p in (REPO / 'PC_Code', REPO / 'PC_Code' / 'plc_link', REPO / 'Shared', REPO / 'PLC_Simulation'):
     sys.path.insert(0, str(_p))
-from robot import config as rconfig, planner as pl, tool_cycle as tcy, yaml_cfg   # noqa: E402
+from robot import config as rconfig, planner as pl, tool_cycle as tcy, vision_tool, yaml_cfg   # noqa: E402
 from robot.kinematics import Robot                                               # noqa: E402
 import qd75_defs as d                                                            # noqa: E402
 import qd75_trajectory as qt                                                     # noqa: E402
@@ -40,11 +40,41 @@ from fake_plc import FakeLink                                                   
 from spindle_link import Spindle                                                 # noqa: E402
 
 MODES = ('load', 'unload', 'swap')
+LIFT_MARGIN = 15.0          # mm, dau mui phai cao hon mieng lo ga it nhat chung nay truoc khi di ngang
+TIP_MARGIN = 5.0            # mm, kiem tra: moi PTP khi dang gan mui, dau mui >= mat ga (hoac mat phoi) + chung nay
 
 
 # ------------------------------------------------------------------ lap ke hoach ----
+def lift_out(planner, q, slot, protrusion, y):
+    """Sau khi NAP: mui con nam trong lo ga (lift_mm < protrusion). Nang THANG dung truc lo toi khi dau mui cach mieng >= LIFT_MARGIN."""
+    hp = tcy.hole_points(slot - 1, None, y)
+    z = max(float(hp['standby'][2]), hp['top'] + protrusion + LIFT_MARGIN)
+    p = np.asarray(planner.tip(q), float).copy()
+    tip0 = p[2] - protrusion - hp['top']
+    p[2] = z
+    return planner.line(q, p, f'G{slot}.rut nang thang rut mui khoi lo (dau mui {tip0:+.0f} -> {z - protrusion - hp["top"]:+.0f} mm so voi mieng)')
+
+
+def check_tips(planner, steps, held_at, y, ztop=None):
+    """Moi PTP khi dang gan mui: dau mui >= mieng ga + TIP_MARGIN khi o tren ga, >= mat phoi + TIP_MARGIN khi co khoan. -> [loi]."""
+    rc_, out = tcy.rack_cfg(y), []
+    top = max(tcy.hole_points(k, None, y)['top'] for k in range(4))
+    for s, h in zip(steps, held_at):
+        if not h or s.kind != 'move' or s.move is None or s.move.tr is None or 'PTP' not in s.move.name:
+            continue
+        prot = vision_tool.tool_bit(h - 1).protrusion_mm
+        for p in planner.tip_path(s.move.tr.q[::3]):
+            z = float(p[2]) - prot
+            floor = top if np.isfinite(tcy.chuck_clearance(rc_, p, y)) else ztop
+            if floor is not None and z < floor + TIP_MARGIN:
+                out.append(f'{s.move.name}: dau mui G{h} o z {z:.1f} < {floor + TIP_MARGIN:.1f} mm khi di ngang (mui con trong lo ga / phoi)')
+                break
+    return out
+
+
 def build_plan(planner, cfg_y, mode, slot, from_slot=None, drill=None, until=None):
     """-> (steps, problems, info). Bat dau o home (q = 0), ket thuc bang PTP ve home. drill = dict(holes, ztop, depth, dia) hoac None.
+    Sau moi lan nap: nang thang rut mui khoi lo ga (lift_out) roi moi di ngang.
     until = N: chi giu N buoc dau (bo khoan) roi ve home; loi neu N roi vao luc khoa cum ga D520 = 1."""
     if mode not in MODES:
         raise ValueError(f'mode phai la {MODES}')
@@ -52,6 +82,7 @@ def build_plan(planner, cfg_y, mode, slot, from_slot=None, drill=None, until=Non
         raise ValueError('mode swap can --from-slot')
     q0 = np.zeros(4)
     steps, problems, q, clear = [], [], q0, []
+    held, held_at = 0, []                                        # mui dang gan (0 / 1..4) trong tung buoc
     plan = []                                                    # (loai, lo)
     if mode == 'unload':
         plan = [('unload', slot)]
@@ -61,13 +92,28 @@ def build_plan(planner, cfg_y, mode, slot, from_slot=None, drill=None, until=Non
         plan = [('load', slot)]
     for kind, sl in plan:
         c = tcy.build_tool_cycle(planner, q, sl - 1, kind, cfg_y)
+        held = sl if kind == 'unload' else 0
+        for s in c.steps:
+            held_at.append(held)
+            if s.kind == 'spindle' and s.op == 'turns':          # siet / nha xong
+                held = sl if kind == 'load' else 0
         steps += c.steps
         problems += c.problems
         clear.append((f'{kind} G{sl}', c.clearance_mm))
         q = c.q_end
+        if kind == 'load' and held:
+            try:
+                m = lift_out(planner, q, sl, vision_tool.tool_bit(sl - 1).protrusion_mm, cfg_y.tool_change)
+                steps.append(tcy.Step('move', m.name, move=m))
+                held_at.append(held)
+                problems += [f'{m.name}: {p}' for p in m.problems]
+                q = m.tr.q[-1]
+            except ValueError as e:
+                problems.append(f'G{sl}.rut: {e}')
         if kind == 'load' and drill:
             ds, q, pd = tcy.build_drill(planner, q, drill['holes'], drill['ztop'], drill['depth'], drill['dia'], cfg_y, slot=sl - 1)
             steps += ds
+            held_at += [held] * len(ds)
             problems += pd
     if until is not None:
         if not 1 <= until <= len(steps):
@@ -79,19 +125,35 @@ def build_plan(planner, cfg_y, mode, slot, from_slot=None, drill=None, until=Non
         if rack:
             problems.append(f'--until {until} dung luc cum ga dang KHOA (D520 = 1, dau kep co the dang trong lo ga): '
                             'khong tu ve home duoc, chon N khac (vd. sau buoc nha khoa .8)')
-        steps = steps[:until]
+        cut = steps[until - 1]
+        held = held_at[until - 1]
+        if cut.kind == 'spindle' and cut.op == 'turns':
+            held = held_at[until] if until < len(held_at) else held
+        steps, held_at = steps[:until], held_at[:until]
         q = q0
         for s in steps:
             if s.move is not None and s.move.tr is not None:
                 q = s.move.tr.q[-1]
+        if held and not rack:                                    # dung som khi mui con trong lo ga: rut thang len truoc khi ve home
+            hp = tcy.hole_points(held - 1, None, cfg_y.tool_change)
+            p = np.asarray(planner.tip(q), float)
+            prot = vision_tool.tool_bit(held - 1).protrusion_mm
+            if np.hypot(*(p[:2] - hp['standby'][:2])) < 1.0 and p[2] - prot < hp['top'] + TIP_MARGIN:
+                m = lift_out(planner, q, held, prot, cfg_y.tool_change)
+                steps.append(tcy.Step('move', m.name, move=m))
+                held_at.append(held)
+                problems += [f'{m.name}: {p}' for p in m.problems]
+                q = m.tr.q[-1]
     home = planner.ptp_q(q, q0, 'V. PTP ve home', vibration=False)
     steps.append(tcy.Step('move', home.name, move=home))
+    held_at.append(held)
     problems += [f'{home.name}: {p}' for p in home.problems]
     y = cfg_y.tool_change
     c_home = tcy._clear_moves(planner, [home], tcy.rack_cfg(y), y)       # duong ve home cung phai tranh dinh ga
     if c_home < y.clearance_min_mm:
         problems.append(f'{home.name}: khe ho than spindle - dinh ga = {c_home:.1f} mm < clearance_min_mm = {y.clearance_min_mm:g}')
-    return steps, problems, dict(clearance=clear, home_clearance=c_home, q_end=q)
+    problems += check_tips(planner, steps, held_at, y, drill['ztop'] if drill else None)
+    return steps, problems, dict(clearance=clear, home_clearance=c_home, q_end=q, held_at=held_at)
 
 
 # ------------------------------------------------------------------ chay thu gia lap ----
@@ -444,6 +506,8 @@ def main(argv=None):
             report_failure(out)
             return 3
     print(f'XONG (PLC THAT): {len(steps)} buoc, robot ve home.')
+    if a.until is None:                                       # --until dung som: khong biet chac mui con tren spindle hay khong
+        print(rc.held_line(0 if a.mode == 'unload' else a.slot))
     return 0
 
 

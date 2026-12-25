@@ -29,7 +29,7 @@ from gui.camera_console import CameraConsole
 from gui.operate import Operate
 from gui.preview import Preview
 from gui.pulse_sim import PulseSim
-from gui.real_gate import RealBar, RealGate
+from gui.real_gate import RealBar, RealGate, held_text
 from gui.themes import DEFAULT_THEME, THEMES, apply_theme, split_parts
 from gui.view_bar import PHASE_STYLE, SOURCES, PathRegistry, StatusStrip, build_toolbar
 from gui.view_cube import ViewCube
@@ -1041,8 +1041,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drivep = DrivePanel(self, load_drive())                 # bang truyen dong J1..J4 + spindle (truoc la cua so roi)
         t_sim.addTab(self.drivep, 'Tính toán')
         t_sim.addTab(wrapped(self.pulse._build_sim()), 'QD75 giả lập')
-        t_sim.addTab(wrapped(self.operate.build()), 'Thay khoan')
-        t_sim.addTab(wrapped(self.cam_console.build()), 'Khoan tự động')
+        from gui.drill_panel import DrillPanel
+        from gui.tool_change_panel import ToolChangePanel
+        self.toolp_sim = ToolChangePanel(self, 'sim')                # cung class voi VAN HANH (E11), PLC gia
+        self.drillp_sim = DrillPanel(self, 'sim')
+
+        def stack(*ws):
+            w, vl = page()
+            for x in ws:
+                vl.addWidget(x)
+            vl.addStretch(1)
+            return scrolled(w)
+        t_sim.addTab(stack(self.operate.build(), self.toolp_sim.build()), 'Thay khoan')
+        t_sim.addTab(stack(self.drillp_sim.build(), self.cam_console.build()), 'Khoan tự động')
         tabs.addTab(mother('GIẢ LẬP · không nối PLC', SIM, t_sim), 'MÔ PHỎNG')
 
         # 2. XEM TRUOC (quy dao sap chay + khung CHO CHAY THAT khi bat xem truoc)
@@ -1050,10 +1061,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.preview.page_widget = mother('XEM TRƯỚC · quỹ đạo sắp chạy, chưa gửi PLC', SIM, wrapped(self.preview.build()))
         tabs.addTab(self.preview.page_widget, 'XEM TRƯỚC')
 
-        # 3. CALIBRATION (calib.py qua stdin: gia lap hoac PLC that, dan diem, log quy dao da chinh)
+        # 3. CALIBRATION (calib.py qua stdin: chi PLC that, dan diem, log quy dao da chinh)
         from gui.calib_panel import CalibPanel
         self.calib = CalibPanel(self)
-        tabs.addTab(mother('CALIBRATION · giả lập hoặc PLC thật', '#a45a00',
+        tabs.addTab(mother('CALIBRATION · PLC thật (1 kết nối MC)', '#a45a00',
                            self.calib.build(sub_tabs, page, scrolled), real_bar=True), 'CALIBRATION')
 
         # 4. VAN HANH THUC TE (PLC that: doc xung / reset, jog, spindle)
@@ -1065,11 +1076,9 @@ class MainWindow(QtWidgets.QMainWindow):
         t_real.addTab(wrapped(self.pulse._build_real()), 'Kết nối PLC')
         t_real.addTab(wrapped(self.pulse.jogp.build()), 'JOG')
         t_real.addTab(wrapped(self.pulse.spinp.build()), 'Spindle')
-        from gui.tool_change_panel import ToolChangePanel
-        self.toolp = ToolChangePanel(self)                           # chon mui + nap / nha / doi qua tool_cycle_run (that / gia lap)
+        self.toolp = ToolChangePanel(self)                           # chon mui + nap / nha / doi qua tool_cycle_run (that)
         t_real.addTab(wrapped(self.toolp.build()), 'Thay khoan')
-        from gui.drill_panel import DrillPanel
-        self.drillp = DrillPanel(self)                               # keo tha diem khoan tren anh camera 2 -> drill_run (that / gia lap)
+        self.drillp = DrillPanel(self)                               # keo tha diem khoan tren anh camera 2 -> drill_run (that)
         t_real.addTab(scrolled(self.drillp.build()), 'Khoan')                  # cuon: khong ep be rong toi thieu len khung phai (thanh keo)
         from gui import proc_console
         esc = QtWidgets.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_Escape), self)
@@ -1094,6 +1103,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tabs = tabs
         self.gate.bind_override([self.calib.sp_ov, self.toolp.sp_ov, self.drillp.sp_ov])   # E5: override chung
         tabs.currentChanged.connect(self._tab_changed)
+        show_bit = lambda: self.strip.set_bit(held_text(self.gate.held), self.gate.held is not None)   # noqa: E731
+        self.gate.changed.connect(show_bit)
+        show_bit()
         self.strip.set_home(None)
         return tabs
 
@@ -1130,6 +1142,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.split.setStyleSheet(self._split_css)
             jp = getattr(self.pulse, 'jogp', None)
             self.set_mc('JOG thật (mở khi chạy lệnh)' if jp is not None and jp.chk_real.isChecked() else None)
+        self.gate.changed.emit()                         # khoa / mo o "Mui dang gan"
         self._home_vis()
 
     def _blink_tick(self):
@@ -1450,8 +1463,8 @@ class MainWindow(QtWidgets.QMainWindow):
             if r != QtWidgets.QMessageBox.Yes:
                 e.ignore()
                 return
-        self.toolp.shutdown()
-        self.drillp.shutdown()
+        for p in (self.toolp, self.drillp, self.toolp_sim, self.drillp_sim):
+            p.shutdown()
         self.preview.shutdown()
         self.operate.shutdown()
         self.cam_console.shutdown()

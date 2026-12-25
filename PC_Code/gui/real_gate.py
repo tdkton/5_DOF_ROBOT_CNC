@@ -7,9 +7,13 @@
   * TAT: lan chay THAT dau tien cua phien -> hop tick + yes (E1); cac lan sau trong phien GUI tu tra loi 'yes'.
 - D325 (den GOC tren khung 3D): chi cap nhat tu du lieu co san (theo doi PLC, goi UDP, nut "Đọc PLC", "Xác nhận gốc").
   D325 da biet (<= D325_FRESH_S giay) ma khac 3 -> chan nut chay, ghi ly do. Chua biet -> cho chay (CLI tu kiem D325).
+- Mui dang gan (E6): mot trang thai chung (None = CHUA RO, 0 = trong, 1..4 = G1..G4), luu PC_Code/logs/held_tool.json. Chi doi boi nguoi
+  van hanh (o "Mũi đang gắn") hoac dong 'MUI DANG GAN' cua script chay THAT; mo phong KHONG dung toi. CHUA RO -> khoa chay THAT.
 - Override chung (E5): mot o o dau tab CALIBRATION / VAN HANH, cac o override cua tung panel theo no (chi doc).
 """
+import json
 import time
+from pathlib import Path
 
 from qtpy import QtCore, QtWidgets
 
@@ -19,6 +23,13 @@ from gui.yes_dialog import TICK_ESTOP, TICK_HOME, YesDialog
 PREVIEW_MIN_S = 5.0
 D325_FRESH_S = 120.0
 OVR_MIN, OVR_DEFAULT, OVR_MAX_GUI = 0.05, 0.35, 0.35
+
+
+HELD_FILE = Path(__file__).resolve().parents[1] / 'logs' / 'held_tool.json'
+
+
+def held_text(v):
+    return 'CHƯA RÕ' if v is None else ('trống' if v == 0 else f'G{v}')
 
 
 def _bool_set(key, default):
@@ -44,6 +55,37 @@ class RealGate(QtCore.QObject):
         self.ov_max = min(OVR_MAX_GUI, float(tier.get('override_max', 0.1)))
         self.override = min(OVR_DEFAULT, self.ov_max)
         self.ov_spins = []
+        self.held_path = HELD_FILE
+        self.held = self._load_held()
+
+    # ------------------------------------------------------------------ mui dang gan (E6) ----
+    def _load_held(self):
+        try:
+            v = json.loads(Path(self.held_path).read_text(encoding='utf-8')).get('held')
+            return v if type(v) is int and 0 <= v <= 4 else None
+        except (OSError, ValueError, AttributeError):
+            return None                                 # chua co file / hong: chua ro
+
+    def set_held(self, v, src=''):
+        self.held = v if v is None else int(v)
+        try:
+            p = Path(self.held_path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(dict(held=self.held, src=src, time=time.strftime('%Y-%m-%d %H:%M:%S')), ensure_ascii=False),
+                         encoding='utf-8')
+        except OSError as e:
+            self.win.status.showMessage(f'Không lưu được trạng thái mũi đang gắn: {e}', 8000)
+        self.changed.emit()
+
+    def held_block(self, want=None, what=''):
+        """Ly do chan chay THAT theo mui dang gan; want = gia tri bat buoc (0..4) hoac None (chi can biet ro)."""
+        if self.held is None:
+            return ('Chưa rõ mũi đang gắn trên spindle (chưa khai báo, hoặc lần chạy thật trước không kết thúc bình thường).\n'
+                    'Nhìn spindle thật rồi chọn ở ô "Mũi đang gắn" đầu tab.')
+        if want is not None and self.held != want:
+            return (f'{what} cần spindle {"TRỐNG" if want == 0 else f"đang gắn G{want}"}, nhưng ô "Mũi đang gắn" là '
+                    f'{held_text(self.held)}. Kiểm spindle thật rồi chọn lại.')
+        return ''
 
     # ------------------------------------------------------------------ cai dat ----
     def set_preview(self, on):
@@ -117,11 +159,12 @@ class RealGate(QtCore.QObject):
         return True
 
     # ------------------------------------------------------------------ CLI hoi 'yes' ----
-    def request(self, owner, title, pv_id, prompt, on_yes, on_cancel, alive):
+    def request(self, owner, title, pv_id, prompt, on_yes, on_cancel, alive, checks=None):
         """CLI (hoac tac vu trong GUI) dang cho 'yes'. Bat xem truoc -> khung CHO CHAY THAT; tat -> tra loi ngay (E1)."""
         if not self.preview_on:
             if not self.session_ok:                      # phong ho: chua qua before_start
-                dlg = YesDialog(self.win, f'{title} · xác nhận chạy THẬT', prompt[-1200:], checks=[TICK_HOME, TICK_ESTOP])
+                dlg = YesDialog(self.win, f'{title} · xác nhận chạy THẬT', prompt[-1200:],
+                                checks=list(checks or [TICK_HOME]) + [TICK_ESTOP])
                 if dlg.exec() != QtWidgets.QDialog.Accepted:
                     on_cancel()
                     return
@@ -130,7 +173,7 @@ class RealGate(QtCore.QObject):
             return
         self.drop(None)
         self.pending = dict(owner=owner, title=title, pv_id=pv_id, prompt=prompt, on_yes=on_yes, on_cancel=on_cancel,
-                            alive=alive, checks=list(getattr(self, 'task_lines', [])) or [TICK_HOME], t_open=time.time())
+                            alive=alive, checks=list(checks or self.task_lines) or [TICK_HOME], t_open=time.time(), tab=None)
         self.task_lines = []
         self.win.paths.exclusive = 'preview'            # chi con quy dao dang cho duyet (an vet cu / Thay khoan mo phong)
         self.win.start_trail()
@@ -138,6 +181,7 @@ class RealGate(QtCore.QObject):
         pv.gate.open(self.pending)
         tabs = getattr(self.win, 'tabs', None)
         if tabs is not None:
+            self.pending['tab'] = tabs.currentWidget()
             tabs.setCurrentWidget(pv.page_widget)
         self.changed.emit()
 
@@ -146,6 +190,8 @@ class RealGate(QtCore.QObject):
         self._close_ui()
         if p is None:
             return
+        if p['tab'] is not None:                        # ve lai tab vua bam chay (nut dan diem / Buoc tiep / STOP o do)
+            self.win.tabs.setCurrentWidget(p['tab'])
         if yes:
             p['on_yes']()
             ps = getattr(self.win, 'pulse', None)
@@ -290,7 +336,7 @@ class GatePanel(QtWidgets.QGroupBox):
             why.append('tick đủ các ô')
         T = meta.get('T')
         self.lbl_task.setText(f'<b>{p["title"]}</b> · id {p["pv_id"] or "?"}'
-                              + (f' · {meta.get("n_moves", "?")} chuyển động · ~{T:.0f} s (PLC giả lập)' if id_ok and T else '')
+                              + (f' · {meta.get("n_moves", "?")} chuyển động · ~{T:.0f} s ({"kế hoạch" if meta.get("plan_time") else "PLC giả lập"})' if id_ok and T else '')
                               + (f' · override {meta.get("override"):g}' if id_ok and meta.get('override') is not None else ''))
         self.lbl_why.setText('Chưa mở yes: ' + '; '.join(why) + '.' if why else 'Sẵn sàng: bấm yes để robot THẬT chạy.')
         self.b_yes.setEnabled(not why)
@@ -320,6 +366,16 @@ class RealBar(QtWidgets.QFrame):
                               'min(giới hạn GUI, override_max của bậc an toàn)). CLI vẫn tự kiểm override_max.')
         self.sp_ov.valueChanged.connect(self.g.set_override)
         h.addWidget(self.sp_ov)
+        h.addWidget(QtWidgets.QLabel('Mũi đang gắn:'))
+        self.cb_held = QtWidgets.QComboBox()
+        self.cb_held.addItem('? chưa rõ', None)
+        self.cb_held.addItem('Trống', 0)
+        for k in range(1, 5):
+            self.cb_held.addItem(f'G{k}', k)
+        self.cb_held.setToolTip('Mũi đang gắn trên spindle THẬT, dùng chung cho Calibration / Thay khoan / Khoan (sai mũi = sai độ cao khoan).\n'
+                                'Tự cập nhật khi chạy thật xong; chạy lỗi / dừng giữa chừng -> "chưa rõ": nhìn spindle rồi chọn lại.')
+        self.cb_held.activated.connect(lambda i: self.g.set_held(self.cb_held.itemData(i), 'người vận hành chọn'))
+        h.addWidget(self.cb_held)
         h.addStretch(1)
         self.b_read = QtWidgets.QPushButton('Đọc PLC')
         self.b_read.setToolTip('Mở kết nối MC, đọc D325 + vị trí 1 lần rồi đóng (không ghi gì).')
@@ -339,6 +395,9 @@ class RealBar(QtWidgets.QFrame):
         self.sp_ov.blockSignals(True)
         self.sp_ov.setValue(g.override)
         self.sp_ov.blockSignals(False)
+        self.cb_held.setCurrentIndex(0 if g.held is None else g.held + 1)
+        self.cb_held.setStyleSheet('QComboBox { color: #b00020; font-weight: bold }' if g.held is None else '')
+        self.cb_held.setEnabled(g.pending is None and getattr(g.win, '_real_n', 0) == 0)
         v = g.d325_known()
         can = v in (None, 1)
         self.b_home.setEnabled(can and g.pending is None)

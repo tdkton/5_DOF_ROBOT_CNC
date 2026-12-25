@@ -1,6 +1,8 @@
-"""VAN HANH > Khoan: chon diem khoan tren anh camera 2 bang cach KEO THA icon mui (tron / vuong / tam giac / sao = G1..G4),
+"""Khoan (1 class, 2 ban - GD3 2026-12-25): mode='real' = VAN HANH > Khoan (chi camera 2 that, chi chay THAT);
+mode='sim' = MO PHONG > Khoan tu dong (anh + mo hinh camera GIA LAP, PLC gia, file job rieng, khong dung toi cau hinh / trang thai that).
+Ca hai cung dung tools/drill_run.py va cung kiem tra job. Chon diem khoan tren anh camera 2 bang cach KEO THA icon mui (tron / vuong / tam giac / sao = G1..G4),
 xem pixel (u, v) va toa do robot (X, Y) tung diem, chon do sau (hop thoai ve mui nho ra khoi kep), vat lieu -> n, F;
-chinh tay camera 2 (dich x y, xoay z); GIA LAP (mo XEM TRUOC) hoac CHAY THAT qua tools/drill_run.py (--stdin-keys).
+chinh tay camera 2 (dich x y, xoay z; chi ban that).
 
 GUI chi la ban phim: drill_run tu kiem override_max, D325 = 3, chay thu PLC gia, precheck PLC; cau hoi 'yes' do cong chay that
 tra loi (gui/real_gate.py, GD2 2026-12-24).
@@ -13,12 +15,13 @@ from qtpy import QtCore, QtGui, QtWidgets
 
 from gui.proc_console import ProcConsole, free_plc_for_cli, plc_blocked
 from robot.cam2 import drill as dr
-from robot.cam2.config import CAM2_YAML, load_cam2, load_drill, save_trim
-from robot.cam2.model import load_model
+from robot.cam2.config import CAM2_YAML, Trim, load_cam2, load_drill, save_trim
+from robot.cam2.model import CameraModel, load_model
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'tools' / 'drill_run.py'
 JOB_FILE = ROOT / 'jobs' / 'cam2_job.json'
+JOB_FILE_SIM = ROOT / 'jobs' / 'cam2_sim_job.json'          # ban mo phong: khong ghi de job that
 OVR_MAX_GUI = 0.35
 MIME = 'application/x-thuanman-drillicon'
 COLORS = {1: '#1565c0', 2: '#2e7d32', 3: '#ef6c00', 4: '#ad1457'}
@@ -319,9 +322,11 @@ class _WpJob(QtCore.QThread):
 class DrillPanel(QtCore.QObject):
     COLS = ['#', 'Mũi', 'u (px)', 'v (px)', 'X (mm)', 'Y (mm)', 'Độ sâu', 'Nhô (mm)', 'Đáy z', 'n (v/ph)', 'F (mm/ph)', 'Trạng thái']
 
-    def __init__(self, win):
+    def __init__(self, win, mode='real'):
         super().__init__(win)
         self.win = win
+        self.sim = mode == 'sim'
+        self.job_file = JOB_FILE_SIM if self.sim else JOB_FILE
         self.table_d = load_drill()
         self.items = []                   # PointItem, theo thu tu
         self.depths = {}                  # id(item) -> do sau
@@ -378,11 +383,12 @@ class DrillPanel(QtCore.QObject):
         self.b_live.setCheckable(True)
         self.b_live.toggled.connect(self.toggle_live)
         src.addWidget(self.b_live)
-        src.addWidget(self._btn('📷 Chụp camera 2', self.grab_real, '#1565c0',
+        self.b_grab = self._btn('📷 Chụp camera 2', self.grab_real, '#1565c0',
                                 tip='Lấy ảnh camera THẬT (trung bình average_frames khung) và GIỮ ảnh để đặt điểm khoan.\n'
-                                    'Sau khi chụp KHÔNG xê dịch phôi.'))
-        src.addWidget(self._btn('Ảnh giả lập', self.load_sim))
-        src.addWidget(self._btn('Mở ảnh…', self.open_image))
+                                    'Sau khi chụp KHÔNG xê dịch phôi.')
+        src.addWidget(self.b_grab)
+        if self.sim:
+            src.addWidget(self._btn('Vẽ lại ảnh giả lập', self.load_sim))
         src.addWidget(self._btn('Vừa khung', lambda: self.view.fitInView(self.view.pix, QtCore.Qt.KeepAspectRatio)))
         src.addStretch(1)
         lv.addLayout(src)
@@ -407,6 +413,8 @@ class DrillPanel(QtCore.QObject):
         self.cb_held.addItem('Trống', 0)
         for b in self.table_d.bits:
             self.cb_held.addItem(f'G{b.slot} (Ø{b.diameter_mm:g})', b.slot)
+        self.cb_held.setToolTip('Mũi gắn lúc đầu của lần mô phỏng.' if self.sim else 'Theo ô "Mũi đang gắn" chung ở đầu tab.')
+        self.cb_held.currentIndexChanged.connect(self.refresh)
         self.cb_keep = QtWidgets.QCheckBox('Giữ mũi trên spindle sau khi khoan')
         self.sp_ov = self._dsp(0.05, OVR_MAX_GUI, OVR_MAX_GUI, '', f'Tối đa {OVR_MAX_GUI:g}; drill_run còn kiểm override_max trong config.ini. '
                                'Lưu ý: tốc độ tiến khoan thực = F × override.', 2, 0.05)
@@ -464,7 +472,7 @@ class DrillPanel(QtCore.QObject):
 
         gt = QtWidgets.QGroupBox('Chỉnh tay camera 2 (áp lên X, Y sau hiệu chuẩn)')
         ft = QtWidgets.QGridLayout(gt)
-        tr = load_cam2().trim
+        tr = Trim() if self.sim else load_cam2().trim
         self.sp_dx = self._dsp(-50, 50, tr.offset_x_mm, ' mm', 'Dịch X. Lỗ thật lệch +0,4 mm theo X so với điểm chọn → nhập -0,4', 2, 0.1)
         self.sp_dy = self._dsp(-50, 50, tr.offset_y_mm, ' mm', 'Dịch Y', 2, 0.1)
         self.sp_rz = self._dsp(-10, 10, tr.rot_z_deg, ' °', 'Xoay quanh trục z (dương = ngược chiều kim đồng hồ nhìn từ trên)', 3, 0.05)
@@ -500,12 +508,12 @@ class DrillPanel(QtCore.QObject):
         rv.addWidget(self.lbl_sum)
 
         run = QtWidgets.QHBoxLayout()
-        self.b_sim = self._btn('Giả lập → XEM TRƯỚC', lambda: self.run(False), '#2e7d32')
-        self.b_sim.setVisible(False)                                 # GD2 muc 14: VAN HANH khong co nut gia lap (GD3: DrillPanel sim)
-        self.b_real = self._btn('CHẠY THẬT (PLC)', lambda: self.run(True), '#b00020')
+        self.b_run = (self._btn('▶ Chạy mô phỏng (PLC giả) → XEM TRƯỚC', self.run, '#2e7d32',
+                                'Cùng kế hoạch và kiểm tra với VẬN HÀNH › Khoan (tools/drill_run.py), chạy trên PLC giả.') if self.sim
+                      else self._btn('CHẠY THẬT (PLC)', self.run, '#b00020'))
         self.b_next = self._btn('▶ Bước tiếp', lambda: self.con.send(''), '#1f4e8c')
-        self.b_stop = self._btn('■ STOP', lambda: self.con.send('STOP'), '#d50000')
-        for b in (self.b_sim, self.b_real, self.b_next, self.b_stop):
+        self.b_stop = self._btn('■ STOP', lambda: self.con.stop_now(), '#d50000')
+        for b in (self.b_run, self.b_next, self.b_stop):
             run.addWidget(b)
         rv.addLayout(run)
         self.lbl_state = QtWidgets.QLabel('Chưa chạy')
@@ -522,10 +530,23 @@ class DrillPanel(QtCore.QObject):
         split.addWidget(right)
         split.setSizes([700, 560])
 
+        if self.sim:                                                 # ban mo phong: khong camera that, khong ghi cau hinh that
+            for x in (self.b_live, self.b_grab, self.b_wp, self.b_wpref, self.cb_wp_auto, self.b_wpsave, self.b_wpeval,
+                      self.lbl_wp_big, self.lbl_wp, gt, self.cb_step, self.b_next):
+                x.setVisible(False)
         self.reload_model()
         self._first_image()
         self._on_state(False)
+        if not self.sim:
+            self.win.gate.changed.connect(self._sync_held)
+            self._sync_held()
         return w
+
+    def _sync_held(self):
+        """Ban that: mui dang gan theo trang thai chung (RealGate.held)."""
+        i = self.cb_held.findData(self.win.gate.held or 0)
+        if i != self.cb_held.currentIndex():
+            self.cb_held.setCurrentIndex(max(0, i))
 
     def _btn(self, text, slot, color=None, tip=''):
         b = QtWidgets.QPushButton(text)
@@ -550,13 +571,16 @@ class DrillPanel(QtCore.QObject):
 
     # -------------------------------------------------------------- camera / anh
     def reload_model(self):
-        self.model = load_model()
+        self.model = CameraModel.from_sim(Trim()) if self.sim else load_model()   # anh gia lap phai di voi mo hinh gia lap
         self._trim_changed()
         cal = self.model.source == 'calib'
         self.sp_plate.blockSignals(True)
         self.sp_plate.setValue(self.model.plate_z)
         self.sp_plate.blockSignals(False)
-        if cal:
+        if self.sim:
+            self.lbl_model.setText('<b style="color:#2e7d32">MÔ PHỎNG</b> · camera 2 giả lập (config.ini [camera_work]), không dùng hiệu chuẩn thật. '
+                                   'X, Y ở đây không phải số để khoan thật.')
+        elif cal:
             hm = (self.model.info.get('holdout_mm') or {}).get('max')
             self.lbl_model.setText(f'<b style="color:#2e7d32">Camera 2: ĐÃ HIỆU CHUẨN</b> · {self.model.mm_per_px(self.job().z_top):.2f} mm/px'
                                    + (f' · kiểm tra max {hm:.2f} mm' if hm is not None else ''))
@@ -565,24 +589,28 @@ class DrillPanel(QtCore.QObject):
                                    '(config.ini [camera_work]). X, Y chỉ để thử, KHÔNG khoan thật theo số này.</b>')
 
     def _first_image(self):
-        """Da hieu chuan + co camera: cho camera that (tu mo khi vao tab). Chua: anh gia lap."""
+        """Ban mo phong: anh gia lap. Ban that: da hieu chuan + co camera -> tu mo camera khi vao tab; chua -> khung trong."""
+        if self.sim:
+            self.load_sim()
+            return
         if self.model.source == 'calib' and load_cam2().index is not None:
             self._set_image(np.full((self.model.H, self.model.W, 3), 60, np.uint8), 'none')
             self.live_resume = True
             self.say('Camera 2 đã hiệu chuẩn: vào tab sẽ tự mở camera thật (▶). Bấm 📷 Chụp để giữ ảnh rồi kéo thả điểm.')
         else:
-            self.load_sim()
+            self._set_image(np.full((self.model.H, self.model.W, 3), 60, np.uint8), 'none')
+            self.say('Camera 2 chưa sẵn sàng (chưa chọn camera hoặc chưa hiệu chuẩn): làm ở CALIBRATION › Camera 2. '
+                     'Muốn thử không cần máy: MÔ PHỎNG › Khoan tự động.')
 
     def _src_label(self):
         t = {'none': ('Chưa có ảnh – bấm ▶ Xem trực tiếp hoặc 📷 Chụp camera 2', '#777'),
              'sim': ('Ảnh GIẢ LẬP – chỉ để thử, không khoan thật theo ảnh này', '#b00020'),
-             'file': ('Ảnh mở từ file', '#ef6c00'),
              'real': ('Ảnh camera 2 THẬT (đã chụp, giữ) – không xê dịch phôi', '#2e7d32'),
              'live': ('● TRỰC TIẾP camera 2 – bấm 📷 Chụp để giữ ảnh trước khi khoan', '#c62828')}[self.img_kind]
         self.lbl_src.setText(t[0])
         self.lbl_src.setStyleSheet(f'color:{t[1]}; font-weight:bold')
 
-    def _set_image(self, bgr, kind='file'):
+    def _set_image(self, bgr, kind):
         if kind != 'live' or self.img_kind != 'live':
             self._clear_wp()
             self.wp_poly_px = None
@@ -605,14 +633,6 @@ class DrillPanel(QtCore.QObject):
         except Exception as e:                                       # noqa: BLE001
             self.say(f'Không tạo được ảnh giả lập: {type(e).__name__}: {e}')
             self._set_image(np.full((self.model.H, self.model.W, 3), 90, np.uint8), 'sim')
-
-    def open_image(self):
-        fn, _ = QtWidgets.QFileDialog.getOpenFileName(self.win, 'Ảnh camera 2', str(ROOT), 'Ảnh (*.png *.jpg *.jpeg *.bmp)')
-        if fn:
-            from robot.cam2.source import read_file
-            self.stop_live()
-            self.live_resume = False
-            self._set_image(read_file(fn), 'file')
 
     def _cam_cfg(self):
         cc = load_cam2()
@@ -1170,13 +1190,13 @@ class DrillPanel(QtCore.QObject):
                 it.bad = bad
                 it.update()
         n_by = {b.slot: sum(1 for p in j.points if p.slot == b.slot) for b in self.table_d.bits}
-        warn = '' if self.model.source == 'calib' else ' · <b style="color:#b00020">camera CHƯA hiệu chuẩn</b>'
+        warn = '' if self.sim or self.model.source == 'calib' else ' · <b style="color:#b00020">camera CHƯA hiệu chuẩn</b>'
         self.lbl_sum.setText(f'{len(j.points)} điểm (' + ', '.join(f'G{k}: {v}' for k, v in n_by.items() if v) + f') · mặt phôi z = {j.z_top:g} mm'
                              + (f' · <b style="color:#c62828">{len(probs)} vấn đề</b>' if probs else (' · hợp lệ' if j.points else '')) + warn)
 
     def save_job(self, path=None):
         if not path:
-            path, _ = QtWidgets.QFileDialog.getSaveFileName(self.win, 'Lưu job khoan', str(JOB_FILE), 'Job (*.json)')
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(self.win, 'Lưu job khoan', str(self.job_file), 'Job (*.json)')
             if not path:
                 return None
         p = self.job().save(path)
@@ -1184,25 +1204,43 @@ class DrillPanel(QtCore.QObject):
         return p
 
     def open_job(self):
-        fn, _ = QtWidgets.QFileDialog.getOpenFileName(self.win, 'Mở job khoan', str(JOB_FILE.parent), 'Job (*.json)')
+        fn, _ = QtWidgets.QFileDialog.getOpenFileName(self.win, 'Mở job khoan', str(self.job_file.parent), 'Job (*.json)')
         if not fn:
             return
-        j = dr.Job.load(fn)
+        try:
+            j = dr.Job.load(fn)
+        except Exception as e:                                       # noqa: BLE001  (file khac kieu / hong)
+            QtWidgets.QMessageBox.warning(self.win, 'Không mở được job', f'{type(e).__name__}: {e}')
+            return
+        self.load_job(j)
+
+    def load_job(self, j):
+        if not self.sim and j.camera != 'calib':                     # job mo phong: X, Y cua camera gia lap, khong duoc thanh 'calib'
+            QtWidgets.QMessageBox.warning(self.win, 'Không mở job này', f'Job này không lập từ camera 2 đã hiệu chuẩn (camera = "{j.camera or "?"}"): '
+                                          'tọa độ không dùng được để khoan thật. Mở ở MÔ PHỎNG › Khoan tự động.')
+            return
         self.clear()
         self.cb_mat.setCurrentIndex(max(0, self.cb_mat.findData(j.material)))
         self.sp_plate.setValue(j.plate_z)
         self.sp_thick.setValue(j.thickness)
-        self.cb_held.setCurrentIndex(max(0, self.cb_held.findData(j.held)))
+        if self.sim:
+            self.cb_held.setCurrentIndex(max(0, self.cb_held.findData(j.held)))
         self.cb_keep.setChecked(j.keep_tool)
         for p in j.points:
-            uv = np.array([[p.u, p.v]]) if p.u is not None else self.model.robot_to_pixel([[p.x, p.y]], j.z_top)
+            uv = np.array([[p.u, p.v]]) if p.u is not None and j.camera == self.model.source else self.model.robot_to_pixel([[p.x, p.y]], j.z_top)
             self.add_point(p.slot, uv[0, 0] / self.img_scale + 0.5, uv[0, 1] / self.img_scale + 0.5, p.depth)
 
     # -------------------------------------------------------------- chay
     def say(self, s):
         self.log.appendPlainText(s)
 
-    def run(self, real):
+    def run(self, *_):
+        real = not self.sim
+        if real:
+            why = self.win.gate.held_block()
+            if why:
+                QtWidgets.QMessageBox.warning(self.win, 'Chưa chạy được', why)
+                return
         j = self.job()
         rows, probs = dr.check_job(j, self.table_d)
         pp = self._piece_probs(j)
@@ -1211,7 +1249,7 @@ class DrillPanel(QtCore.QObject):
         if probs:
             QtWidgets.QMessageBox.warning(self.win, 'Job chưa hợp lệ', '\n'.join(probs[:15]))
             return
-        path = self.save_job(JOB_FILE)
+        path = self.save_job(self.job_file)
         args = ['--job', str(path), '--override', f'{self.sp_ov.value():g}']
         if real:
             if self.live is not None:                                # dong bang khung hien tai lam anh job
@@ -1255,8 +1293,9 @@ class DrillPanel(QtCore.QObject):
                                      + ('#b00020' if real else ('#2e7d32' if on else '#777')))
         self.b_next.setEnabled(real and self.cb_step.isChecked())
         self.b_stop.setEnabled(on)
-        for x in (self.b_sim, self.b_real, self.cb_mat, self.sp_plate, self.sp_thick, self.cb_held, self.cb_keep, self.sp_ov, self.cb_step):
+        for x in (self.b_run, self.cb_mat, self.sp_plate, self.sp_thick, self.cb_keep, self.sp_ov, self.cb_step):
             x.setEnabled(not on)
+        self.cb_held.setEnabled(self.sim and not on)
         ps = getattr(self.win, 'pulse', None)
         if ps is not None and hasattr(ps, 'b_live'):
             ps.b_live.setEnabled(not real)

@@ -57,20 +57,7 @@ def drill_group(planner, q, slot, pts, job, table, cfg_y, idx0=0):
     return steps, q, problems
 
 
-LIFT_MARGIN = 15.0          # mm, dau mui phai cao hon mieng lo ga it nhat chung nay truoc khi di ngang
-TIP_MARGIN = 5.0            # mm, kiem tra: moi PTP khi dang gan mui, dau mui >= max(mieng ga, mat phoi) + chung nay
-
-
-def lift_out(planner, q, slot, table, y):
-    """Sau khi NAP: mui con nam trong lo ga (lift_mm < protrusion). Nang THANG dung truc lo toi khi dau mui cach mieng >= LIFT_MARGIN."""
-    hp = tcy.hole_points(slot - 1, None, y)
-    b = table.bit(slot)
-    z = max(float(hp['standby'][2]), hp['top'] + b.protrusion_mm + LIFT_MARGIN)
-    p = np.asarray(planner.tip(q), float).copy()
-    tip0 = p[2] - b.protrusion_mm - hp['top']
-    p[2] = z
-    m = planner.line(q, p, f'G{slot}.rut nang thang rut mui khoi lo (dau mui {tip0:+.0f} -> {z - b.protrusion_mm - hp["top"]:+.0f} mm so voi mieng)')
-    return m
+TIP_MARGIN = tcr.TIP_MARGIN     # mm, kiem tra: moi PTP khi dang gan mui, dau mui >= max(mieng ga, mat phoi) + chung nay
 
 
 def build_job_plan(planner, cfg_y, job, table):
@@ -88,7 +75,7 @@ def build_job_plan(planner, cfg_y, job, table):
         clear.append((f'{kind} G{slot}', c.clearance_mm))
         q = c.q_end
         if kind == 'load':
-            m = lift_out(planner, q, slot, table, cfg_y.tool_change)
+            m = tcr.lift_out(planner, q, slot, table.bit(slot).protrusion_mm, cfg_y.tool_change)
             steps.append(tcy.Step('move', m.name, move=m))
             held_at.append(-slot)                   # am = buoc rut mui co chu dich (khong kiem do cao)
             problems.extend(f'{m.name}: {s}' for s in m.problems)
@@ -269,6 +256,7 @@ def main(argv=None):
             tcr.report_failure(out)
             return 3
     print(f'XONG (PLC THAT): {len(steps)} buoc, {len(job.points)} lo, robot ve home.')
+    print(rc.held_line(info['held_end']))
     return 0
 
 

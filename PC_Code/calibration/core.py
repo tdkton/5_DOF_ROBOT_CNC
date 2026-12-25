@@ -99,6 +99,11 @@ class Session:
         self.link, self.planner, self.keys, self.sim = link, planner, keys, sim
         self.sp, self.cfg_y = sp, cfg_y            # sp = Spindle (None: khong quay spindle)
         self.locked = False                        # D520 = 1 (cum ga dang khoa lien dong)
+        self.approve = None                        # ham(moves, noi dung) -> True di / False o lai diem nay / None thoat (--gui-preview)
+        self.held = None                           # mui dang gan sau cung: 0 trong, 1..4, None = khong biet chac
+
+    def ok_to_go(self, moves, label):
+        return True if self.approve is None else self.approve(moves, label)
 
     def spin_step(self, step):
         """Chay 1 buoc spindle / rack qua tcr.execute_guarded (loi / STOP: dung spindle + truc, in bao cao, KHONG nha D520). -> bool."""
@@ -179,24 +184,32 @@ def fmt(p):
     return f'X {p[0]:8.2f}  Y {p[1]:8.2f}  Z {p[2]:8.2f} mm'
 
 
-def go_home(S, top_standby_z, log):
-    """Len thang toi z cho (neu thap hon) roi PTP ve home."""
+def plan_home(S, top_standby_z, log):
+    """Tu vi tri THAT: len thang toi z cho (neu thap hon) roi PTP ve home. -> [Move, ...] (1 hoac 2) hoac None (da in ly do)."""
     q, p = S.tip_actual()
+    moves = []
     if p[2] < top_standby_z - 1.0:
         m, bad = S.plan('line', q, np.array([p[0], p[1], top_standby_z]), 'V.1 len thang ra khoi ga')
         if m is None or bad:
             log('KHONG lap duoc duong len thang: ' + ' | '.join(bad))
-            return False
-        if not S.go(m):
-            return False
-        q = S.q_actual()
-    if not S.set_rack(False):                                    # da ra khoi ga (z cho): nha khoa D520 truoc khi PTP
-        return False
+            return None
+        moves.append(m)
+        q = m.tr.q[-1]
     m = S.planner.ptp_q(q, np.zeros(4), 'V.2 PTP ve home', vibration=False)
     if m.problems:
         log('KHONG lap duoc duong ve home: ' + ' | '.join(m.problems))
+        return None
+    return moves + [m]
+
+
+def go_home(S, moves, log):
+    """Chay DUNG cac Move cua plan_home (da duoc duyet neu co --gui-preview)."""
+    for m in moves[:-1]:
+        if not S.go(m):
+            return False
+    if not S.set_rack(False):                                    # da ra khoi ga (z cho): nha khoa D520 truoc khi PTP
         return False
-    if not S.go(m):
+    if not S.go(moves[-1]):
         return False
     pos = S.link.status()['pos']
     log(f'Ve home xong, xung lech toi da {int(np.abs(pos).max())}')
@@ -213,9 +226,11 @@ def log_angle(S, label, log=print):
         f'({err * 360 / 10000:+.2f} do) | aligned = {st["aligned"]}')
 
 
-def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None):
+def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=False):
     """mode 'load': nap (xoay `revs` vong THUAN). mode 'unload': nha (xoay `release_revs` vong NGUOC), cung cac diem W1..W4.
-    xy_start: (x, y) bat dau thay cho tam mieng ke hoach (vd. X/Y da can o lan nap)."""
+    xy_start: (x, y) bat dau thay cho tam mieng ke hoach (vd. X/Y da can o lan nap).
+    ask_first: duyet ca doan toi W1 (chang thu 2 tro di; chang dau da duyet o cau 'yes' luc bat dau).
+    TT / XUONG / VE HOME: lap doan ke TRUOC, duyet (S.approve), roi moi luu diem / quay / khoa ga va chay DUNG Move da duyet."""
     y = cfg_y.tool_change
     unload = mode == 'unload'
     revs = y.release_revs_eff if unload else y.revs
@@ -240,10 +255,16 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None):
     cur_xy = np.asarray(xy_start, float).copy() if xy_start is not None else xy0.copy()
     rec = []
     i = 0
+    pending = home_moves = None                                  # doan ke da lap (va da duyet) luc TT / XUONG
     while i < len(wps):
         w = wps[i]
         tgt = np.array([cur_xy[0], cur_xy[1], w['z']])
-        m, bad = S.plan(w['how'], q, tgt, f'{w["key"]} {w["name"]}')
+        m, bad = (pending, []) if pending is not None else S.plan(w['how'], q, tgt, f'{w["key"]} {w["name"]}')
+        pending = None
+        if i == 0 and ask_first and m is not None and not bad:
+            if not S.ok_to_go([m], f'PTP tu home toi W1 (G{k + 1}, bat dau {"NHA" if unload else "NAP"} mui).'):
+                log('Khong di: robot dung o home.')
+                return rec, False
         if S.sp is not None and w['key'] == 'W3' and m is not None and not bad:
             log('\n[spindle] CAN GOC (dung o hex_offset_deg, dau tron nen vo hai) roi KHOA cum ga (D520 = 1) truoc khi vao lo')
             sy = S.cfg_y.spindle
@@ -298,9 +319,19 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None):
                 else:
                     return rec, False
             elif up in ('VE HOME', 'VE'):
+                hm = plan_home(S, z_st, log)
+                if hm is None:
+                    return rec, False
+                go = S.ok_to_go(hm, f'Tu {w["key"]} VE HOME: ' + ' -> '.join(x.name for x in hm) + '.')
+                if go is None:
+                    log('\nHUY (STOP / Esc). Robot dung nguyen cho, KHONG tu ve home.')
+                    return rec, False
+                if not go:
+                    log(f'  khong ve home: robot dung nguyen o {w["key"]}, cho lenh.')
+                    continue
                 q, p = S.tip_actual()
                 rec.append(dict(key=w['key'], saved=False, planned=plan_pt.tolist(), measured=p.tolist()))
-                return rec, go_home(S, z_st, log)
+                return rec, go_home(S, hm, log)
             elif up in ('TIEP TUC', 'TT', 'XUONG'):
                 if wanted == 'XUONG' and up != 'XUONG':
                     log('  buoc tiep theo di VAO LO: go dung XUONG (khong dung TIEP TUC) sau khi da can X/Y xong.')
@@ -309,6 +340,33 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None):
                     log('  XUONG chi dung o W2 (de vao lo).')
                     continue
                 q, p = S.tip_actual()
+                spin_txt = f'XOAY {revs:g} vong {"thuan" if fwd else "nguoc"} ({verb}) roi ' if S.sp is not None and w['key'] == 'W3' else ''
+                if i + 1 < len(wps):
+                    wn = wps[i + 1]
+                    nm, nbad = S.plan(wn['how'], q, np.array([p[0], p[1], wn['z']]), f'{wn["key"]} {wn["name"]}')
+                    if nm is None or nbad:
+                        log(f'  KHONG lap duoc {wn["key"]}: ' + ' | '.join(nbad) + f'  -> o lai {w["key"]} (chua luu), nhich lai hoac VE HOME.')
+                        continue
+                    nxt_moves = [nm]
+                    pre = 'CAN GOC + khoa ga (D520 = 1) roi ' if S.sp is not None and wn['key'] == 'W3' else ''
+                    txt = f'{w["key"]} -> {wn["key"]} {wn["name"]}: {spin_txt}{pre}di thang toi z = {wn["z"]:g} mm.'
+                else:
+                    nxt_moves = plan_home(S, z_st, log)
+                    if nxt_moves is None:
+                        log(f'  o lai {w["key"]} (chua luu).')
+                        continue
+                    txt = f'{w["key"]} xong, VE HOME: ' + ' -> '.join(x.name for x in nxt_moves) + '.'
+                go = S.ok_to_go(nxt_moves, txt)
+                if go is None:
+                    log('\nHUY (STOP / Esc). Robot dung nguyen cho, KHONG tu ve home.')
+                    return rec, False
+                if not go:
+                    log(f'  khong di: robot dung nguyen o {w["key"]} (chua luu diem), cho lenh.')
+                    continue
+                if i + 1 < len(wps):
+                    pending = nxt_moves[0]
+                else:
+                    home_moves = nxt_moves
                 rec.append(dict(key=w['key'], saved=True, planned=plan_pt.tolist(), measured=p.tolist(), q_deg=np.degrees(q).tolist()))
                 log(f'  LUU {w["key"]}: {fmt(p)}')
                 cur_xy = p[:2].copy()                             # giu X/Y vua can, di tiep chi doi z
@@ -329,7 +387,7 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None):
                 log('  lenh la: x+2 | y-0.5 | z-1 | read | TIEP TUC | XUONG | VE HOME | STOP')
         i += 1
     log('\nHet W4. Ve home...')
-    return rec, go_home(S, z_st, log)
+    return rec, go_home(S, home_moves, log)
 
 
 def summary(rec, cfg_y, k, a, log=print, mode='load'):
@@ -421,6 +479,68 @@ def publish(planner, cfg, drive, moves, a, tier, real):
     import ptp_list
     sim = ptp_list.simulate(drive, moves, log=lambda *x: None)
     return ptp_list.publish_preview(planner, cfg, moves, [], sim, a, tier, real=real)
+
+
+def write_preview(planner, cfg, moves, a, tier, real, label):
+    """Ghi quy dao cua VAI doan giua phien (khong tu home, nen khong qua ptp_list.simulate): lay thang t, q ke hoach cua Move.
+    -> meta (co 'id'). Chi tinh + ghi file, khong dung toi ket noi PLC (goi o luong phu duoc)."""
+    import preview_io
+    drive = qt.load_drive()
+    t, q, t0 = [], [], 0.0
+    for m in moves:
+        idx = np.unique(np.append(np.arange(0, len(m.tr.t), max(1, len(m.tr.t) // 150)), len(m.tr.t) - 1))
+        t.append(np.asarray(m.tr.t)[idx] - m.tr.t[0] + t0)
+        q.append(np.asarray(m.tr.q)[idx])
+        t0 = float(t[-1][-1])
+    t, q = np.concatenate(t), np.vstack(q)
+    meta = dict(real=bool(real), override=float(a.override), tier=str(tier.get('name', 'A')), override_max=float(tier.get('override_max', 0.1)),
+                soft_min_deg=[float(x) for x in np.degrees(cfg.soft_min)], soft_max_deg=[float(x) for x in np.degrees(cfg.soft_max)],
+                q34_min_deg=float(np.degrees(cfg.q34_min)), z_min_mm=float(cfg.z_min), back_margin_mm=float(cfg.back_margin),
+                n_moves=len(moves), T=t0, plan=[label] + [f'{m.name}: {m.kind}, {m.tr.T:.2f} s' for m in moves], skipped=[], cmd='', plan_time=True)
+    sim = dict(t=t, q=q, pulses=np.array([drive.to_pulse(x) for x in q]))
+    return preview_io.write(sim, planner.tip_path(q), meta, phases=preview_io.plan_phases(planner, moves))
+
+
+def make_approver(S, planner, cfg, a, tier, log=print):
+    """--gui-preview: truoc MOI lan doi diem, ghi quy dao cho tab XEM TRUOC roi cho dung 'yes' (giu heartbeat suot).
+    'KHONG' = o lai diem nay; STOP / het stdin = None. Ghi hong -> van hoi nhung KHONG in id (GUI khoa nut yes)."""
+    import run_confirm as rc
+
+    def approve(moves, label):
+        out = {}
+
+        def work():
+            try:
+                out['meta'] = write_preview(planner, cfg, moves, a, tier, bool(a.real), label)
+            except Exception as e:                              # noqa: BLE001
+                out['err'] = f'{type(e).__name__}: {e}'
+        th = threading.Thread(target=work, daemon=True)          # PLC mat heartbeat sau 1 s: tinh o luong phu, luong nay giu nhip
+        th.start()
+        while th.is_alive():
+            S.link.beat()
+            S.link.sleep(0.05)
+            th.join(0.05)
+        while not S.keys.q.empty():                              # lenh bam thua truoc khi hoi: bo, khong duoc thanh cau tra loi
+            item = S.keys.q.get_nowait()
+            if item is None:                                     # het stdin
+                S.keys.cancel.set()
+                return None
+            log(f'  (bo lenh gui truoc cau hoi: {item})')
+        if 'meta' in out:
+            log(f'XEM TRUOC: id {out["meta"]["id"]} ({len(moves)} chuyen dong, ~{out["meta"]["T"]:.0f} s)')
+        else:
+            log(f'CANH BAO: khong ghi duoc quy dao xem truoc: {out.get("err")}')
+        print(rc.prompt(label), end='', flush=True)
+        while True:
+            ans = S.ask()
+            if ans is None:
+                return None
+            if rc.is_yes(ans):
+                return True
+            if ans.strip().upper() == 'KHONG':
+                return False
+            log(f'  dang cho yes / KHONG, bo qua lenh: {ans}')
+    return approve
 
 
 def parse_args(argv=None):

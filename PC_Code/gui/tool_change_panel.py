@@ -1,4 +1,5 @@
-"""VAN HANH > Thay mui: chon mui (lo G1..G4) va NAP / NHA / DOI mui qua tools/tool_cycle_run.py, GIA LAP hoac PLC THAT.
+"""Thay mui (1 class, 2 ban - GD3 2026-12-25): chon mui (lo G1..G4) va NAP / NHA / DOI mui qua tools/tool_cycle_run.py.
+mode='real' = VAN HANH > Thay khoan (PLC THAT); mode='sim' = MO PHONG > Thay khoan (cung script, cung kiem tra, PLC gia).
 
 GUI chi la ban phim (--stdin-keys): tool_cycle_run tu kiem override_max, D325 = 3 (xac nhan goc o nut chung dau tab), precheck PLC
 (M139 / M110 / M111 / M116, Servo ON), chay thu gia lap truoc; cau hoi 'yes' do cong chay that tra loi (gui/real_gate.py).
@@ -32,9 +33,10 @@ def _btn(text, slot, color=None, tip=''):
 
 
 class ToolChangePanel(QtCore.QObject):
-    def __init__(self, win):
+    def __init__(self, win, mode='real'):
         super().__init__(win)
         self.win = win
+        self.sim = mode == 'sim'
 
     def build(self):
         w = QtWidgets.QWidget()
@@ -63,6 +65,10 @@ class ToolChangePanel(QtCore.QObject):
         self.sp_from.setValue(2)
         self.sp_from.setPrefix('G')
         self.sp_from.setToolTip('ĐỔI: lỗ (trống) để trả mũi đang gắn về')
+        if not self.sim:                                             # that: tra mui ve dung lo cua mui dang gan (o chung dau tab)
+            self.sp_from.setReadOnly(True)
+            self.sp_from.setButtonSymbols(QtWidgets.QAbstractSpinBox.NoButtons)
+            self.sp_from.setToolTip('ĐỔI: trả mũi đang gắn về lỗ của nó, theo ô "Mũi đang gắn" ở đầu tab.')
         self.sp_ov = QtWidgets.QDoubleSpinBox()
         self.sp_ov.setRange(0.05, OVR_MAX_GUI)
         self.sp_ov.setDecimals(2)
@@ -82,14 +88,13 @@ class ToolChangePanel(QtCore.QObject):
         self.cb_mode.currentIndexChanged.connect(self._mode_changed)
         self._mode_changed()
 
-        self.b_sim = _btn('Lập + chạy thử GIẢ LẬP', lambda: self.run(False), '#2e7d32',
-                          tip='Lập quỹ đạo, kiểm hình học, chạy thử trên PLC giả. Không nối PLC.')
-        self.b_sim.setVisible(False)                                 # GD2 muc 14: VAN HANH khong co nut gia lap (GD3 dua sang MO PHONG)
-        self.b_real = _btn('Chạy THẬT với PLC', lambda: self.run(True), '#b00020',
+        self.b_run = (_btn('▶ Chạy mô phỏng (PLC giả) → XEM TRƯỚC', self.run, '#2e7d32',
+                           tip='Cùng kế hoạch và kiểm tra hình học với VẬN HÀNH › Thay khoan (tools/tool_cycle_run.py), chạy trên PLC giả.')
+                      if self.sim else
+                      _btn('Chạy THẬT với PLC', self.run, '#b00020',
                            tip='Lập kế hoạch, chạy thử PLC giả, kiểm PLC (D325 = 3, servo, an toàn) rồi chờ yes '
-                               '(xem trước nếu bật ở đầu tab).')
-        v.addWidget(self.b_sim)
-        v.addWidget(self.b_real)
+                               '(xem trước nếu bật ở đầu tab).'))
+        v.addWidget(self.b_run)
 
         self.lbl_mode = QtWidgets.QLabel()
         self.lbl_mode.setAlignment(QtCore.Qt.AlignCenter)
@@ -100,13 +105,15 @@ class ToolChangePanel(QtCore.QObject):
         v.addWidget(self.lbl_step)
         hb = QtWidgets.QHBoxLayout()
         self.b_next = _btn('▶ Bước tiếp (Enter)', lambda: self.con.send(''), '#1f4e8c', tip='--step: chạy bước đang chờ')
-        self.b_stop = _btn('■ STOP (Esc)', lambda: self.con.send('STOP'), '#d50000',
+        self.b_stop = _btn('■ STOP (Esc)', lambda: self.con.stop_now(), '#d50000',
                            tip='Dừng spindle + 4 trục, KHÔNG về home, KHÔNG nhả D520. E-stop thật vẫn là cách dừng chính.')
         self.b_stop.setMinimumHeight(40)
         hb.addWidget(self.b_next)
         hb.addWidget(self.b_stop)
         v.addLayout(hb)
-        note = QtWidgets.QLabel('Thông số quy trình lấy từ config.yaml tool_change (mouth_z_mm = 130 đo trên gá CŨ: calib lại '
+        note = QtWidgets.QLabel('Cùng script với VẬN HÀNH › Thay khoan. Khác máy thật: thời gian là của PLC giả (lệch tới vài chục %), '
+                                'spindle giả luôn căn góc / xoay đúng, không có cảm biến mũi.' if self.sim else
+                                'Thông số quy trình lấy từ config.yaml tool_change (mouth_z_mm = 130 đo trên gá CŨ: calib lại '
                                 'trên gá mới trước khi chạy thật). Khi chạy THẬT, GUI tắt kết nối MC của mình và bật "Nhận từ '
                                 'ptp_list" để khung 3D theo robot. Lỗi giữa chừng: robot dừng tại chỗ, đầu kẹp có thể còn trong lỗ gá: '
                                 'đưa ra bằng JOG đúng hướng, RESET rồi mới chạy lại.')
@@ -119,6 +126,12 @@ class ToolChangePanel(QtCore.QObject):
         tabs.addTab(self.log, 'Log')
         v.addWidget(tabs, 1)
         self.tabs = tabs
+        if self.sim:
+            for x in (self.cb_step, self.b_next):
+                x.setVisible(False)
+        else:
+            self.win.gate.changed.connect(self._sync_held)
+            self._sync_held()
         self.con.state.connect(lambda on: on and tabs.setCurrentWidget(self.log))
         for s in (self.sp_slot, self.sp_from):
             s.valueChanged.connect(self.refresh_points)
@@ -257,6 +270,11 @@ class ToolChangePanel(QtCore.QObject):
         ]
         self._fill(self.tb_par, [list(r) for r in par])
 
+    def _sync_held(self):
+        h = self.win.gate.held
+        if h:
+            self.sp_from.setValue(h)
+
     def _mode_changed(self, *_):
         sw = self.cb_mode.currentData() == 'swap'
         self.sp_from.setVisible(sw)
@@ -268,14 +286,17 @@ class ToolChangePanel(QtCore.QObject):
             a += ['--from-slot', str(self.sp_from.value())]
         return a
 
-    def run(self, real):
+    def run(self, *_):
+        real = not self.sim
         args = self._args()
         mode, g = self.cb_mode.currentData(), self.sp_slot.value()
         if mode == 'swap' and self.sp_from.value() == g:
             QtWidgets.QMessageBox.warning(self.win, 'Sai lỗ', 'ĐỔI mũi: lỗ trả về và lỗ nạp phải khác nhau.')
             return
         if real:
-            why = plc_blocked(self.win)
+            why = self.win.gate.held_block({'load': 0, 'unload': g, 'swap': self.sp_from.value()}[mode],
+                                           {'load': f'NẠP G{g}', 'unload': f'NHẢ về G{g}', 'swap': 'ĐỔI mũi'}[mode])
+            why = why or plc_blocked(self.win)
             if why:
                 QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
                 return
@@ -308,7 +329,7 @@ class ToolChangePanel(QtCore.QObject):
                                     + ('#b00020' if real else ('#2e7d32' if on else '#777')))
         self.b_next.setEnabled(real and self.cb_step.isChecked())
         self.b_stop.setEnabled(on)
-        for x in (self.b_sim, self.b_real, self.cb_mode, self.sp_slot, self.sp_from, self.sp_ov, self.cb_step):
+        for x in (self.b_run, self.cb_mode, self.sp_slot, self.sp_from, self.sp_ov, self.cb_step):
             x.setEnabled(not on)
         ps = getattr(self.win, 'pulse', None)
         if ps is not None and hasattr(ps, 'b_live'):                  # luc dung GUI tab VAN HANH co the chua tao

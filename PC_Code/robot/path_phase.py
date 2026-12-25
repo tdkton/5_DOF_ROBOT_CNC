@@ -18,7 +18,7 @@ import re
 
 PHASES = ('ptp', 'approach', 'feed', 'retract', 'tool', 'home', 'line', 'dwell')
 _HOLE = re.compile(r'^L\d+\.(\d+)(w)?(?:\.\d+([abc]))?\b')
-_TOOL = re.compile(r'^G\d\.(nap|nha)\.\d+')                    # tool_cycle: G<k>.nap.<i> / G<k>.nha.<i>
+_TOOL = re.compile(r'^G\d\.(?:(?:nap|nha|thao)\.\d+|rut\b)')   # tool_cycle: G<k>.nap.<i> / G<k>.thao.<i>; drill_run: G<k>.rut
 
 
 def classify(name, kind, feed=False):

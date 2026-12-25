@@ -27,6 +27,26 @@ def ask_yes(text, _input=None):
         return False
 
 
+HELD_TAG = 'MUI DANG GAN:'
+
+
+def held_line(slot):
+    """Dong cuoi cua script chay THAT: mui dang gan tren spindle (0 = trong, 1..4 = G1..G4). GUI chi tin dong nay (khong suy tu
+    ma thoat); khong co dong nay sau khi da yes -> GUI coi la CHUA RO va khoa chay THAT toi khi nguoi van hanh chon lai."""
+    return f'{HELD_TAG} ' + (f'G{int(slot)}' if slot else 'TRONG')
+
+
+def parse_held(ln):
+    """-> 0..4 hoac None neu dong khong phai held_line."""
+    s = ln.strip()
+    if not s.startswith(HELD_TAG):
+        return None
+    v = s[len(HELD_TAG):].strip()
+    if v == 'TRONG':
+        return 0
+    return int(v[1]) if len(v) == 2 and v[0] == 'G' and v[1] in '1234' else None
+
+
 def is_prompt(buf):
     """Dong chua xuong dong (stdout tien trinh con) co phai cau hoi xac nhan khong."""
     return buf.rstrip().endswith(PROMPT_TAG.rstrip())
