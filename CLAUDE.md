@@ -11,10 +11,17 @@ Claude is the repo manager. The user being "owner" does NOT lift physical-safety
 4-DOF drilling robot J1..J4 (spindle = separate servo MR-J3-10B on QD75MH4, not a joint, no q5; "5DOF" in folder name is a relic). PC Python plans trajectory, splits into ~50 ms pulse segments (<=590) -> PLC Q10UDEH (MC protocol `192.168.250.52:5010`, 8 ST programs, one connection only) -> QD75D4 -> drivers (J1-J3 MR-JE-40A, J4 MR-J3-10A) -> gears 1:120/100/100/20. **Joint<->axis: Axis1=J2, Axis2=J1, Axis3=J4, Axis4=J3**; Python arrays are joint-ordered, reorder only at PLC read/write (`drive.axis_order`). Windows 11, PowerShell, Python `PC_Code\.venv\Scripts\python.exe`, git branch `main`, remote `origin` = `https://github.com/tdkton/ThuanMan_RobotCNC`.
 
 ## State (2026-12-19; full: `docs/system/status_log.md`)
-- Real runs so far only at tier B, override <= 0.25 (`ptp_list.py --real --confirm-home`). `config.ini` says tier D / `override_max=0.45`. 2026-12-22 user raised GUI caps / defaults / CLI defaults to 0.35 (real 0.35 not yet run); tier-D behaviour on machine unverified.
+- Real runs so far only at tier B, override <= 0.25 (`ptp_list.py --real --confirm-home`). `config.ini` says tier D / `override_max=0.45`. Defaults (GUI, CLI) 0.35; GUI cap raised to 0.45 on 2026-12-28 by user (real > 0.25 not logged); tier-D behaviour on machine unverified.
 - Spindle `P_SPINDL` loaded and used for real drilling (user report, unlogged); tool-change points not aligned.
+- 2026-12-27 torque thread tightening (PLC cmd 7 TIGHTEN, `tool_change.tighten_mode`, `turns` = old behaviour): ON since 2026-12-28 at 40 %, new PLC program loaded (first real G1 load OK: 6.6 turns, 30.3 % at limit 30); threshold not tuned. Unload stays by turns. **Rollback / old versions: next section.**
 - Not done: real safety pins (`IO_MAP` empty), servo-on, tower lamp, OPR homing, J2/J3 brakes, real camera.
 - Live numbers: `PC_Code/config.ini` (Grep by `[section]`), `PC_Code/config.yaml`, `Shared/qd75_defs.py`. Docs never override them.
+
+## Rollback of torque tightening (keep the backup, never delete or overwrite)
+Full pre-change set, same tree as repo: `_backup/truoc_siet_torque_20261227_du_bo/` (code, `st/`, `ladder/`, `config.yaml`, GUI, tests, `ThuanMan_RobotCNC_2.gxw`, `ThuanMan_RobotCNC_2_Readbyme.gxw`; git HEAD does NOT hold this state). Only when user asks; spindle must be EMPTY (torque-loaded bits need the angle in `PC_Code/calibration/thread_angle.json`).
+1. Lightest: `tighten_mode: turns` (GUI: CALIBRATION > Thử nạp/nhả). New PLC program still runs all old commands.
+2. PC back: copy only the affected files from the backup (check newer edits first; do not overwrite newer `config.yaml` numbers). Old PC code works with the new PLC program.
+3. PLC back: user reloads the old .gxw / old `st/08_P_SPINDLE.st` in GX Works2. D559 may keep the stale value 2: set it to 0. New PC code then detects the old program (D559 = 0) and refuses torque mode only.
 
 ## RULES (mandatory)
 1. Do not edit or add code (`.py .st .m .ini .yaml .bat`, ladder) unless the user clearly asks. Default = read + edit `.md` in `docs/`. Found a bug: report, do not fix.
