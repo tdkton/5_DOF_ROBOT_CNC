@@ -345,18 +345,19 @@ def st_cmd():
         b.s(f"M{d.M_C[k]} := {P} AND (D{d.D_CMD} = {code});    (* {k} = {code} *)")
     b.s(f"IF {P} AND ((D{d.D_CMD} > {max(d.CMD.values())}) OR (D{d.D_CMD} < 1)) THEN D{W} := 13; END_IF;    (* ma lenh la *)\n")
     b.c("Moi lenh: ly do dau tien dung thi ghi, cac ly do sau bi bo qua (ELSIF) - THU TU = UU TIEN")
-    b.s(chain("LOAD", [(1, f"NOT {SAFE}", "mat an toan phan cung"), (2, SF, "dang co loi chot"),
+    LT = (15, f"M{d.M_STOPLATCH}", "nut STOP / con chot STOP")
+    b.s(chain("LOAD", [(1, f"NOT {SAFE}", "mat an toan phan cung"), (2, SF, "dang co loi chot"), LT,
                        (4, f"{St} = 2", "quy dao dang chay"), (12, f"M{d.M_LOADING}", "dang nap quy dao"),
                        (5, f"M{d.M_ANYBUSY}", "QD75 dang BUSY"),
                        (6, f"({d.D_COUNT} <= 0) OR ({d.D_COUNT} > {d.MAX_SEG})", f"so doan {d.D_COUNT} ngoai 1..{d.MAX_SEG}"),
                        (7, f"(D{d.D_REFAX} < 1) OR (D{d.D_REFAX} > 4)", f"truc chuan D{d.D_REFAX} ngoai 1..4")]))
-    b.s(chain("RUN", [(1, f"NOT {SAFE}", "mat an toan phan cung"), (2, SF, "dang co loi chot"),
+    b.s(chain("RUN", [(1, f"NOT {SAFE}", "mat an toan phan cung"), (2, SF, "dang co loi chot"), LT,
                       (3, f"M{d.M_HBLOST}", "mat heartbeat PC"), (12, f"M{d.M_LOADING}", "dang nap quy dao"),
                       (8, f"{St} <> 1", "chua nap quy dao"), (9, f"NOT {HOMED}", "chua xac nhan goc"),
                       (11, f"NOT M{d.M_POSOK}", "vi tri hien tai lech vi tri mong doi"),
                       (5, f"M{d.M_ANYBUSY}", "QD75 dang BUSY"), (10, f"M{d.M_ANYERR}", "co loi truc QD75"),
                       (14, f"(D{d.SP_D_RACKREQ} = 1) AND (NOT M{d.M_SP_ALIGNED})", "che do cum ga: spindle chua dung / chua can goc")]))
-    b.s(chain("CONFIRM", [(1, f"NOT {SAFE}", "mat an toan phan cung"), (4, f"{St} = 2", "quy dao dang chay"),
+    b.s(chain("CONFIRM", [(1, f"NOT {SAFE}", "mat an toan phan cung"), LT, (4, f"{St} = 2", "quy dao dang chay"),
                           (11, f"NOT M{d.M_POSOK}", "vi tri hien tai lech vi tri mong doi")]))
     b.s(chain("RESET", [(4, f"{St} = 2", "khong RESET khi dang chay (STOP truoc)")]))
     b.c("STOP luon duoc chap nhan. Chap nhan = khong co ly do tu choi")
@@ -408,14 +409,17 @@ def st_traj():
     b.s(f"IF (NOT M{d.M_ANYBUSY}) AND M{d.M_BUSYPREV} AND ({S} = 2) AND (NOT M{d.M_ANYERR}) THEN {S} := 3; END_IF;")
     b.s(f"IF M{d.M_ANYERR} THEN {S} := 9; END_IF;\n")
     b.c("Dung: lenh STOP, hoac mat an toan / co loi chot khi dang chay. M108 gan KHONG dieu kien (nhu cuon OUT)")
-    b.s(f"M{d.M_STOPREQ} := M{C['STOP']} OR (((NOT M{d.M_SAFE}) OR M{d.M_F_ANY}) AND ({S} = 2));")
+    b.s(f"M{d.M_STOPREQ} := M{C['STOP']} OR M{d.M_STOPLATCH} OR (((NOT M{d.M_SAFE}) OR M{d.M_F_ANY}) AND ({S} = 2));")
     b.c("Chot dung 4 truc (P_OUT dua ra Y stop); nha khi het BUSY")
     b.s(f"IF M{d.M_STOPREQ} THEN M{d.M_STOPL} := TRUE; END_IF;")
     b.s(f"IF M{d.M_STOPL} AND (NOT M{d.M_STOPREQ}) AND (NOT M{d.M_ANYBUSY}) THEN M{d.M_STOPL} := FALSE; END_IF;")
     b.s(f"IF M{C['STOP']} AND {A} THEN {S} := 0; M{d.M_LOADING} := FALSE; END_IF;    (* STOP: can nap lai *)")
-    b.s(f"IF M{d.M_STOPREQ} AND (NOT M{C['STOP']}) THEN {S} := 9; END_IF;    (* dung do mat an toan / loi -> 9 *)\n")
+    b.s(f"IF M{d.M_STOPREQ} AND (NOT M{C['STOP']}) AND (NOT M{d.M_STOPLATCH}) THEN {S} := 9; END_IF;    (* dung do mat an toan / loi -> 9 *)")
+    b.c("Nut STOP (M323): bo quy dao da nap / dang nap / dang chay -> 9 de PC bao loi ngay; nha yeu cau start")
+    b.s(f"IF M{d.M_STOPLATCH} THEN\n    IF ({S} = 1) OR ({S} = 2) OR M{d.M_LOADING} THEN {S} := 9; END_IF;\n    M{d.M_LOADING} := FALSE;\n"
+        + "\n".join(f"    {d.m_req(n)} := FALSE;" for n in AX) + "\nEND_IF;\n")
     b.c("Reset loi: Cd.5 = 1 cho ca 4 truc. M118 (dang cho) ghi LAI moi chu ky den khi X loi truc tat")
-    b.s(f"IF M{C['RESET']} AND {A} THEN {S} := 0; M{d.M_LOADING} := FALSE; END_IF;")
+    b.s(f"IF (M{C['RESET']} AND {A}) OR M{d.M_RESETP} THEN {S} := 0; M{d.M_LOADING} := FALSE; END_IF;")
     b.s(f"IF M{d.M_RSTPEND} THEN\n" + "\n".join(f"    {G(B[n]['cd5_err_reset'])} := 1;" for n in AX) + "\nEND_IF;")
     b.s(f"IF M{d.M_RSTPEND} AND (NOT M{d.M_ANYERR}) THEN {S} := 0; END_IF;    (* loi truc da het -> trang thai rong *)\n")
     b.c("Nho BUSY cua chu ky nay de bat canh xuong o chu ky sau (cuoi khoi)")
@@ -463,8 +467,44 @@ def st_in():
     if all(d.IO_MAP.values()):
         b.s(f"M{d.M_IO_OK} := TRUE;    (* da gan du dau vao an toan *)")
     else:
-        b.c(f"M{d.M_IO_OK} (da gan du dau vao) KHONG duoc chuong trinh bat: khi thu tren ban, ep ON bang Device Test")
+        b.c(f"M{d.M_IO_OK} (da gan du dau vao) KHONG duoc chuong trinh tu bat: nut START bat (hoac ep ON bang Device Test)")
+    st_buttons(b)
     return b
+
+
+def st_buttons(b):
+    """3 nut cung o chan DOG (Md.30 bit 6): STOP (NC) chot M323, START bat M110 / M111 / M116, RESET giu 2 s = xoa loi + dem yeu cau ve HOME."""
+    T, SET, HOLD, HOME = f"D{d.D_BTNTMP}", f"D{d.D_BTNSET}", f"D{d.D_BTNHOLD}", f"D{d.D_BTNHOME}"
+    BS, BA, BR, LT = (f"M{m}" for m in (d.M_BSTOP, d.M_BSTART, d.M_BRESET, d.M_STOPLATCH))
+    SP, RP, PV, ARM, RQ = (f"M{m}" for m in (d.M_STARTP, d.M_RESETP, d.M_STARTPREV, d.M_RSTARM, d.M_HOMEREQ))
+    TK, READY = f"M{d.M_TICK}", S[1]["ready"]
+    b.c("")
+    b.c("3 NUT CUNG o chan DOG cua QD75D4 (Md.30 bit 6). Tach bit bang phep tru 16 bit: bo b15 .. b7 roi so >= 64")
+    for key, m, pressed in (("STOP", BS, "< 64"), ("START", BA, ">= 64"), ("RESET", BR, ">= 64")):
+        n = d.BTN_AXIS[key]
+        b.s(f"{T} := {G(B[n]['md30_ext'])};\nIF {T} < 0 THEN {T} := {T} + 32767; {T} := {T} + 1; END_IF;")
+        b.s("\n".join(f"IF {T} >= {v} THEN {T} := {T} - {v}; END_IF;" for v in (16384, 8192, 4096, 2048, 1024, 512, 256, 128)))
+        b.s(f"{m} := {T} {pressed};    (* {key} (Axis {n}) dang nhan{': thuong dong, dut day = nhan' if key == 'STOP' else ''} *)")
+    b.c("START / RESET chi nhan khi QD75 READY va STOP nha lien tuc 0,5 s; nut ket san luc bat nguon khong tu kich")
+    b.s(f"IF (NOT {READY}) OR {BS} THEN {SET} := 0;\nELSIF {TK} AND ({SET} < {d.BTN_SETTLE}) THEN {SET} := {SET} + 1;\nEND_IF;")
+    idle = f"({d.D_STATUS} <> 2) AND (NOT M{d.M_ANYBUSY}) AND (NOT M{d.M_LOADING})"
+    b.c("START: canh len, robot dung. Thay viec ep tay M110 / M111 / M116. Nut nay KHONG do E-stop / cua: nguoi bam phai tu kiem")
+    b.s(f"{SP} := {BA} AND (NOT {PV}) AND ({SET} >= {d.BTN_SETTLE}) AND {idle};\n{PV} := {BA} OR ({SET} < {d.BTN_SETTLE});")
+    on = [m for key, m in (("estop_ok", d.M_IN_ESTOP), ("door_closed", d.M_IN_DOOR)) if not d.IO_MAP[key]]
+    on += [] if all(d.IO_MAP.values()) else [d.M_IO_OK]
+    if on:
+        b.s(f"IF {SP} THEN\n" + "\n".join(f"    M{m} := TRUE;" for m in on) + "\nEND_IF;")
+    b.c("RESET: giu 2 s, moi lan nhan 1 lan. Bo qua (khong xep hang) khi robot / spindle dang chay hoac PC dang giu heartbeat (M103 = 0: con job)")
+    b.s(f"{RP} := FALSE;\nIF {SET} < {d.BTN_SETTLE} THEN {ARM} := FALSE;\nELSIF NOT {BR} THEN {ARM} := TRUE;\nEND_IF;")
+    b.s(f"IF {BR} AND {ARM} THEN\n    IF {TK} THEN {HOLD} := {HOLD} + 1; END_IF;\nELSE\n    {HOLD} := 0;\nEND_IF;")
+    b.s(f"IF {HOLD} >= {d.BTN_HOLD} THEN\n    {HOLD} := 0;\n    {ARM} := FALSE;\n"
+        f"    IF {idle} AND M{d.M_HBLOST} AND ((D{d.SP_D_STATE} = 0) OR (D{d.SP_D_STATE} = 9)) THEN {RP} := TRUE; {RQ} := TRUE; END_IF;\nEND_IF;")
+    b.c("Yeu cau ve HOME: tang bo dem sau khi xoa loi xong (M118 tat). PLC KHONG tu chay ve goc: GUI doc bo dem, kiem tra, hoi yes")
+    b.s(f"IF {RQ} AND (NOT {RP}) AND (NOT M{d.M_RSTPEND}) THEN\n    {RQ} := FALSE;\n    {HOME} := {HOME} + 1;\n    IF {HOME} > 30000 THEN {HOME} := 1; END_IF;\nEND_IF;")
+    b.c("Chot STOP: nhan nhanh giua 2 chuyen dong cung phai dung ca job. Xoa khi nut da nha va: START (PC khong con job), RESET cung, hoac lenh RESET cua PC (M204, M209 = chu ky truoc)")
+    b.s(f"IF {BS} THEN {LT} := TRUE;\nELSIF ({SP} AND M{d.M_HBLOST}) OR {RP} OR (M{d.M_C['RESET']} AND M{d.M_ACC}) THEN {LT} := FALSE;\nEND_IF;")
+    b.s(f"D{d.D_BTNST} := 100;\nIF {BS} THEN D{d.D_BTNST} := D{d.D_BTNST} + 1; END_IF;\nIF {BA} THEN D{d.D_BTNST} := D{d.D_BTNST} + 2; END_IF;\n"
+        f"IF {BR} THEN D{d.D_BTNST} := D{d.D_BTNST} + 4; END_IF;")
 
 
 def st_safe():
@@ -477,7 +517,7 @@ def st_safe():
     b.c("M100 an toan phan cung: gan KHONG dieu kien nen mat dieu kien la mat ngay")
     b.s(f"M{d.M_SAFE} := M{d.M_IO_OK} AND M{d.M_IN_ESTOP} AND M{d.M_IN_DOOR}\n    AND " + " AND ".join(f"(NOT M{d.M_IN_ALARM[n]})" for n in AX)
         + f"\n    AND {S[1]['ready']};    (* gan du dau vao + E-stop OK + cua dong + khong alarm + QD75 READY *)")
-    b.s(f"M{d.M_MANUAL} := M{d.M_SAFE} AND (NOT M{d.M_F_ANY});    (* cho phep chay tay *)")
+    b.s(f"M{d.M_MANUAL} := M{d.M_SAFE} AND (NOT M{d.M_F_ANY}) AND (NOT M{d.M_STOPLATCH});    (* cho phep chay tay; nut STOP chan ca JOG / ABS *)")
     b.s(f"M{d.M_AUTO} := M{d.M_MANUAL} AND (NOT M{d.M_HBLOST});    (* cho phep chay tu dong (can heartbeat) *)\n")
     b.c("Vi tri hien tai (D220..) so voi vi tri mong doi (D340..) +- dung sai (D348, chi dung word thap, <= 32767 xung).")
     b.c("Moi so 32 bit = (word cao, word thap khong dau). Chi dung phep 16 bit:")
@@ -537,7 +577,9 @@ def st_fault():
     b.s(f"IF ({d.D_STATUS} = 2) AND (D{d.D_TMO} > 0) THEN\n    IF {TK} AND ({RT} < 32000) THEN {RT} := {RT} + 1; END_IF;\nELSE\n    {RT} := 0;\nEND_IF;")
     b.s(f"M{d.M_STOPREQ + 1} := ({d.D_STATUS} = 2) AND (D{d.D_TMO} > 0) AND ({RT} >= D{d.D_TMO});\n")
     b.c("RESET duoc chap nhan -> M118 (dang cho). Moi chu ky dang cho: chot nao co nguyen nhan da het thi xoa")
-    b.s(f"IF M{d.M_C['RESET']} AND M{d.M_ACC} THEN {P} := TRUE; END_IF;\n")
+    b.s(f"IF (M{d.M_C['RESET']} AND M{d.M_ACC}) OR M{d.M_RESETP} THEN {P} := TRUE; END_IF;    (* lenh PC hoac nut RESET *)\n")
+    b.c("Nut START chi xoa chot E-stop / cua (chot luc bat nguon); KHONG dung M118 (M118 xoa D210 va ca cac loi khac)")
+    b.s(f"IF M{d.M_STARTP} THEN\n    IF M{d.M_IN_ESTOP} THEN M{d.M_F_ESTOP} := FALSE; END_IF;\n    IF M{d.M_IN_DOOR} THEN M{d.M_F_DOOR} := FALSE; END_IF;\nEND_IF;\n")
     b.c("Xoa chot truoc, dat chot SAU de nguyen nhan con thi chot van ON")
     b.s(f"IF {P} THEN\n" + "\n".join(
         f"    IF {'' if ok_high else 'NOT '}{cause} THEN M{m} := FALSE; END_IF;    (* {note} *)" for m, cause, ok_high, note in causes) + "\nEND_IF;")
@@ -630,7 +672,7 @@ def st_spindle():
     moving = f"(({ST} = 3) OR ({ST} = 4))"
     base = [(1, f"NOT {SAFE}", "mat an toan"), (2, FLT, "co loi chot"), (3, HBL, "mat heartbeat PC"),
             (4, f"NOT {RDY}", "QD75MH4 chua READY"), (5, f"{ERR} OR ({ST} = 9)", "loi truc spindle"),
-            (15, f"NOT {SVOK}", "servo chua ON")]
+            (15, f"NOT {SVOK}", "servo chua ON"), (17, M(d.M_STOPLATCH), "nut STOP / con chot STOP")]
 
     def sp_chain(cmd, cases):
         out = [f"IF {C[cmd]} THEN"]
@@ -730,12 +772,15 @@ def st_spindle():
     b.s(f"IF ({ST} = 4) AND (D{d.SP_D_TIMEOUT} > 0) THEN\n    IF {M(d.M_TICK)} AND (D{d.SP_D_TICK} < 32000) THEN D{d.SP_D_TICK} := D{d.SP_D_TICK} + 1; END_IF;\nELSE\n    D{d.SP_D_TICK} := 0;\nEND_IF;")
     b.s(f"{TMO} := ({ST} = 4) AND (D{d.SP_D_TIMEOUT} > 0) AND (D{d.SP_D_TICK} >= D{d.SP_D_TIMEOUT});")
     b.s(f"IF ({TMO} OR (NOT {SAFE}) OR ((NOT {SVOK}) AND (({ST} = 1) OR ({ST} = 2) OR ({ST} = 4)))) AND ({ST} <> 0) AND ({ST} <> 9) THEN\n    {ST} := 9;\n    {STOPL} := TRUE;\n    {ALIGNING} := FALSE;\n    {TURNING} := FALSE;\n    {REQ} := FALSE;\nEND_IF;")
+    b.c("Nut STOP: dang JOG -> giam toc dung; dang can goc / xoay / siet -> 9 (KHONG ve 0: PC hieu 0 la da xoay xong)")
+    b.s(f"IF M{d.M_STOPLATCH} THEN\n    IF ({ST} = 1) OR ({ST} = 2) THEN {ST} := 3; END_IF;\n    IF {ST} = 4 THEN {ST} := 9; END_IF;\n"
+        f"    {ALIGNING} := FALSE;\n    {TURNING} := FALSE;\n    {REQ} := FALSE;\nEND_IF;")
     b.s(f"IF {ERR} AND ({ST} <> 9) THEN {ST} := 9; {ALIGNING} := FALSE; {TURNING} := FALSE; END_IF;")
     b.s(f"IF {STOPL} AND (NOT {BUSY}) AND (NOT {C['STOP']}) THEN {STOPL} := FALSE; END_IF;\n")
     b.c("STOP / loi / mat an toan / qua thoi gian khi dang TIGHTEN: bo pha, KHONG tu lui")
     b.s(f"IF {ST} <> 4 THEN {PH} := 0; END_IF;\n")
-    b.c("RESET: Cd.5 = 1 den khi X loi tat, roi trang thai 0")
-    b.s(f"IF {C['RESET']} AND {A} THEN {RSTP} := TRUE; END_IF;")
+    b.c("RESET (lenh PC, hoac nut RESET khi dang loi): Cd.5 = 1 den khi X loi tat, roi trang thai 0")
+    b.s(f"IF ({C['RESET']} AND {A}) OR (M{d.M_RESETP} AND ({ST} = 9)) THEN {RSTP} := TRUE; END_IF;")
     b.s(f"IF {RSTP} THEN\n    IF {ERR} THEN\n        {G2(BF['cd5_err_reset'])} := 1;\n    ELSE\n        {G2(BF['cd5_err_reset'])} := 0;\n        {ST} := 0;\n        {RSTP} := FALSE;\n    END_IF;\nEND_IF;\n")
     b.c("Ack CUOI CUNG: PC thay ack thi D503 / D504 da dung")
     b.s(f"IF {P} THEN D{d.SP_D_ACK} := D{d.SP_D_SEQ}; END_IF;\n")
@@ -745,7 +790,7 @@ def st_spindle():
     b.s(f"{G2(BF['cd100_servo_off'])} := 0;")
     b.s(f"{SP['servo_on']} := {SAFE} AND (NOT {FLT}) AND {RDY};")
     b.s(f"IF {SP['start_done']} OR {ERR} THEN {REQ} := FALSE; END_IF;\n{SP['start']} := {REQ};")
-    b.s(f"{SP['stop']} := {STOPL} OR ((NOT {SAFE}) AND {BUSY});")
+    b.s(f"{SP['stop']} := {STOPL} OR M{d.M_STOPLATCH} OR ((NOT {SAFE}) AND {BUSY});")
     for key, code in (("jog_f", 1), ("jog_r", 2)):
         b.s(f"{SP[key]} := ({ST} = {code}) AND {SAFE} AND {RDY} AND (NOT {ERR}) AND {SVOK};    (* JOG {'thuan' if code == 1 else 'nguoc'} *)")
     b.s(f"{BPREV} := {BUSY};")

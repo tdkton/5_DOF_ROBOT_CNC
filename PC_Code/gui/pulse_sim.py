@@ -376,6 +376,7 @@ class PulseSim(QtCore.QObject):
                                   'đang nối thì tắt nó, hoặc dùng nút "Nhận từ ptp_list".')
             return
         self.live = dict(plc=plc, fails=0, last=None)
+        self.win.btn_watch.connected()
         self.win.set_pose_source('real', 'theo dõi PLC', stream=True)
         self.win.set_mc('Theo dõi PLC')
         self.win.start_trail()
@@ -446,6 +447,8 @@ class PulseSim(QtCore.QObject):
                     if sy != L.get('sys'):
                         L['sys'] = sy
                         self.win.gate.set_d325(sy, 'theo dõi PLC')
+                    bt = L['plc'].plc.batchread_wordunits(headdevice='D380', readsize=2)     # 3 nut cung: trang thai, dem yeu cau HOME
+                    self.win.btn_watch.feed(bt[0], bt[1])
         except Exception as e:                                         # noqa: BLE001
             L['fails'] += 1
             self.lbl_live.setText(f'Mất kết nối PLC ({L["fails"]}): {e}')

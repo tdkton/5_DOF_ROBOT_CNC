@@ -11,7 +11,7 @@ M103 := D337 >= 10;
 M100 := M116 AND M110 AND M111
     AND (NOT M112) AND (NOT M113) AND (NOT M114) AND (NOT M115)
     AND X0A0;    (* gan du dau vao + E-stop OK + cua dong + khong alarm + QD75 READY *)
-M102 := M100 AND (NOT M139);    (* cho phep chay tay *)
+M102 := M100 AND (NOT M139) AND (NOT M323);    (* cho phep chay tay; nut STOP chan ca JOG / ABS *)
 M101 := M102 AND (NOT M103);    (* cho phep chay tu dong (can heartbeat) *)
 (* Vi tri hien tai (D220..) so voi vi tri mong doi (D340..) +- dung sai (D348, chi dung word thap, <= 32767 xung). *)
 (* Moi so 32 bit = (word cao, word thap khong dau). Chi dung phep 16 bit: *)

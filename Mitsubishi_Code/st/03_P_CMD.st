@@ -16,6 +16,7 @@ IF M200 AND ((D320 > 5) OR (D320 < 1)) THEN D324 := 13; END_IF;    (* ma lenh la
 IF M201 THEN
     IF NOT M100 THEN D324 := 1;    (* mat an toan phan cung *)
     ELSIF M139 THEN D324 := 2;    (* dang co loi chot *)
+    ELSIF M323 THEN D324 := 15;    (* nut STOP / con chot STOP *)
     ELSIF D210 = 2 THEN D324 := 4;    (* quy dao dang chay *)
     ELSIF M210 THEN D324 := 12;    (* dang nap quy dao *)
     ELSIF M216 THEN D324 := 5;    (* QD75 dang BUSY *)
@@ -26,6 +27,7 @@ END_IF;
 IF M202 THEN
     IF NOT M100 THEN D324 := 1;    (* mat an toan phan cung *)
     ELSIF M139 THEN D324 := 2;    (* dang co loi chot *)
+    ELSIF M323 THEN D324 := 15;    (* nut STOP / con chot STOP *)
     ELSIF M103 THEN D324 := 3;    (* mat heartbeat PC *)
     ELSIF M210 THEN D324 := 12;    (* dang nap quy dao *)
     ELSIF D210 <> 1 THEN D324 := 8;    (* chua nap quy dao *)
@@ -38,6 +40,7 @@ IF M202 THEN
 END_IF;
 IF M205 THEN
     IF NOT M100 THEN D324 := 1;    (* mat an toan phan cung *)
+    ELSIF M323 THEN D324 := 15;    (* nut STOP / con chot STOP *)
     ELSIF D210 = 2 THEN D324 := 4;    (* quy dao dang chay *)
     ELSIF NOT M230 THEN D324 := 11;    (* vi tri hien tai lech vi tri mong doi *)
     END_IF;

@@ -60,6 +60,7 @@ IF M452 THEN
     ELSIF NOT X020 THEN D504 := 4;    (* QD75MH4 chua READY *)
     ELSIF X028 OR (D505 = 9) THEN D504 := 5;    (* loi truc spindle *)
     ELSIF NOT ((U02\G809 <> 21) AND (U02\G809 <> 20)) THEN D504 := 15;    (* servo chua ON *)
+    ELSIF M323 THEN D504 := 17;    (* nut STOP / con chot STOP *)
     ELSIF (D511 < 0) OR ((D511 = 0) AND (D510 = 0)) THEN D504 := 6;    (* toc do quay <= 0 *)
     ELSIF D520 = 1 THEN D504 := 14;    (* che do cum ga: khong quay tu do *)
     ELSIF ((D505 = 3) OR (D505 = 4)) THEN D504 := 8;    (* dang giam toc / can goc / xoay *)
@@ -73,6 +74,7 @@ IF M453 THEN
     ELSIF NOT X020 THEN D504 := 4;    (* QD75MH4 chua READY *)
     ELSIF X028 OR (D505 = 9) THEN D504 := 5;    (* loi truc spindle *)
     ELSIF NOT ((U02\G809 <> 21) AND (U02\G809 <> 20)) THEN D504 := 15;    (* servo chua ON *)
+    ELSIF M323 THEN D504 := 17;    (* nut STOP / con chot STOP *)
     ELSIF (D511 < 0) OR ((D511 = 0) AND (D510 = 0)) THEN D504 := 6;    (* toc do quay <= 0 *)
     ELSIF D520 = 1 THEN D504 := 14;    (* che do cum ga: khong quay tu do *)
     ELSIF ((D505 = 3) OR (D505 = 4)) THEN D504 := 8;    (* dang giam toc / can goc / xoay *)
@@ -86,6 +88,7 @@ IF M455 THEN
     ELSIF NOT X020 THEN D504 := 4;    (* QD75MH4 chua READY *)
     ELSIF X028 OR (D505 = 9) THEN D504 := 5;    (* loi truc spindle *)
     ELSIF NOT ((U02\G809 <> 21) AND (U02\G809 <> 20)) THEN D504 := 15;    (* servo chua ON *)
+    ELSIF M323 THEN D504 := 17;    (* nut STOP / con chot STOP *)
     ELSIF (D519 < 0) OR ((D519 = 0) AND (D518 = 0)) THEN D504 := 6;    (* toc do dinh vi <= 0 *)
     ELSIF ((D515 <> 10000) AND (D515 <> 5000) AND (D515 <> 2500) AND (D515 <> 1250)) OR (D514 < 0) OR (D514 >= D515) THEN D504 := 13;    (* chu ky / goc luc giac khong hop le *)
     ELSIF D210 = 2 THEN D504 := 9;    (* robot dang chay *)
@@ -124,6 +127,7 @@ IF M456 THEN
     ELSIF NOT X020 THEN D504 := 4;    (* QD75MH4 chua READY *)
     ELSIF X028 OR (D505 = 9) THEN D504 := 5;    (* loi truc spindle *)
     ELSIF NOT ((U02\G809 <> 21) AND (U02\G809 <> 20)) THEN D504 := 15;    (* servo chua ON *)
+    ELSIF M323 THEN D504 := 17;    (* nut STOP / con chot STOP *)
     ELSIF (D519 < 0) OR ((D519 = 0) AND (D518 = 0)) THEN D504 := 6;    (* toc do dinh vi <= 0 *)
     ELSIF ((D512 = 0) AND (D513 = 0)) OR (D531 <> 0) THEN D504 := 10;    (* quang duong 0 hoac khong phai boi nguyen vong *)
     ELSIF D210 = 2 THEN D504 := 9;    (* robot dang chay *)
@@ -138,6 +142,7 @@ IF M468 THEN
     ELSIF NOT X020 THEN D504 := 4;    (* QD75MH4 chua READY *)
     ELSIF X028 OR (D505 = 9) THEN D504 := 5;    (* loi truc spindle *)
     ELSIF NOT ((U02\G809 <> 21) AND (U02\G809 <> 20)) THEN D504 := 15;    (* servo chua ON *)
+    ELSIF M323 THEN D504 := 17;    (* nut STOP / con chot STOP *)
     ELSIF (D519 < 0) OR ((D519 = 0) AND (D518 = 0)) THEN D504 := 6;    (* toc do dinh vi <= 0 *)
     ELSIF (D513 < 0) OR ((D512 = 0) AND (D513 = 0)) THEN D504 := 10;    (* quang duong toi da phai > 0 (chi siet chieu thuan) *)
     ELSIF (D540 < 1) OR (D540 > 100) OR (D541 < 1) OR (D541 > 5) OR (D542 < 0) OR (D542 > 833) THEN D504 := 16;    (* gioi han torque / thoi gian giu / goc noi khong hop le *)
@@ -338,12 +343,20 @@ IF (M465 OR (NOT M100) OR ((NOT ((U02\G809 <> 21) AND (U02\G809 <> 20))) AND ((D
     M459 := FALSE;
     M460 := FALSE;
 END_IF;
+(* Nut STOP: dang JOG -> giam toc dung; dang can goc / xoay / siet -> 9 (KHONG ve 0: PC hieu 0 la da xoay xong) *)
+IF M323 THEN
+    IF (D505 = 1) OR (D505 = 2) THEN D505 := 3; END_IF;
+    IF D505 = 4 THEN D505 := 9; END_IF;
+    M458 := FALSE;
+    M459 := FALSE;
+    M460 := FALSE;
+END_IF;
 IF X028 AND (D505 <> 9) THEN D505 := 9; M458 := FALSE; M459 := FALSE; END_IF;
 IF M461 AND (NOT X02C) AND (NOT M454) THEN M461 := FALSE; END_IF;
 (* STOP / loi / mat an toan / qua thoi gian khi dang TIGHTEN: bo pha, KHONG tu lui *)
 IF D505 <> 4 THEN D543 := 0; END_IF;
-(* RESET: Cd.5 = 1 den khi X loi tat, roi trang thai 0 *)
-IF M457 AND M451 THEN M464 := TRUE; END_IF;
+(* RESET (lenh PC, hoac nut RESET khi dang loi): Cd.5 = 1 den khi X loi tat, roi trang thai 0 *)
+IF (M457 AND M451) OR (M325 AND (D505 = 9)) THEN M464 := TRUE; END_IF;
 IF M464 THEN
     IF X028 THEN
         U02\G1502 := 1;
@@ -362,7 +375,7 @@ U02\G1551 := 0;
 Y021 := M100 AND (NOT M139) AND X020;
 IF X030 OR X028 THEN M460 := FALSE; END_IF;
 Y030 := M460;
-Y024 := M461 OR ((NOT M100) AND X02C);
+Y024 := M461 OR M323 OR ((NOT M100) AND X02C);
 Y028 := (D505 = 1) AND M100 AND X020 AND (NOT X028) AND ((U02\G809 <> 21) AND (U02\G809 <> 20));    (* JOG thuan *)
 Y029 := (D505 = 2) AND M100 AND X020 AND (NOT X028) AND ((U02\G809 <> 21) AND (U02\G809 <> 20));    (* JOG nguoc *)
 M462 := X02C;

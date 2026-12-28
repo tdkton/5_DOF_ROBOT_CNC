@@ -9,7 +9,12 @@ ELSE
 END_IF;
 M109 := (D210 = 2) AND (D328 > 0) AND (D338 >= D328);
 (* RESET duoc chap nhan -> M118 (dang cho). Moi chu ky dang cho: chot nao co nguyen nhan da het thi xoa *)
-IF M204 AND M209 THEN M118 := TRUE; END_IF;
+IF (M204 AND M209) OR M325 THEN M118 := TRUE; END_IF;    (* lenh PC hoac nut RESET *)
+(* Nut START chi xoa chot E-stop / cua (chot luc bat nguon); KHONG dung M118 (M118 xoa D210 va ca cac loi khac) *)
+IF M324 THEN
+    IF M110 THEN M120 := FALSE; END_IF;
+    IF M111 THEN M121 := FALSE; END_IF;
+END_IF;
 (* Xoa chot truoc, dat chot SAU de nguyen nhan con thi chot van ON *)
 IF M118 THEN
     IF M110 THEN M120 := FALSE; END_IF;    (* E-stop *)

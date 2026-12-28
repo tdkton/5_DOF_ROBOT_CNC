@@ -58,4 +58,80 @@ M217 := X0A8 OR X0A9 OR X0AA OR X0AB;    (* co truc nao loi *)
 (* M113: alarm driver truc 2 = 1  <- CHUA GAN dau vao (alarm_2) *)
 (* M114: alarm driver truc 3 = 1  <- CHUA GAN dau vao (alarm_3) *)
 (* M115: alarm driver truc 4 = 1  <- CHUA GAN dau vao (alarm_4) *)
-(* M116 (da gan du dau vao) KHONG duoc chuong trinh bat: khi thu tren ban, ep ON bang Device Test *)
+(* M116 (da gan du dau vao) KHONG duoc chuong trinh tu bat: nut START bat (hoac ep ON bang Device Test) *)
+
+(* 3 NUT CUNG o chan DOG cua QD75D4 (Md.30 bit 6). Tach bit bang phep tru 16 bit: bo b15 .. b7 roi so >= 64 *)
+D382 := U0A\G816;
+IF D382 < 0 THEN D382 := D382 + 32767; D382 := D382 + 1; END_IF;
+IF D382 >= 16384 THEN D382 := D382 - 16384; END_IF;
+IF D382 >= 8192 THEN D382 := D382 - 8192; END_IF;
+IF D382 >= 4096 THEN D382 := D382 - 4096; END_IF;
+IF D382 >= 2048 THEN D382 := D382 - 2048; END_IF;
+IF D382 >= 1024 THEN D382 := D382 - 1024; END_IF;
+IF D382 >= 512 THEN D382 := D382 - 512; END_IF;
+IF D382 >= 256 THEN D382 := D382 - 256; END_IF;
+IF D382 >= 128 THEN D382 := D382 - 128; END_IF;
+M320 := D382 < 64;    (* STOP (Axis 1) dang nhan: thuong dong, dut day = nhan *)
+D382 := U0A\G916;
+IF D382 < 0 THEN D382 := D382 + 32767; D382 := D382 + 1; END_IF;
+IF D382 >= 16384 THEN D382 := D382 - 16384; END_IF;
+IF D382 >= 8192 THEN D382 := D382 - 8192; END_IF;
+IF D382 >= 4096 THEN D382 := D382 - 4096; END_IF;
+IF D382 >= 2048 THEN D382 := D382 - 2048; END_IF;
+IF D382 >= 1024 THEN D382 := D382 - 1024; END_IF;
+IF D382 >= 512 THEN D382 := D382 - 512; END_IF;
+IF D382 >= 256 THEN D382 := D382 - 256; END_IF;
+IF D382 >= 128 THEN D382 := D382 - 128; END_IF;
+M321 := D382 >= 64;    (* START (Axis 2) dang nhan *)
+D382 := U0A\G1016;
+IF D382 < 0 THEN D382 := D382 + 32767; D382 := D382 + 1; END_IF;
+IF D382 >= 16384 THEN D382 := D382 - 16384; END_IF;
+IF D382 >= 8192 THEN D382 := D382 - 8192; END_IF;
+IF D382 >= 4096 THEN D382 := D382 - 4096; END_IF;
+IF D382 >= 2048 THEN D382 := D382 - 2048; END_IF;
+IF D382 >= 1024 THEN D382 := D382 - 1024; END_IF;
+IF D382 >= 512 THEN D382 := D382 - 512; END_IF;
+IF D382 >= 256 THEN D382 := D382 - 256; END_IF;
+IF D382 >= 128 THEN D382 := D382 - 128; END_IF;
+M322 := D382 >= 64;    (* RESET (Axis 3) dang nhan *)
+(* START / RESET chi nhan khi QD75 READY va STOP nha lien tuc 0,5 s; nut ket san luc bat nguon khong tu kich *)
+IF (NOT X0A0) OR M320 THEN D383 := 0;
+ELSIF M219 AND (D383 < 5) THEN D383 := D383 + 1;
+END_IF;
+(* START: canh len, robot dung. Thay viec ep tay M110 / M111 / M116. Nut nay KHONG do E-stop / cua: nguoi bam phai tu kiem *)
+M324 := M321 AND (NOT M326) AND (D383 >= 5) AND (D210 <> 2) AND (NOT M216) AND (NOT M210);
+M326 := M321 OR (D383 < 5);
+IF M324 THEN
+    M110 := TRUE;
+    M111 := TRUE;
+    M116 := TRUE;
+END_IF;
+(* RESET: giu 2 s, moi lan nhan 1 lan. Bo qua (khong xep hang) khi robot / spindle dang chay hoac PC dang giu heartbeat (M103 = 0: con job) *)
+M325 := FALSE;
+IF D383 < 5 THEN M327 := FALSE;
+ELSIF NOT M322 THEN M327 := TRUE;
+END_IF;
+IF M322 AND M327 THEN
+    IF M219 THEN D384 := D384 + 1; END_IF;
+ELSE
+    D384 := 0;
+END_IF;
+IF D384 >= 20 THEN
+    D384 := 0;
+    M327 := FALSE;
+    IF (D210 <> 2) AND (NOT M216) AND (NOT M210) AND M103 AND ((D505 = 0) OR (D505 = 9)) THEN M325 := TRUE; M328 := TRUE; END_IF;
+END_IF;
+(* Yeu cau ve HOME: tang bo dem sau khi xoa loi xong (M118 tat). PLC KHONG tu chay ve goc: GUI doc bo dem, kiem tra, hoi yes *)
+IF M328 AND (NOT M325) AND (NOT M118) THEN
+    M328 := FALSE;
+    D381 := D381 + 1;
+    IF D381 > 30000 THEN D381 := 1; END_IF;
+END_IF;
+(* Chot STOP: nhan nhanh giua 2 chuyen dong cung phai dung ca job. Xoa khi nut da nha va: START (PC khong con job), RESET cung, hoac lenh RESET cua PC (M204, M209 = chu ky truoc) *)
+IF M320 THEN M323 := TRUE;
+ELSIF (M324 AND M103) OR M325 OR (M204 AND M209) THEN M323 := FALSE;
+END_IF;
+D380 := 100;
+IF M320 THEN D380 := D380 + 1; END_IF;
+IF M321 THEN D380 := D380 + 2; END_IF;
+IF M322 THEN D380 := D380 + 4; END_IF;

@@ -281,6 +281,8 @@ class JogPanel(QtCore.QObject):
         return pl.Planner(self.win.cfg, Robot(self.win.cfg.params), override=ov)
 
     def _real_toggled(self, on):
+        if on:
+            self.win.btn_watch.release()
         if on and self.p.live:
             self.chk_real.blockSignals(True)
             self.chk_real.setChecked(False)
@@ -343,6 +345,7 @@ class JogPanel(QtCore.QObject):
             QM.warning(parent, 'Xác nhận gốc', msg)
             return False, msg
         proc_console.release_udp(self.win)                           # cong UDP khong giu MC
+        self.win.btn_watch.release()
         if self.p.live:
             msg = '"Theo dõi PLC thật" đang giữ kết nối MC: tắt nó trước.'
             QM.warning(parent, 'Xác nhận gốc', msg)
@@ -470,6 +473,7 @@ class JogPanel(QtCore.QObject):
         real = self.chk_real.isChecked()
         if real:
             return self._jog_real(pl_, key, step)
+        self.win.btn_watch.sim_jog()
         q = self._q_now()
         if self.anchor is None:
             self.anchor = np.asarray(_tip(pl_, q), float)
@@ -663,6 +667,7 @@ class JogPanel(QtCore.QObject):
                 return f'không đọc được PLC thật: {e}'
         else:
             q = self._q_now()
+            self.win.btn_watch.sim_jog()
         if home_lift is not None:
             moves, err = self.plan_home(pl_, q, home_lift)
             p = _tip(pl_, np.zeros(4))

@@ -1,5 +1,5 @@
 """Hop thoai "Rút an toàn" (F3, 2026-12-25): sau khi robot THAT dung giua chung (STOP / loi). 2 buoc, MOI buoc deu hoi yes ke ca khi
-tat "Xem trước": (1) rut thang doc truc spindle, (2) PTP ve HOME. Logic + kiem tra o tools/retract.py; GUI chi la ban phim.
+tat "Xem trước" (tru chuoi cua nut RESET cung: tu chay ca 2 buoc): (1) rut thang doc truc spindle, (2) PTP ve HOME. Logic + kiem tra o tools/retract.py; GUI chi la ban phim.
 Nut "Nhả khóa gá": chi ghi D520 = 0 (PLC dung khoa sau khi TURNS bi ngat), khong chay gi. Khong gui RESET / CONFIRM."""
 from pathlib import Path
 
@@ -57,6 +57,9 @@ class RetractDialog(QtWidgets.QDialog):
         self.con.force_ask = True
         self.con.keep_held = True
         self.con.state.connect(self._state)
+        self.step = ''
+        self.chain = None                                       # 'lift' / 'home': dang chay chuoi cua nut RESET cung
+        self.con.finished.connect(self._chain_next)
         win.gate.changed.connect(self._held)
         self._held()
         self._state(False)
@@ -83,25 +86,49 @@ class RetractDialog(QtWidgets.QDialog):
             a += ['--ztop', f'{max(123.0, dp.sp_plate.value() + dp.sp_thick.value()):g}']
         return a
 
+    def auto_home(self):
+        """Nut RESET cung: rut thang -> (ma 0) -> ve HOME. 2 tien trinh rieng, KHONG hoi yes; loi / tu choi -> dung chuoi."""
+        if self.con.running() or self.chain:
+            return
+        self.log.appendPlainText('=== Nút RESET: đã xóa lỗi, robot TỰ rút thẳng rồi về HOME. Dừng: nút STOP hoặc Esc ===')
+        self.chain = 'lift'
+        if not self.run('lift'):
+            self.chain = None
+
+    def _chain_next(self, code):
+        step, self.chain = self.chain, None
+        if code == 0 and self.step == 'home':
+            self.win.btn_watch.home_done()
+        if step == 'lift' and code == 0:
+            self.chain = 'home'
+            QtCore.QTimer.singleShot(500, lambda: self.run('home') or setattr(self, 'chain', None))
+        elif step and code != 0:
+            self.log.appendPlainText('=== Nút RESET: dừng, KHÔNG về HOME. Xem lý do ở trên ===')
+
     def run(self, step):
         why = plc_blocked(self.win)
         if not why and getattr(self.win.pulse, 'jogp', None) is not None and self.win.pulse.jogp._busy():
             why = 'JOG đang chạy: chờ dừng hẳn.'
         if why:
             QtWidgets.QMessageBox.warning(self, 'Chưa chạy được', why)
-            return
+            return False
         ok, why = free_plc_for_cli(self.win)
         if not ok:
             QtWidgets.QMessageBox.warning(self, 'Chưa chạy được', why)
-            return
+            return False
         self.con.no_preview = step in ('unlock', 'unscrew')
         self.win.gate.task_lines = (
             ['Đã nhìn tận nơi: robot và spindle đứng yên, không va chạm',
              'Ren đã rời HẲN, hoặc đã ăn CHẮC (mũi sẽ đi lên cùng spindle); KHÔNG lệch ren, không ăn dở'] if step == 'unlock' else
             ['Đã nhìn tận nơi: đầu kẹp đang ép trong lỗ gá, không lệch, robot đứng yên',
              'Không ai chạm vào spindle; spindle sẽ quay NGƯỢC, robot không chạy'] if step == 'unscrew' else
-            ['Đã nhìn robot: không va chạm, đường rút không vướng, không ai trong vùng robot'])
-        self.con.start(TOOL, self.args(step) + ['--real'], real=True,
+            ['Đã nhìn robot: không va chạm, đường rút không vướng, không ai trong vùng robot',
+             'Mũi không kẹt trong lỗ khoan (spindle KHÔNG quay khi rút)'])
+        self.step = step
+        self.con.auto_yes = self.chain in ('lift', 'home') and step == self.chain   # chi chuoi nut RESET; bam tay van hoi yes
+        if self.con.auto_yes:
+            self.win.gate.task_lines = []
+        return self.con.start(TOOL, self.args(step) + ['--real'], real=True,
                        title=TITLES[step])
 
     def reject(self):                                       # Esc trong hop thoai = DUNG, khong phai dong hop khi dang chay

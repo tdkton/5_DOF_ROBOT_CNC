@@ -85,6 +85,7 @@ class ProcConsole(QtCore.QObject):
         self.title, self.pv_id = '', None
         self.n_ask, self.yes_sent, self.held_end = 0, False, None
         self.force_ask = False                                  # True: moi cau hoi deu phai bam yes (rut an toan)
+        self.auto_yes = False                                   # True: nut RESET cung (giu 2 s) = da dong y, chi chuoi rut -> HOME
         self.no_preview = False                                 # True: buoc khong co quy dao (nha khoa D520)
         self.keep_held = False                                  # True: tien trinh khong doi mui -> khong dong toi o 'Mui dang gan'
         RUNNERS.append(self)
@@ -177,6 +178,10 @@ class ProcConsole(QtCore.QObject):
             return
         pv_id, self.pv_id = self.pv_id, None                    # id chi dung cho DUNG cau hoi nay (lan sau phai co id moi)
         self.n_ask += 1
+        if self.auto_yes:
+            self.yes_sent = True
+            self.send('yes', 'đồng ý bằng nút RESET cứng (giữ 2 giây)')
+            return
         title, checks = self.title, None
         if self.n_ask > 1:                                       # giua phien (calib tung diem): robot KHONG o goc
             step = next((x for x in prompt.strip().splitlines() if x.strip()), '')

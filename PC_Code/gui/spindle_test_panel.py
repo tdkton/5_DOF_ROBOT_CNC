@@ -170,6 +170,7 @@ class SpindleTestPanel(QtCore.QObject):
 
     def _real_toggled(self, on):
         if on:
+            self.win.btn_watch.release()
             jp = getattr(self.p, 'jogp', None)
             if self.p.live or (jp is not None and jp.chk_real.isChecked()):
                 self.chk_real.blockSignals(True)

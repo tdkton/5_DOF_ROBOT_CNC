@@ -39,6 +39,7 @@ def buf(axis):
                 md22_vel=804 + 100 * i,        # Md.22 feed rate (32 bit)
                 md23_err=806 + 100 * i,        # Md.23 axis error No.
                 md24_warn=807 + 100 * i,       # Md.24 axis warning No.
+                md30_ext=816 + 100 * i,        # Md.30 external I/O signal: b6 = DOG, b4 = CHG (so tay SH-080058, CHUA doc tren may)
                 cd3_start_no=1500 + 100 * i,   # Cd.3 positioning start No.
                 cd5_err_reset=1502 + 100 * i,  # Cd.5 axis error reset
                 cd17_jog_speed=1518 + 100 * i,  # Cd.17 JOG speed (32 bit)
@@ -115,7 +116,8 @@ WHY = {0: "khong", 1: "mat an toan phan cung (M100 = 0: E-stop / cua / alarm dri
        6: "so doan D300 ngoai 1..%d" % MAX_SEG, 7: "truc chuan D327 ngoai 1..4", 8: "chua nap quy dao (D210 != 1)",
        9: "chua xac nhan goc (M104 = 0)", 10: "co loi truc QD75", 11: "vi tri hien tai lech vi tri mong doi",
        12: "dang nap quy dao", 13: "ma lenh la",
-       14: "che do cum ga (D520 = 1) ma spindle chua dung / chua can goc (M463 = 0) - ban ST co 08_P_SPINDLE"}
+       14: "che do cum ga (D520 = 1) ma spindle chua dung / chua can goc (M463 = 0) - ban ST co 08_P_SPINDLE",
+       15: "nut STOP dang nhan / dut day, hoac con chot STOP (M323): nha nut roi RESET"}
 SYS = {0: "KHONG AN TOAN", 1: "an toan, chua xac nhan goc", 3: "SAN SANG", 4: "DANG CHAY", 9: "LOI"}
 CHUNK = 50                         # so doan chep moi chu ky quet (tranh WDT)
 
@@ -138,6 +140,16 @@ M_MPREV = 300                                   # (ban ST) M300..M311: nho nut c
 D_HBTICK, D_RUNTICK, D_RSTTICK = 337, 338, 339  # (ban ST) bo dem xung 0,1 s: heartbeat, qua thoi gian chay, cho reset
 D_T1, D_T2 = 370, 371                           # (ban ST) bien tam so sanh vi tri 32 bit bang phep 16 bit
 M_POSAX = {1: 241, 2: 242, 3: 243, 4: 244}
+# ---- 3 nut cung START / STOP / RESET o chan DOG cua QD75D4 (ban ST, 2026-12-28; CHUA thu tren may) ----
+# Md.30 bit 6. STOP = NC (nha 1, nhan / dut day 0); START, RESET = NO (nhan 1). Dung khi Pr.22 bit 6 = 0. KHONG chay OPR khi DOG la nut.
+BTN_AXIS = dict(STOP=1, START=2, RESET=3)        # truc QD75: 1A3, 1B3, 2A3
+D_BTNST, D_BTNHOME = 380, 381                    # D380 = 100 + 1 STOP + 2 START + 4 RESET dang nhan (0 = chuong trinh cu); D381 = bo dem yeu cau ve HOME
+D_BTNTMP, D_BTNSET, D_BTNHOLD = 382, 383, 384    # noi bo: tach bit, on dinh sau bat nguon / STOP (0,1 s), thoi gian giu RESET (0,1 s)
+BTN_SETTLE, BTN_HOLD = 5, 20                     # x 0,1 s
+M_BSTOP, M_BSTART, M_BRESET = 320, 321, 322      # muc nut (1 = dang nhan)
+M_STOPLATCH = 323                                # chot STOP: chan moi lenh chay; KHONG vao M139 (giu servo spindle) va KHONG dung M100 (giu goc)
+M_STARTP, M_RESETP = 324, 325                    # xung 1 chu ky quet: START / RESET duoc nhan
+M_STARTPREV, M_RSTARM, M_HOMEREQ = 326, 327, 328
 T_HB, T_RUN, T_RST = 10, 11, 12                             # T10 = heartbeat (1 s), T11 = qua thoi gian chay
 
 
@@ -240,7 +252,8 @@ SP_WHY = {0: "khong", 1: "mat an toan phan cung (M100 = 0)", 2: "dang co loi cho
           12: "ma lenh la", 13: "chu ky can D515 khong thuoc %s, hoac goc luc giac D514 ngoai [0, chu ky)" % (SP_PERIODS,),
           14: "dang o che do cum ga (D520 = 1): khong cho spindle quay tu do",
           15: "servo chua ON (Md.26 = 21 hoac 20): cho Servo ON, kiem nguon mach chinh servo, LED servo, loi truc",
-          16: "gioi han torque D540 ngoai 1..%d %%, hoac D541 / D542 khong hop le" % SP_TLIM_MAX}
+          16: "gioi han torque D540 ngoai 1..%d %%, hoac D541 / D542 khong hop le" % SP_TLIM_MAX,
+          17: "nut STOP dang nhan / dut day, hoac con chot STOP (M323): nha nut roi RESET"}
 (M_SP_PEND, M_SP_ACC, M_SP_CRF, M_SP_CRR, M_SP_CST, M_SP_CAL, M_SP_CTU, M_SP_CRS) = range(450, 458)   # co lenh moi, chap nhan, tung lenh
 M_SP_ALIGNING, M_SP_TURNING, M_SP_REQ, M_SP_STOPL, M_SP_BUSYPREV, M_SP_ALIGNED = 458, 459, 460, 461, 462, 463
 M_SP_RSTPEND, M_SP_TMO = 464, 465                                                # cho loi het sau RESET, qua thoi gian

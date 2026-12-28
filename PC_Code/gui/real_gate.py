@@ -289,7 +289,7 @@ class RealGate(QtCore.QObject):
             QM.warning(parent, title, err)
             return False, err
         self.set_d325(s['d325'], 'Reset lỗi (đọc)')
-        names = {120: 'E-stop', 121: 'cửa mở', 126: 'lỗi trục QD75', 128: 'quá thời gian chạy',
+        names = {120: 'E-stop', 121: 'cửa mở', 323: 'nút STOP cứng (phải nhả nút)', 126: 'lỗi trục QD75', 128: 'quá thời gian chạy',
                  **{121 + ax: f'alarm driver trục {ax} (J{j})' for ax, j in AXIS_JOINT.items()}}
         lat = [m for m, v in s['latch'].items() if v]
         if not lat and not s['m139']:
@@ -480,6 +480,19 @@ class RealBar(QtWidgets.QFrame):
         self.b_reset.clicked.connect(self._reset)
         for b in (self.b_read, self.b_reset, self.b_home, self.b_retract):
             h2.addWidget(b)
+        self.cb_btn = QtWidgets.QCheckBox('Nghe nút RESET (robot tự về HOME)')
+        self.cb_btn.setToolTip('Nút RESET cứng (giữ 2 giây): PLC xóa lỗi, robot THẬT TỰ rút thẳng lên rồi về HOME, KHÔNG hỏi yes.\n'
+                               'Vẫn từ chối khi còn lỗi, chưa xác nhận gốc, đang trong cụm gá (D520 = 1) hoặc đường đi va chạm theo mô hình.\n'
+                               'Lệnh chạy thật bị dừng / lỗi thì GUI tự bật ô này, về HOME xong tự tắt.\n'
+                               'Bật ô này thì GUI tự nối "Theo dõi PLC thật" khi rảnh. Nút START và STOP do PLC tự xử lý, không cần ô này.')
+        self.cb_btn.toggled.connect(lambda on: win.btn_watch.user_toggled(on))
+        self.lbl_btn = QtWidgets.QLabel('')
+        self.lbl_btn.setWordWrap(True)
+        win.btn_watch.changed.connect(self._btn_state)
+        h3 = QtWidgets.QHBoxLayout()
+        h3.addWidget(self.cb_btn)
+        h3.addWidget(self.lbl_btn, 1)
+        v.addLayout(h3)
         self.g.changed.connect(self.refresh)
         self.refresh()
 
@@ -505,6 +518,14 @@ class RealBar(QtWidgets.QFrame):
                                 0: 'PLC KHÔNG AN TOÀN (D325 = 0): xử lý an toàn trước.',
                                 4: 'PLC đang chạy (D325 = 4).',
                                 9: 'PLC LỖI (D325 = 9): bấm "Reset lỗi…" trước.'}.get(v, f'D325 = {v}'))
+
+    def _btn_state(self, text, ok):
+        for w, val in ((self.cb_btn, self.win.btn_watch.on),):          # 2 dai (CALIBRATION, VAN HANH) cung mot trang thai
+            w.blockSignals(True)
+            w.setChecked(val)
+            w.blockSignals(False)
+        self.lbl_btn.setText(text)
+        self.lbl_btn.setStyleSheet('color: #2e7d32' if ok else 'color: #b45309')
 
     def _retract(self):
         self.win.open_retract()

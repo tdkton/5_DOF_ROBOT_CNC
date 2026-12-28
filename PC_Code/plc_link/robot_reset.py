@@ -17,7 +17,8 @@ import qd75_defs as d                                       # noqa: E402
 from plc_job import Rejected                                # noqa: E402
 
 LATCH_NAMES = {120: "E-stop", 121: "cua mo", 122: "alarm driver 1", 123: "alarm driver 2", 124: "alarm driver 3",
-               125: "alarm driver 4", 126: "loi truc QD75", 128: "qua thoi gian chay"}
+               125: "alarm driver 4", 126: "loi truc QD75", 128: "qua thoi gian chay",
+               d.M_STOPLATCH: "nut STOP cung"}      # M323: khong vao M139; chuong trinh PLC cu khong co -> luon 0
 MD26_TXT = {0: "cho (standby)", 1: "dung", 3: "JOG", 8: "dinh vi", 20: "servo chua noi / mat nguon", 21: "Servo OFF", -1: "loi"}
 
 
@@ -102,11 +103,11 @@ def reset_robot(link, wait_s=1.5):
     after = read_state(mc)
     out["after"] = after
     if out["sent"]:
-        if after["m139"] == 0:
+        if after["m139"] == 0 and not after["latch"][d.M_STOPLATCH]:
             sv = "Servo ON" if (after["y_servo_on"] and after["md26"] not in (20, 21)) else "Servo CHUA ON"
             out["ok"] = True
             out["msg"] = f"RESET xong: M139 = 0, Y021 = {after['y_servo_on']}, Md.26 = {after['md26']} ({sv})"
         else:
             still = ", ".join(f"M{m} {LATCH_NAMES[m]}" for m, v in after["latch"].items() if v) or "khong ro"
-            out["msg"] = f"RESET da gui nhung M139 van = 1 (nguyen nhan con: {still}). Xu ly nguyen nhan roi RESET lai"
+            out["msg"] = f"RESET da gui nhung con chot (M139 = {after['m139']}) (nguyen nhan con: {still}). Xu ly nguyen nhan roi RESET lai"
     return out

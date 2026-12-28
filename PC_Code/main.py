@@ -53,6 +53,8 @@ def main():
     block_wheel(app)
     win = MainWindow(ensure_assets(app))
     win.showMaximized()                              # mo phong to; F11 = toan man hinh that
+    if not (args.screenshot or args.auto_random or args.auto_seq):
+        win.btn_watch.restore()                      # nghe nut RESET cung (mac dinh bat)
     if args.screenshot:
         def shot():
             win.plotter.render()

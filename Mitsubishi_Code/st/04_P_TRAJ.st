@@ -65,14 +65,23 @@ END_IF;
 IF (NOT M216) AND M218 AND (D210 = 2) AND (NOT M217) THEN D210 := 3; END_IF;
 IF M217 THEN D210 := 9; END_IF;
 (* Dung: lenh STOP, hoac mat an toan / co loi chot khi dang chay. M108 gan KHONG dieu kien (nhu cuon OUT) *)
-M108 := M203 OR (((NOT M100) OR M139) AND (D210 = 2));
+M108 := M203 OR M323 OR (((NOT M100) OR M139) AND (D210 = 2));
 (* Chot dung 4 truc (P_OUT dua ra Y stop); nha khi het BUSY *)
 IF M108 THEN M107 := TRUE; END_IF;
 IF M107 AND (NOT M108) AND (NOT M216) THEN M107 := FALSE; END_IF;
 IF M203 AND M209 THEN D210 := 0; M210 := FALSE; END_IF;    (* STOP: can nap lai *)
-IF M108 AND (NOT M203) THEN D210 := 9; END_IF;    (* dung do mat an toan / loi -> 9 *)
+IF M108 AND (NOT M203) AND (NOT M323) THEN D210 := 9; END_IF;    (* dung do mat an toan / loi -> 9 *)
+(* Nut STOP (M323): bo quy dao da nap / dang nap / dang chay -> 9 de PC bao loi ngay; nha yeu cau start *)
+IF M323 THEN
+    IF (D210 = 1) OR (D210 = 2) OR M210 THEN D210 := 9; END_IF;
+    M210 := FALSE;
+    M26 := FALSE;
+    M46 := FALSE;
+    M56 := FALSE;
+    M66 := FALSE;
+END_IF;
 (* Reset loi: Cd.5 = 1 cho ca 4 truc. M118 (dang cho) ghi LAI moi chu ky den khi X loi truc tat *)
-IF M204 AND M209 THEN D210 := 0; M210 := FALSE; END_IF;
+IF (M204 AND M209) OR M325 THEN D210 := 0; M210 := FALSE; END_IF;
 IF M118 THEN
     U0A\G1502 := 1;
     U0A\G1602 := 1;

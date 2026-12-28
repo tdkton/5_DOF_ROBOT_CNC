@@ -364,6 +364,7 @@ class FakeLink:
         progs = [(LADDER / f"{f}.txt").read_text(encoding="utf-8") for f in files] if files else load_programs(variant)
         self.plc = PLC(progs, scan_ms=scan_ms, qd75=_Both(self.qd, self.sp))
         self.scan_ms = scan_ms
+        self.plc.g[d.buf(d.BTN_AXIS["STOP"])["md30_ext"]] = 0x40          # nut STOP (NC) dang nha
         self.plc.bit[d.sig(1)["plc_ready"]] = True                        # Y0A0: chuong trinh co san cua ban
         if bench_inputs:                                                   # ep ON bang Device Test (chi o che do thu tren ban)
             for m in (d.M_IN_ESTOP, d.M_IN_DOOR, d.M_IO_OK):
@@ -385,6 +386,13 @@ class FakeLink:
 
     def sleep(self, s):
         self.tick(s * 1000.0)
+
+    def press(self, key, on=True):
+        """Nut cung START / STOP / RESET (Md.30 bit 6). STOP thuong dong: nhan / dut day = 0. Giu nguyen cac bit khac."""
+        a = d.buf(d.BTN_AXIS[key])["md30_ext"]
+        lvl = (not on) if key == "STOP" else on
+        w = self.plc.g.get(a, 0) & 0xFFFF
+        self.plc.g[a] = (w | 0x40) if lvl else (w & ~0x40 & 0xFFFF)
 
     def dev_w(self, name):                                  # doc nhanh 1 word co dau
         return i16(self.plc.w.get(int(name.lstrip("D")), 0))

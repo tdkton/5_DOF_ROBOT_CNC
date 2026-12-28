@@ -165,6 +165,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._blink = QtCore.QTimer(self)                # E12: vien do nhap nhay khi dang chay THAT
         self._blink.timeout.connect(self._blink_tick)
         self._blink_on = False
+        from gui.button_watch import ButtonWatch
+        self.btn_watch = ButtonWatch(self)               # nut RESET cung (o "Nghe nút RESET")
         self.gate = RealGate(self)                       # cong chay THAT dung chung (gui/real_gate.py)
         self.paths = PathRegistry(self)                  # moi actor duong di dang ky o day (1 nut an / hien chung)
         self.split.addWidget(self._build_view_area())    # dai trang thai + thanh cong cu + khung 3D
@@ -1132,6 +1134,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.retractd.show()
         self.retractd.raise_()
 
+    def reset_button_home(self):
+        """Nut RESET cung (giu 2 s): PLC da xoa loi -> TU rut thang roi ve HOME, khong hoi yes (giu nut 2 s = dong y)."""
+        from gui import proc_console
+        jp = getattr(self.pulse, 'jogp', None)
+        if (proc_console.any_busy() or self.gate.pending is not None or (jp is not None and jp._busy())
+                or QtWidgets.QApplication.activeModalWidget() is not None):
+            self.status.showMessage('Nút RESET: đang có lệnh chạy / hộp thoại mở, bỏ qua yêu cầu về HOME.', 8000)
+            return
+        self.open_retract()
+        self.retractd.auto_home()
+
     def set_real_running(self, on, title=''):
         """Tac vu THAT bat dau / ket thuc (tien trinh hoac JOG). E2 nut DUNG, E7 khoa MO PHONG, E12 vien do."""
         self._real_n = max(0, self._real_n + (1 if on else -1))
@@ -1193,6 +1206,8 @@ class MainWindow(QtWidgets.QMainWindow):
                     f.write(f'    {ln}\n')
         except OSError as e:
             self.status.showMessage(f'Không ghi được nhật ký chạy thật: {e}', 8000)
+        if code != 0:
+            QtCore.QTimer.singleShot(500, self.btn_watch.arm)           # nut RESET cung dung duoc ngay, khong phai tich o nao
 
     # ------------------------------------------------------------- cap nhat ----
     def set_pose_source(self, kind, detail='', stream=False):
