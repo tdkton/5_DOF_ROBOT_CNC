@@ -132,7 +132,7 @@ def scene_rack(occupied=(), rc=None):
     rc = rc or tool_rack.load_cfg()
     a = np.radians(rc.rot_deg)
     R = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1.0]])
-    mouths = tool_rack.hole_mouths(rc)
+    mouths = tool_rack.hole_mouths(rc, all_holes=True)       # hinh khoi ga that: van ve lo thu 4 (trong)
     sx, sy, sz = tool_rack.RACK_SIZE[0], tool_rack.RACK_SIZE[1] / 4.0, tool_rack.RACK_SIZE[2]
     out = []
     for k, m in enumerate(mouths):

@@ -21,8 +21,8 @@ from robot.kinematics import Robot                             # noqa: E402
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cam', type=int, choices=[1, 2], required=True)
-    ap.add_argument('--slot', type=int, default=0, help='camera 1: lo cho 0..3 (G1..G4)')
-    ap.add_argument('--held', type=int, default=-1, help='camera 1: mui tren spindle -1 / 0..3')
+    ap.add_argument('--slot', type=int, default=0, help='camera 1: lo cho 0..2 (G1..G3)')
+    ap.add_argument('--held', type=int, default=-1, help='camera 1: mui tren spindle -1 / 0..2')
     ap.add_argument('--occ', default='', help='camera 1: cac lo co mui, vi du 0,1,3 (mac dinh: tat ca tru lo dang cam tren spindle)')
     ap.add_argument('--wp', default='20,410,10', help='camera 2: tu the that cua phoi x,y,theta')
     ap.add_argument('--job', default='sample_plate.json', help='camera 2: ve them cac lo cua job len anh')
@@ -34,7 +34,7 @@ def main():
         rc, cc = tool_rack.load_cfg(), tc.ChangeCfg()
         cho, _ = tc.standby_insert(rc, cc)
         mouths = tool_rack.hole_mouths(rc)
-        occ = {int(x) for x in a.occ.split(',') if x.strip() != ''} if a.occ else ({0, 1, 2, 3} - ({a.held} if a.held >= 0 else set()))
+        occ = {int(x) for x in a.occ.split(',') if x.strip() != ''} if a.occ else ({0, 1, 2} - ({a.held} if a.held >= 0 else set()))
         tv = vt.ToolVision()
         obs = tv.observe(cho[a.slot], mouths, a.held, occ)
         title = f'camera 1, cho G{a.slot + 1}'

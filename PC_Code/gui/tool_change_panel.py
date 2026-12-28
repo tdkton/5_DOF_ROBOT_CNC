@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
+from robot.config import N_SLOT
 
 from gui.proc_console import ProcConsole, free_plc_for_cli, guard_step_box, plc_blocked
 from gui.tighten_info import TightenInfo
@@ -58,11 +59,11 @@ class ToolChangePanel(QtCore.QObject):
         for k, t in MODES:
             self.cb_mode.addItem(t, k)
         self.sp_slot = QtWidgets.QSpinBox()
-        self.sp_slot.setRange(1, 4)
+        self.sp_slot.setRange(1, N_SLOT)
         self.sp_slot.setPrefix('G')
         self.sp_slot.setToolTip('NẠP: lỗ chứa mũi cần lấy · NHẢ: lỗ (trống) để trả mũi về · ĐỔI: lỗ chứa mũi mới')
         self.sp_from = QtWidgets.QSpinBox()
-        self.sp_from.setRange(1, 4)
+        self.sp_from.setRange(1, N_SLOT)
         self.sp_from.setValue(2)
         self.sp_from.setPrefix('G')
         self.sp_from.setToolTip('ĐỔI: lỗ (trống) để trả mũi đang gắn về')

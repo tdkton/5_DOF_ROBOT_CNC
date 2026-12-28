@@ -20,6 +20,7 @@ import trimesh
 import vtk
 from qtpy import QtCore, QtWidgets
 
+from robot.config import N_SLOT
 from robot import camera_check as cam, planner as pl, tool_rack, yaml_cfg
 from robot import path_phase, tool_cycle as tcy, vision_log as vlog, vision_tool as vtool
 from robot.kinematics import Robot
@@ -66,7 +67,7 @@ SPIN_TXT = {0: ('Spindle: dừng', '#64748b'), -1: ('Spindle: quay NGƯỢC (nh�
             1: ('Spindle: quay THUẬN (nạp mũi khoan)', '#15803d'),
             2: ('Spindle: KHOAN (tốc độ theo vật liệu + mũi, drill_materials.yaml)', '#7c3aed'),
             3: ('Spindle: CĂN GÓC lục giác (dừng ở bội số 360°)', '#0369a1')}      # chi hien thi trang thai, chua dieu khien quay that
-DRILL_HOLES = [(100.0, 390.0), (-100.0, 390.0)]      # lo khoan thu, trong vung khoan cho ca 4 mui (drill.check_job)
+DRILL_HOLES = [(100.0, 390.0), (-100.0, 390.0)]      # lo khoan thu, trong vung khoan cho ca 3 mui (drill.check_job)
 DRILL_DEPTH = 8.0
 TOOL_H, TOOL_R = 30.0, 4.0      # mm, hinh tru ve dao (chi de minh hoa)
 TOOL_DZ = 5.0                   # tam hinh tru = mieng lo + 5 mm (day dao ~ 10 mm duoi mieng lo, dinh ~ cao cam)
@@ -109,7 +110,7 @@ class Operate(QtCore.QObject):
         self.cb_old = QtWidgets.QComboBox()
         self.cb_old.addItem('Trống (chưa gắn mũi khoan)', -1)
         self.cb_new = QtWidgets.QComboBox()
-        for k in range(4):
+        for k in range(N_SLOT):
             self.cb_old.addItem(f'G{k + 1}', k)
             self.cb_new.addItem(f'G{k + 1}', k)
         self.cb_old.setCurrentIndex(1)
@@ -269,7 +270,7 @@ class Operate(QtCore.QObject):
             self._fail('Chọn ít nhất một việc: thay khoan và / hoặc kiểm tra mũi khoan bằng camera.')
             return
         if not change and old < 0:
-            self._fail('Chỉ kiểm camera mà không thay khoan: cần chọn "Mũi khoan đang gắn" là G1..G4 (spindle trống thì không có gì để kiểm).')
+            self._fail('Chỉ kiểm camera mà không thay khoan: cần chọn "Mũi khoan đang gắn" là G1..G3 (spindle trống thì không có gì để kiểm).')
             return
         if change and old == new:
             self._fail('Mũi khoan đang gắn và mũi khoan cần nạp trùng nhau: chọn hai ô khác nhau.')
@@ -358,11 +359,11 @@ class Operate(QtCore.QObject):
         if fault != 'none' and (not change or (fault == 'release_fail' and old < 0)):
             fault_note = f'Lỗi giả lập "{self.cb_fault.currentText()}" không áp dụng cho việc đã chọn (bỏ qua). '
             fault = 'none'
-        occ = {0, 1, 2, 3} - ({old} if old >= 0 else set())            # lo dang CO mui (THUC TE)
+        occ = set(range(N_SLOT)) - ({old} if old >= 0 else set())            # lo dang CO mui (THUC TE)
         if fault == 'new_empty':
             occ = occ - {new}                                           # thuc te: lo can nap khong co mui
         held = old
-        e_held, e_occ = old, {0, 1, 2, 3} - ({old} if old >= 0 else set())    # trang thai MONG DOI (theo khai bao)
+        e_held, e_occ = old, set(range(N_SLOT)) - ({old} if old >= 0 else set())    # trang thai MONG DOI (theo khai bao)
         q = np.zeros(4)
         cols = {k: [] for k in ('t', 'q', 'step', 'spin', 'held', 'occ')}
         steps, moves, checks = [], [], []
@@ -547,7 +548,7 @@ class Operate(QtCore.QObject):
     def _clear_actors(self):
         pl_ = self.win.plotter
         self.win.paths.unregister('operate')
-        for name in ['op_path', 'op_dwell', 'op_held'] + [f'op_slot{k}' for k in range(4)]:
+        for name in ['op_path', 'op_dwell', 'op_held'] + [f'op_slot{k}' for k in range(N_SLOT)]:
             try:
                 pl_.remove_actor(name, render=False)
             except Exception:                                  # noqa: BLE001
@@ -576,7 +577,7 @@ class Operate(QtCore.QObject):
                 pl_.add_actor(a, reset_camera=False)
             pl_.subplot(0)
         w.paths.register('operate', self.actors, set(ph))
-        for k in range(4):                                     # dao nam trong tung lo
+        for k in range(N_SLOT):                                # dao nam trong tung lo
             c = w.cfg.from_world(D['mouths'][k] + np.array([0.0, 0.0, TOOL_DZ]))
             cyl = pv.Cylinder(center=c, direction=(0, 0, 1), radius=TOOL_R, height=TOOL_H)
             self.slot_actors.append(pl_.add_mesh(cyl, name=f'op_slot{k}', color=COLORS[k], pickable=False, reset_camera=False))
@@ -599,7 +600,7 @@ class Operate(QtCore.QObject):
         self._slots_text(held, occ)
 
     def _slots_text(self, held, occ):
-        s = '&nbsp;'.join(f'<span style="color:{COLORS[k]}">{"●" if occ >> k & 1 else "○"}</span> G{k + 1}' for k in range(4))
+        s = '&nbsp;'.join(f'<span style="color:{COLORS[k]}">{"●" if occ >> k & 1 else "○"}</span> G{k + 1}' for k in range(N_SLOT))
         self.lbl_slots.setText('Lỗ trên gá (● có mũi khoan, ○ trống): ' + s)
         h = f'<span style="color:{COLORS[held]}">●</span> G{held + 1}' if held >= 0 else 'trống'
         self.lbl_held.setText(f'Mũi khoan trên spindle: {h}')

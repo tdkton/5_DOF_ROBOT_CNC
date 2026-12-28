@@ -25,7 +25,7 @@ from robot.run_check import RunCheck, bit_of                         # noqa: E40
 CFG, CFG_Y, DRIVE = rconfig.load(), yaml_cfg.load(), qt.load_drive()
 P = pl.Planner(CFG, Robot(CFG.params), override=0.25)
 D = tcr.d
-HP = [tcy.hole_points(k, None, CFG_Y.tool_change) for k in range(4)]
+HP = [tcy.hole_points(k, None, CFG_Y.tool_change) for k in range(3)]
 
 
 def quiet(*_a, **_k):
@@ -133,7 +133,7 @@ def c_retract():
               and z[2] - bit_of(3)[1] - HP[2]['top'] > 14.5, np.round(z, 1)))
     code, _ = step(link, 'home', 3)
     r.append(('F3 roi ve home', code == 0 and np.abs(link.status()['pos']).max() <= 2 and D.CMD['RESET'] not in log.cmd, log.cmd))
-    r.append(('F3 khong ro mui -> tinh theo mui dai nhat (G4)', rt.safe_z(CFG_Y, None, 118) == rt.safe_z(CFG_Y, 4, 118) > rt.safe_z(CFG_Y, 1, 118),
+    r.append(('F3 khong ro mui -> tinh theo do nho 75 mm', rt.safe_z(CFG_Y, None, 118) - rt.safe_z(CFG_Y, 0, 118) == 75 > bit_of(3)[1],
               rt.safe_z(CFG_Y, None, 118)))
     return r
 
@@ -176,7 +176,7 @@ def c_unlock():
     """TURNS bi ngat giua chung (nhu qua torque): D520 = 1 + spindle lech goc -> chi nut nha khoa moi rut duoc."""
     from plc_link.spindle_link import Spindle
     r, out = [], []
-    fl, link, log = link_at(q_at(HP[3]['press']))
+    fl, link, log = link_at(q_at(HP[2]['press']))
     sp = Spindle(link, CFG_Y)
     sp.configure()
     sp.reset()
@@ -194,17 +194,17 @@ def c_unlock():
     sp.stop()
     st = sp.status()
     log.wr = 0
-    r.append(('Rut khi D520 = 1 sau TURNS bi ngat: tu choi (spindle lech goc)', step(link, 'lift', 4)[0] == 2 and log.wr == 0 and not st['aligned'], st))
+    r.append(('Rut khi D520 = 1 sau TURNS bi ngat: tu choi (spindle lech goc)', step(link, 'lift', 3)[0] == 2 and log.wr == 0 and not st['aligned'], st))
     code = rt.unlock(link, lambda t: False, out.append)
     r.append(('Nha khoa, khong bam yes: khong ghi gi', code == 1 and log.wr == 0 and link.rd(D.SP_D_RACKREQ)[0] == 1, code))
     code = rt.unlock(link, ask, out.append)
     r.append(('Nha khoa, yes: dung 1 lan ghi, D520 = 0, khong lenh robot, khong di chuyen', code == 0 and log.wr == 1 and log.cmd == []
               and link.rd(D.SP_D_RACKREQ)[0] == 0 and np.array_equal(p0, link.status()['pos']), (code, log.wr, log.cmd)))
     r.append(('Nha khoa lan nua: khong ghi them', rt.unlock(link, ask, out.append) == 0 and log.wr == 1, log.wr))
-    a, b_ = step(link, 'lift', 4), step(link, 'home', 4)
+    a, b_ = step(link, 'lift', 3), step(link, 'home', 3)
     r.append(('Sau nha khoa: rut thang + ve home duoc, khong RESET', a[0] == 0 and b_[0] == 0 and np.abs(link.status()['pos']).max() <= 2
               and D.CMD['RESET'] not in log.cmd, (a[1][-150:], b_[1][-150:])))
-    fl, link, log = link_at(q_at(HP[3]['press']))             # co chot loi: van nha khoa duoc, bao viec con lai
+    fl, link, log = link_at(q_at(HP[2]['press']))             # co chot loi: van nha khoa duoc, bao viec con lai
     link.wr(D.SP_D_RACKREQ, [1])
     fl.plc.bit['M110'] = False
     link.wait(0.3)
@@ -256,7 +256,7 @@ def c_jog():
 def c_f2():
     r = []
     c = RunCheck(P.robot, CFG, CFG_Y)
-    for sl in (1, 2, 3, 4):
+    for sl in (1, 2, 3):
         hp = HP[sl - 1]
         q = q_at(hp['standby'])
         low = P.line(q, hp['lift'], 'W4')
@@ -285,7 +285,7 @@ def c_cam():
     w.lo[k], w.hi[k] = w.C[k] - w.H[k], w.C[k] + w.H[k]
     a, b = q_at([400, 0, 150]), q_at([380, 120, 150])
     m = P.ptp_q(a, b, 'quet qua cot', vibration=False)
-    hit = c.check_move(m, held=4)
+    hit = c.check_move(m, held=3)
     r.append(('F2 mui quet qua cot camera (cot 20 mm) -> bao', any(x[1] == 'cam1_pole' for x in hit), hit[:2]))
     return r
 

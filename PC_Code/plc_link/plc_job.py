@@ -246,8 +246,8 @@ def main():
     ap.add_argument("--hole", action="append", default=[], metavar="X,Y", help="lo khoan x,y (mm, he the gioi); lap lai cho nhieu lo, vd --hole 150,350 --hole=-200,340")
     ap.add_argument("--demo", choices=["ptp", "line"], help="quy dao mau thay cho --holes")
     ap.add_argument("--ztop", type=float, default=50.0, help="mat phoi = cao do DAU MUI (mm); planner cong protrusion_mm cua mui --slot")
-    ap.add_argument("--slot", type=int, choices=[1, 2, 3, 4],
-                    help="ga cua mui dang gan G1..G4 (BAT BUOC khi --hole): lay chieu dai mui nho ra khoi mat kep tu drill_materials.yaml")
+    ap.add_argument("--slot", type=int, choices=[1, 2, 3],
+                    help="ga cua mui dang gan G1..G3 (BAT BUOC khi --hole): lay chieu dai mui nho ra khoi mat kep tu drill_materials.yaml")
     ap.add_argument("--depth", type=float, default=8.0)
     ap.add_argument("--override", type=float, default=0.2)
     ap.add_argument("--real", action="store_true", help="noi PLC THAT (mac dinh: PLC gia lap)")
@@ -266,7 +266,7 @@ def main():
         moves, q0 = [pl.Move(f"demo {a.demo}", "demo", tr)], tr.q[0]
     else:
         if a.slot is None:
-            sys.exit("Khoan can --slot 1..4 (ga cua mui dang gan) de cong chieu dai mui nho ra (drill_materials.yaml); khong chay.")
+            sys.exit("Khoan can --slot 1..3 (ga cua mui dang gan) de cong chieu dai mui nho ra (drill_materials.yaml); khong chay.")
         from robot import vision_tool as vt
         bit = vt.tool_bit(a.slot - 1)
         z_eef = a.ztop + bit.protrusion_mm                            # planner dieu khien EEF = mat kep ER11

@@ -1,9 +1,9 @@
-"""KHOAN theo file job (diem chon tren anh camera 2, moi diem 1 mui G1..G4 + do sau) qua PLC: mac dinh GIA LAP, --real moi noi PLC THAT.
+"""KHOAN theo file job (diem chon tren anh camera 2, moi diem 1 mui G1..G3 + do sau) qua PLC: mac dinh GIA LAP, --real moi noi PLC THAT.
 
     python tools\\drill_run.py --job jobs\\cam2_job.json --override 0.35                          # lap + chay thu PLC gia, ghi XEM TRUOC
     python tools\\drill_run.py --job jobs\\cam2_job.json --override 0.35 --real --confirm-home --step   # THAT, tung buoc
 
-Ke hoach: nhom diem theo mui (mui dang gan truoc, roi G1 -> G4). Moi nhom: (tra mui dang gan ve lo cua no) -> nap mui Gk -> PTP ve HOME -> tu home sang lo dau ->
+Ke hoach: nhom diem theo mui (mui dang gan truoc, roi G1 -> G3). Moi nhom: (tra mui dang gan ve lo cua no) -> nap mui Gk -> PTP ve HOME -> tu home sang lo dau ->
 spindle n (v/ph, bang vat lieu, chan max_drill_rpm) -> moi lo cung vat lieu (doi vat lieu: DUNG spindle, PTP sang lo moi, quay lai voi n + F moi): PTP tren lo, ha, an dao feed F/60 mm/s (peck theo config.ini [plan])
 -> dung spindle. Khoan xong 1 mui: PTP ve HOME roi moi ve ga tra mui. Het: tra mui ve ga (tru khi job.keep_tool) -> PTP ve home.
 Toa do z: planner dieu khien EEF = mat dau kep; EEF = dau mui + protrusion_mm (drill_materials.yaml). Xem robot/cam2/drill.py.
@@ -22,6 +22,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 for _p in (REPO / 'PC_Code', REPO / 'PC_Code' / 'plc_link', REPO / 'PC_Code' / 'tools', REPO / 'Shared', REPO / 'PLC_Simulation'):
     sys.path.insert(0, str(_p))
+from robot.config import N_SLOT  # noqa: E402
 from robot import config as rconfig, planner as pl, tool_cycle as tcy, yaml_cfg   # noqa: E402
 from robot.kinematics import Robot                                               # noqa: E402
 from robot.cam2 import drill as dr                                               # noqa: E402
@@ -130,7 +131,7 @@ def check_tip_heights(planner, steps, held_at, job, table, cfg_y):
     """Kiem bang chuong trinh: moi chuyen dong PTP khi dang gan mui -> dau mui (EEF z - protrusion) phai >= max(mieng ga, mat phoi)
     + TIP_MARGIN tren suot quy dao. (Doan ha / an dao / rut cua lo khoan va buoc rut mui khoi ga khong kiem: chu dich di thap.)"""
     y = cfg_y.tool_change
-    mouth = max(tcy.hole_points(k, None, y)['top'] for k in range(4))
+    mouth = max(tcy.hole_points(k, None, y)['top'] for k in range(N_SLOT))
     floor = max(mouth, job.z_max) + TIP_MARGIN
     out = []
     for s, h in zip(steps, held_at):
@@ -181,7 +182,7 @@ def confirm_text(a, job, steps, cfg_y):
         f'KHOAN {len(job.points)} lo, vat lieu {" + ".join(f"{m} ({sum(job.mat(p) == m for p in job.points)} lo)" for m in job.mats())}, mui {", ".join("G%d" % s for s in slots)}, override {a.override:g}, '
         f'{len(steps)} buoc' + ('  --step' if a.step else ''),
         f'Do day phoi: {job.thick_text()} (tren mat ga z {job.plate_z:g}; cao nhat z {job.z_max:g} mm). Phoi da kep chat, dung vi tri anh camera 2.',
-        f'Spindle luc dau: {"dang gan G%d" % job.held if job.held else "TRONG"}; cac lo ga chua dung mui G1..G4 tuong ung.',
+        f'Spindle luc dau: {"dang gan G%d" % job.held if job.held else "TRONG"}; cac lo ga chua dung mui G1..G3 tuong ung.',
         'd_tool toi mat kep + protrusion mui CHUA doi chieu tren may: da cham thu 1 diem chua?',
         'Spindle SE QUAY THAT. Tay canh nut dung khan, che chan, kinh bao ho.',
         'Robot DANG O GOC (cac khop ve 0)? ' + ('Se gui CONFIRM (xac nhan goc).' if a.confirm_home

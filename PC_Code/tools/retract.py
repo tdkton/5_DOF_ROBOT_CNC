@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 for _p in (ROOT / 'tools', ROOT / 'calibration'):
     sys.path.insert(0, str(_p))
 import tool_cycle_run as tcr                                                     # noqa: E402  (them cac duong dan)
+from robot.config import N_SLOT  # noqa: E402
 from robot import config as rconfig, planner as pl, tool_cycle as tcy, yaml_cfg  # noqa: E402
 from robot.kinematics import Robot                                               # noqa: E402
 from robot.run_check import RunCheck, bit_of                                     # noqa: E402
@@ -65,7 +66,7 @@ def refuse(s):
 def safe_z(cfg_y, held, z_top):
     """z mat kep an toan de di ngang."""
     y = cfg_y.tool_change
-    top = max([float(tcy.hole_points(k, None, y)['top']) for k in range(4)] + [float(z_top)])
+    top = max([float(tcy.hole_points(k, None, y)['top']) for k in range(N_SLOT)] + [float(z_top)])
     return top + bit_of(held)[1] + LIFT_MARGIN
 
 

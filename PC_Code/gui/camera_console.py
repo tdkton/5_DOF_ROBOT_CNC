@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
+from robot.config import N_SLOT
 
 ROOT = Path(__file__).resolve().parents[1]
 CAMS = [('Camera 1 – giá khoan (đo mũi khoan)', 1), ('Camera 2 – vùng khoan (tìm phôi)', 2), ('Cả hai', 0)]
@@ -76,7 +77,7 @@ class CameraConsole(QtCore.QObject):
         self.sx, self.sy, self.sth = spin(20, -800, 800, 5), spin(410, -800, 800, 5), spin(10, -180, 180, 5, 1, ' °')
         self.cb_held = QtWidgets.QComboBox()
         self.cb_held.addItem('Trống', -1)
-        for k in range(4):
+        for k in range(N_SLOT):
             self.cb_held.addItem(f'G{k + 1}', k)
         self.cb_held.setCurrentIndex(2)
         self.cb_fault = QtWidgets.QComboBox()

@@ -115,8 +115,8 @@ def main():
     i_lock = next(i for i, s in enumerate(labels, 1) if '.4 khoa' in s)
     i_unlock = next(i for i, s in enumerate(labels, 1) if '.8 nha khoa' in s)
     # ---- rut mui khoi lo ga truoc khi di ngang ----
-    cases = [(sl, nm, kw) for sl in (1, 2, 3, 4) for nm, kw in (
-        ('load', dict(mode='load', slot=sl)), ('swap', dict(mode='swap', slot=sl, from_slot=sl % 4 + 1)),
+    cases = [(sl, nm, kw) for sl in (1, 2, 3) for nm, kw in (
+        ('load', dict(mode='load', slot=sl)), ('swap', dict(mode='swap', slot=sl, from_slot=sl % 3 + 1)),
         ('load --until .8', dict(mode='load', slot=sl, until=i_unlock)), ('unload --until 2', dict(mode='unload', slot=sl, until=2)))]
     ex = ProcessPoolExecutor(8)                               # moi ca 1 PLC gia rieng: chay song song voi phan con lai, lay ket qua o cuoi
     futs = [ex.submit(until_lock_case, i_lock + 1), ex.submit(until_2_case), ex.submit(until_unlock_case, i_unlock), ex.submit(old_plan_case)]

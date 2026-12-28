@@ -10,7 +10,7 @@
             diem           : CHINH DIEM: di TU DO toi W1..W4, nhich X/Y/Z, luu; KHONG xoay ren (xem calibration/diem.py; --mounted = mui dang gan)
   che_do:   confirm        : dung o TUNG DIEM W1..W4, cho lenh; cho phep nhich x+2 y-0.5 z-1, read, luu diem, can chinh
             no_confirm     : chay LIEN TUC het quy dao, khong dung o tung diem, KHONG cho nhich (chi dung / thoat)
-  tuy chon: --slot 2 (1..4)  --override 0.35  --mouth-z 130  --preview  --real --confirm-home
+  tuy chon: --slot 2 (1..3)  --override 0.35  --mouth-z 130  --preview  --real --confirm-home
             --gui-preview (confirm: moi lan doi diem ghi XEM TRUOC roi cho yes / KHONG; GUI tu them khi bat "Xem truoc")
             --yes (bo cau 'yes' luc bat dau, ca hai che do)  --spin-rpm 100  --spin-revs 50
 
@@ -37,6 +37,7 @@ sys.path.insert(0, str(HERE))
 import core as tpc                                            # noqa: E402  (phien can chinh)
 import diem as dm                                             # noqa: E402  (chinh diem W1..W4, khong xoay ren)
 import tool_cycle_run as tcr                                  # noqa: E402  (core them thu muc tools vao sys.path)
+from robot.config import N_SLOT  # noqa: E402
 from robot import tool_cycle as tcy, yaml_cfg                 # noqa: E402
 from robot import config as rconfig, planner as pl            # noqa: E402
 from robot.kinematics import Robot                            # noqa: E402
@@ -253,7 +254,7 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(prog='calib', description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument('traj', choices=TRAJS, help='nap | nha | nap_nha | nap_test_nha | diem')
     ap.add_argument('mode', nargs='?', choices=MODES, default='confirm', help='confirm (mac dinh) | no_confirm')
-    ap.add_argument('--slot', type=int, default=2, help='lo ga 1..4 (mac dinh 2)')
+    ap.add_argument('--slot', type=int, default=2, help='lo ga 1..3 (mac dinh 2)')
     ap.add_argument('--mouth-z', type=float, default=None, help='do cao mieng lo THAT (mm); mac dinh config.yaml tool_change.mouth_z_mm (130)')
     ap.add_argument('--override', type=float, default=0.35)
     ap.add_argument('--preview', action='store_true', help='chi lap quy dao + ghi cho tab XEM TRUOC cua GUI roi THOAT')
@@ -297,8 +298,8 @@ def main(argv=None):
     a = parse_args(argv)
     if a.stdin_keys:
         sys.stdout = tcr.SafeOut(sys.stdout)                   # GUI chet: ghi stdout loi khong duoc chan lenh STOP
-    if not 1 <= a.slot <= 4:
-        sys.exit('--slot phai 1..4')
+    if not 1 <= a.slot <= N_SLOT:
+        sys.exit(f'--slot phai 1..{N_SLOT} (G4 da bo 2026-12-28)')
     if not 0.2 <= a.spin_revs <= 200 or not 5 <= a.spin_rpm <= 3000:
         sys.exit('--spin-revs phai 0,2..200 vong, --spin-rpm 5..3000 v/ph')
     ini = rconfig.read_ini()

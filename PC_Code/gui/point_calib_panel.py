@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
+from robot.config import N_SLOT
 
 from gui.proc_console import ProcConsole, any_busy, free_plc_for_cli, plc_blocked
 
@@ -37,7 +38,7 @@ def _ap_dung():
 
 
 def plan_points(k, mouth_z):
-    """4 diem KE HOACH cua lo k (0..3) theo config.yaml, mieng lo o mouth_z: cung cong thuc calibration/core.py + diem.py."""
+    """4 diem KE HOACH cua lo k (0..2) theo config.yaml, mieng lo o mouth_z: cung cong thuc calibration/core.py + diem.py."""
     from robot import tool_cycle as tcy, yaml_cfg
     y, t = yaml_cfg.load().tool_change, float(mouth_z)
     x0, y0 = (float(c) for c in tcy.hole_points(k, None, y)['mouth'][:2])
@@ -96,7 +97,7 @@ def apply_result(win, path):
         txt = '\n'.join(f'{n}:  {f(a)}  →  {f(b)}' for n, a, b in ch)
         miss = [w for w in KEYS if w not in d.get('visited', KEYS)]
         if shared:
-            txt += f'\n\n⚠ {", ".join(shared)} dùng CHUNG cho cả 4 lỗ G1..G4, không riêng G{d["slot"]}.'
+            txt += f'\n\n⚠ {", ".join(shared)} dùng CHUNG cho cả 3 lỗ G1..G3, không riêng G{d["slot"]}.'
         if miss:
             txt += f'\n⚠ Phiên này chưa đi tới: {", ".join(miss)}.'
         if box.question(win, title, f'Kết quả G{d["slot"]} ({d.get("time", "")}):\n\n{txt}\n\nGhi vào config.yaml? (bản cũ được sao lưu ở _backup/config_yaml)') != box.Yes:
@@ -136,7 +137,7 @@ class PointCalibPanel(QtCore.QObject):
         g = QtWidgets.QGroupBox('Chọn lỗ gá')
         f = QtWidgets.QGridLayout(g)
         self.sp_slot = QtWidgets.QSpinBox()
-        self.sp_slot.setRange(1, 4)
+        self.sp_slot.setRange(1, N_SLOT)
         self.sp_slot.setPrefix('G')
         self.cb_tool = QtWidgets.QComboBox()
         self.cb_tool.addItem('Đầu kẹp TRỐNG', False)

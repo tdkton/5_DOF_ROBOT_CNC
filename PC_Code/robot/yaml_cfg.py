@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from .config import ROOT
+from .config import N_SLOT, ROOT
 
 YAML_FILE = ROOT / 'config.yaml'
 INDEX_OK = (360, 180, 90, 45)              # chu ky can goc ma PLC ho tro (chu ky >= UPR / 8; UPR = 10000 -> 10000 / 5000 / 2500 / 1250 don vi, xem docs/22 muc 5)
@@ -136,10 +136,10 @@ class ToolChange:
     rack_center_x_mm: float = None
     rack_center_y_mm: float = None
     rack_rotate_deg: float = None
-    hole_offset_mm: list = field(default_factory=lambda: [[0.0, 0.0]] * 4)
+    hole_offset_mm: list = field(default_factory=lambda: [[0.0, 0.0]] * N_SLOT)
     approach_mm: float = 30.0
     press_mm: float = 10.0
-    load_turns: list = field(default_factory=lambda: [6.5] * 4)      # tong vong SIET khi nap cua G1..G4, buoc 0,1
+    load_turns: list = field(default_factory=lambda: [6.5] * N_SLOT)      # tong vong SIET khi nap cua G1..G3, buoc 0,1
     tighten_mode: str = 'turns'       # 'turns' = du so vong load_turns; 'torque' = toi khi cham gioi han torque (can PLC D559 >= 2)
     tighten_torque_pct: float = 30.0  # gioi han torque khi siet, % dinh muc HF-KP13 (1..100)
     tighten_early_turns: float = 3.0  # cham som hon load_turns - so nay -> loi
@@ -156,7 +156,7 @@ class ToolChange:
     mouth_z_mm: float = None          # do cao mieng lo THAT so voi mat ban (mm); None = lay tu mo hinh tool_rack (120,5)
 
     def thread(self, k):
-        """Lo k (0..3) -> (revs, extra_deg, release_revs): siet = revs vong NGUYEN (TURNS) + extra_deg (ALIGN thuan); nha = vong NGUYEN
+        """Lo k (0..2) -> (revs, extra_deg, release_revs): siet = revs vong NGUYEN (TURNS) + extra_deg (ALIGN thuan); nha = vong NGUYEN
         nguoc, lam tron LEN cua siet + 0,5 (PLC khong xoay nguoc phan le; nha thieu thi robot nhac khi ren con dinh). NOI TINH DUY NHAT."""
         t10 = round(self.load_turns[k] * 10)
         return t10 // 10, (t10 % 10) * 36.0, -(-(t10 + 5) // 10)
@@ -292,8 +292,8 @@ def parse(doc, path=''):
             'chuck_len_mm', 'clearance_min_mm', 'mouth_z_mm')
     _only(c, keys, 'tool_change')
     ho = c.get('hole_offset_mm')
-    if not isinstance(ho, list) or len(ho) != 4 or any(not isinstance(p, (list, tuple)) or len(p) != 2 for p in ho):
-        _fail('tool_change.hole_offset_mm', 'phai la 4 cap [dx, dy] (G1..G4)')
+    if not isinstance(ho, list) or len(ho) != N_SLOT or any(not isinstance(p, (list, tuple)) or len(p) != 2 for p in ho):
+        _fail('tool_change.hole_offset_mm', f'phai la {N_SLOT} cap [dx, dy] (G1..G{N_SLOT})')
     for p in ho:
         for x in p:
             if isinstance(x, bool) or not isinstance(x, (int, float)) or abs(x) > 50:
@@ -303,8 +303,8 @@ def parse(doc, path=''):
     if c.get('tighten_mode') not in ('turns', 'torque'):
         _fail('tool_change.tighten_mode', f'phai la turns hoac torque, dang la {c.get("tighten_mode")!r}')
     lt = c.get('load_turns')
-    if not isinstance(lt, list) or len(lt) != 4 or any(isinstance(t, bool) or not isinstance(t, (int, float)) for t in lt):
-        _fail('tool_change.load_turns', 'phai la 4 so vong siet [G1, G2, G3, G4]')
+    if not isinstance(lt, list) or len(lt) != N_SLOT or any(isinstance(t, bool) or not isinstance(t, (int, float)) for t in lt):
+        _fail('tool_change.load_turns', f'phai la {N_SLOT} so vong siet (G1..G{N_SLOT})')
     for t in lt:
         if not 1 <= t <= 11 or abs(t * 10 - round(t * 10)) > 1e-6:
             _fail('tool_change.load_turns', f'{t!r}: phai trong 1..11 vong, buoc 0,1')
@@ -324,10 +324,10 @@ def parse(doc, path=''):
             _fail('tool_change.tighten_mode', 'torque chi dung duoc voi load_direction forward, forward_is_positive true, index_deg 360')
         if tc.rpm > 60:
             _fail('tool_change.tighten_mode', f'torque can rpm <= 60 (dang {tc.rpm:g}): nhanh hon thi do lech khi quay bi hieu nham la ket')
-        far = max(tc.tighten_window(k)[1] for k in range(4)) + 1.5
+        far = max(tc.tighten_window(k)[1] for k in range(N_SLOT)) + 1.5
         if far * 60.0 / tc.rpm > 55.0:
             _fail('tool_change.tighten_over_turns', f'siet / nha toi {far:g} vong @ {tc.rpm:g} v/ph lau hon 55 s (PLC gioi han 60 s): giam so vong hoac tang rpm')
-    for k in range(4):
+    for k in range(N_SLOT):
         _, extra, rel = tc.thread(k)
         if extra and sp.index_deg != 360:
             _fail('tool_change.load_turns', f'G{k + 1} co phan le vong: chi dung duoc khi spindle.index_deg = 360 (dang {sp.index_deg:g})')

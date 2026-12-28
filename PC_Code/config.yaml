@@ -74,12 +74,12 @@ tool_change:
   rack_center_x_mm: null
   rack_center_y_mm: null
   rack_rotate_deg: null
-  # Dịch điểm chờ từng gá G1..G4 theo (dx, dy) mm so với tâm miệng lỗ: chỉnh khi thấy robot lệch tâm gá.
-  hole_offset_mm: [[-2.99, 0], [-3, -0.5], [-1.6, -0.9], [0, 0]]
+  # Dịch điểm chờ từng gá G1..G3 theo (dx, dy) mm so với tâm miệng lỗ: chỉnh khi thấy robot lệch tâm gá.
+  hole_offset_mm: [[-2.99, 0], [-3, -0.5], [-1.6, -0.9]]
   # Quỹ đạo G2 người dùng chốt 2026-12-20 (mouth_z_mm = 130): chờ z=209.5, approach 147, ép 107, nhấc 157
   approach_mm: 17          # (2) điểm chờ phía trên mặt gá (z = mouth_z + 17 = 147)
   press_mm: 23             # (3) ép xuống thấp hơn mặt gá (z = mouth_z − 23 = 107; lò xo trong gá đẩy mũi khoan khi xoay). Tổng đi xuống = approach + press = 40
-  load_turns: [7.2, 6.5, 6.5, 6.5]   # (4) số vòng SIẾT khi nạp, riêng G1..G4, bước 0,1 (người dùng 2026-12-26: G1 6,8; G2–G4 6,5). Đổi ở CALIBRATION > Thử nạp/nhả.
+  load_turns: [7.2, 6.5, 6.5]   # (4) số vòng SIẾT khi nạp, riêng G1..G3, bước 0,1 (người dùng 2026-12-26: G1 6,8; G2–G3 6,5). Đổi ở CALIBRATION > Thử nạp/nhả.
                            # Phần nguyên xoay bằng TURNS, phần lẻ bằng ALIGN thuận (PLC chỉ xoay số NGUYÊN vòng). Nhả = siết + 0,5 làm tròn LÊN vòng nguyên (6,5 -> 7; 6,8 -> 8), căn lại đúng góc lúc nạp.
                            # KHÔNG đổi số của một lỗ khi mũi lỗ đó đang gắn trên spindle: nhả sẽ sai góc
   tighten_mode: torque      # cách siết khi nạp: turns = đủ số vòng load_turns; torque = quay tới khi chạm giới hạn torque (cần nạp 08_P_SPINDLE bản mới vào PLC). Nhả luôn theo số vòng

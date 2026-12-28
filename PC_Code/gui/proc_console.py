@@ -37,7 +37,7 @@ def plc_blocked(win):
     ps = getattr(win, 'pulse', None)
     sp_ = getattr(ps, 'spinp', None) if ps is not None else None
     if sp_ is not None and sp_.real_active():
-        return 'Đang test spindle THẬT (giữ kết nối MC): bấm DỪNG ở VẬN HÀNH > Spindle trước.'
+        return 'Đang test spindle THẬT (giữ kết nối MC): bấm DỪNG ở VẬN HÀNH > JOG + Spindle trước.'
     return ''
 
 
@@ -48,7 +48,7 @@ def free_plc_for_cli(win):
         return True, ''
     sp_ = getattr(ps, 'spinp', None)
     if sp_ is not None and sp_.real_active():
-        return False, 'Đang test spindle THẬT (giữ kết nối MC): bấm DỪNG ở VẬN HÀNH > Spindle trước.'
+        return False, 'Đang test spindle THẬT (giữ kết nối MC): bấm DỪNG ở VẬN HÀNH > JOG + Spindle trước.'
     if sp_ is not None and sp_.chk_real.isChecked():
         sp_.chk_real.setChecked(False)
     jp = getattr(ps, 'jogp', None)

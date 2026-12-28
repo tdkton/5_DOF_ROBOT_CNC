@@ -20,9 +20,9 @@ import numpy as np
 
 from . import camera_check as cck
 from . import sim_camera as sc
-from .config import read_ini
+from .config import N_SLOT, read_ini
 
-DIAMETERS = (3.0, 3.5, 4.0, 6.0)        # mm, bo mui khoan G1..G4 (nguoi dung 2026-12-26, = drill_materials.yaml); doi o config.ini [drill_set]
+DIAMETERS = (3.0, 3.5, 4.0)             # mm, bo mui khoan G1..G3 (nguoi dung 2026-12-26, = drill_materials.yaml); doi o config.ini [drill_set]
 CONF_MIN = 0.35                         # duoi muc nay coi la KHONG CHAC (bao nguoi)
 MIN_CONTRAST = 50.0                     # muc xam toi thieu giua dao va nen
 
@@ -31,18 +31,18 @@ def load_diameters():
     ini = read_ini()
     if ini.has_section('drill_set') and ini['drill_set'].get('diameters_mm', '').strip():
         v = tuple(float(x) for x in ini['drill_set']['diameters_mm'].split(','))
-        if len(v) == 4:
+        if len(v) == N_SLOT:
             return v
     return DIAMETERS
 
 
 def tool_bit(k):
-    """Ga k (0..3 = G1..G4) -> cam2.config.Bit (diameter_mm, protrusion_mm) tu drill_materials.yaml.
+    """Ga k (0..2 = G1..G3) -> cam2.config.Bit (diameter_mm, protrusion_mm) tu drill_materials.yaml.
     protrusion_mm = mui nho ra khoi mat kep ER11 (= EEF cua planner, d_tool). Loi neu duong kinh lech config.ini [drill_set]."""
     from .cam2 import config as c2
     k = int(k)
-    if not 0 <= k <= 3:
-        raise ValueError(f'ga {k} khong hop le (can 0..3 = G1..G4; -1 = chua gan mui)')
+    if not 0 <= k < N_SLOT:
+        raise ValueError(f'ga {k} khong hop le (chi dung 0..{N_SLOT - 1} = G1..G{N_SLOT}; -1 = chua gan mui)')
     b = c2.load_drill().bit(k + 1)
     d = load_diameters()
     if abs(d[k] - b.diameter_mm) > 1e-6:
@@ -219,7 +219,7 @@ class ToolVision:
     def analyse(self, img, tip, mouths):
         """Xu ly anh -> Observation (khong biet trang thai that)."""
         b = measure_bit(img, self.cam, tip)
-        scores = {k: slot_score(img, self.cam, mouths[k]) for k in range(4)}
+        scores = {k: slot_score(img, self.cam, mouths[k]) for k in range(N_SLOT)}
         occ = {k for k, s in scores.items() if s > SLOT_OCC_MIN}
         if not b.present:
             return Observation(-1, occ, b, -1, 1.0 if b.contrast < MIN_CONTRAST else 0.0, 0.0, scores, img)

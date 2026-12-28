@@ -34,6 +34,7 @@ from gui.themes import DEFAULT_THEME, THEMES, apply_theme, split_parts
 from gui.view_bar import PHASE_STYLE, SOURCES, PathRegistry, StatusStrip, build_toolbar
 from gui.view_cube import ViewCube
 from gui.widgets import collapsible, help_button, load_set, save_set
+from robot.config import N_SLOT
 from robot import config as robot_config
 from robot.cad_model import apply_table, load_link_meshes
 from robot.drive import load as load_drive
@@ -256,7 +257,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reset_views()
 
     def _add_tool_rack(self, pl):
-        """Cum 4 ga dao (tinh, dat tren ban) + cau do + nhan G1..G4 tai mieng lo. Loi khi nap -> bo qua, khong lam hong GUI."""
+        """Cum 4 ga dao (tinh, dat tren ban) + cau do + nhan G1..G3 tai mieng lo. Loi khi nap -> bo qua, khong lam hong GUI."""
         self.rack_mouths = None
         try:
             from robot import tool_rack
@@ -271,7 +272,7 @@ class MainWindow(QtWidgets.QMainWindow):
             for k, c in enumerate(cad):
                 actors.append(pl.add_mesh(pv.Sphere(radius=6, center=c), color='#d62728', name=f'rack_hole{k + 1}',
                                           pickable=False))
-            pl.add_point_labels(cad + np.array([0, 0, 25.0]), [f'G{k + 1}' for k in range(4)],   # chi khung 3D
+            pl.add_point_labels(cad + np.array([0, 0, 25.0]), [f'G{k + 1}' for k in range(N_SLOT)],   # chi khung 3D
                                 text_color='#7a1f1f', font_size=13, bold=True, shape_color='white',
                                 shape_opacity=0.7, show_points=False, always_visible=True,
                                 name='rack_labels', pickable=False)
@@ -1075,8 +1076,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.pulse.spinp = SpindleTestPanel(self.pulse)
         t_real = sub_tabs()
         t_real.addTab(wrapped(self.pulse._build_real()), 'Kết nối PLC')
-        t_real.addTab(wrapped(self.pulse.jogp.build()), 'JOG')
-        t_real.addTab(wrapped(self.pulse.spinp.build()), 'Spindle')
+        t_real.addTab(stack(self.pulse.jogp.build(), self.pulse.spinp.build()), 'JOG + Spindle')     # 2026-12-28: gop Spindle vao JOG
         self.toolp = ToolChangePanel(self)                           # chon mui + nap / nha / doi qua tool_cycle_run (that)
         t_real.addTab(wrapped(self.toolp.build()), 'Thay khoan')
         self.drillp = DrillPanel(self)                               # keo tha diem khoan tren anh camera 2 -> drill_run (that)

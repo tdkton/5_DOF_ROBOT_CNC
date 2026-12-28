@@ -1,6 +1,6 @@
-"""O dat so vong siet ren khi nap cua LO DANG CHON (rieng G1..G4). Nha = siet + 0,5 lam tron LEN vong nguyen (ToolChange.thread).
+"""O dat so vong siet ren khi nap cua LO DANG CHON (rieng G1..G3). Nha = siet + 0,5 lam tron LEN vong nguyen (ToolChange.thread).
 Nut Luu ghi config.yaml tool_change.load_turns qua calibration/ap_dung.py. Khong noi PLC.
-Dong 2: cach siet (theo so vong / theo torque) + nguong torque, dung chung 4 lo; nha luon theo so vong."""
+Dong 2: cach siet (theo so vong / theo torque) + nguong torque, dung chung 3 lo; nha luon theo so vong."""
 from qtpy import QtWidgets
 
 from gui.point_calib_panel import _ap_dung
@@ -49,7 +49,7 @@ class TurnsBox(QtWidgets.QWidget):
         self.sp_tq.valueChanged.connect(lambda *_: self._show())
         self.info2 = QtWidgets.QLabel()
         self.info2.setWordWrap(True)
-        for x in (QtWidgets.QLabel('Cách siết (cả 4 lỗ):'), self.cb_mode, self.sp_tq, self.b_tq, self.info2):
+        for x in (QtWidgets.QLabel('Cách siết (cả 3 lỗ):'), self.cb_mode, self.sp_tq, self.b_tq, self.info2):
             h2.addWidget(x, 1 if x is self.info2 else 0)
         self.saved_mode = None
 

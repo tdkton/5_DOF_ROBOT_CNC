@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .config import ROOT, read_ini
+from .config import N_SLOT, ROOT, read_ini
 
 STEP_FILE = ROOT.parent / 'man (1)' / 'Ga_dao.STEP'
 CACHE = ROOT / 'assets' / 'cache' / 'Ga_dao.glb'
@@ -22,7 +22,7 @@ COLOR = '#c98a3b'
 STEP_X_CENTER = 0.0               # tam lo theo X (bao X -20..21)
 STEP_Y_RANGE = (-175.0, 28.0)     # Y nho nhat / lon nhat cua ca ga
 STEP_Z_BOTTOM = -80.5             # mat duoi ga
-HOLE_STEP_Y = (-150.0, -100.0, -50.0, 0.0)      # Y tam lo theo STEP (Y tang)
+HOLE_STEP_Y = (-150.0, -100.0, -50.0, 0.0)      # Y tam lo theo STEP (Y tang): 4 lo cua KHOI GA THAT (hinh, va cham); chi N_SLOT lo dau duoc dung
 HOLE_Z_LOCAL = 125.5              # mieng lo (mat tren) cao hon mat duoi (mm)
 HOLE_D_MOUTH, HOLE_D_NECK = 24.0, 20.5
 RACK_SIZE = (42.0, 203.0, 125.5)  # X, Y, Z (truoc khi quay); X 42 = bao 41 + 2 x 0,5 lech tam (hop va cham phu kin)
@@ -66,11 +66,12 @@ def _place(rc):
     return T
 
 
-def hole_mouths(rc=None):
-    """-> (4, 3) toa do THUC tam mieng lo 1..4 (voi quay 0: lo 1 co Y thuc nho nhat, lo 4 lon nhat)."""
+def hole_mouths(rc=None, all_holes=False):
+    """-> (N_SLOT, 3) toa do THUC tam mieng cac lo DANG DUNG G1..G3 (voi quay 0: lo 1 co Y thuc nho nhat).
+    all_holes=True: ca lo thu 4 khong dung (khoi ga that van co lo do) - chi de VE hinh."""
     rc = rc or load_cfg()
     T = _place(rc)
-    pts = np.array([[STEP_X_CENTER, y, STEP_Z_BOTTOM + HOLE_Z_LOCAL, 1.0] for y in HOLE_STEP_Y])
+    pts = np.array([[STEP_X_CENTER, y, STEP_Z_BOTTOM + HOLE_Z_LOCAL, 1.0] for y in (HOLE_STEP_Y if all_holes else HOLE_STEP_Y[:N_SLOT])])
     return (pts @ T.T)[:, :3]
 
 

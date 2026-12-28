@@ -177,7 +177,8 @@ class JogPanel(QtCore.QObject):
         self.cb_quick = QtWidgets.QComboBox()
         self.cb_quick.addItem('Điểm nhanh…', None)
         self.cb_quick.addItem('Giữa gá phôi (cao 100 mm)', 'plate')
-        for k in range(4):
+        from robot.config import N_SLOT
+        for k in range(N_SLOT):
             self.cb_quick.addItem(f'Trên gá khoan G{k + 1} (điểm chờ thay mũi)', k)
         self.cb_quick.setToolTip('Điền sẵn X, Y, Z. Gá khoan: điểm chờ (standby) của tool_cycle, chỉ điền, chưa chạy.')
         self.cb_quick.activated.connect(self._fill_quick)
@@ -291,7 +292,7 @@ class JogPanel(QtCore.QObject):
             self.chk_real.blockSignals(True)
             self.chk_real.setChecked(False)
             self.chk_real.blockSignals(False)
-            self._alarm('đang chạy test spindle THẬT (giữ kết nối MC): bấm ■ DỪNG ở tab Spindle trước.')
+            self._alarm('đang chạy test spindle THẬT (giữ kết nối MC): bấm ■ DỪNG ở phần Spindle (tab JOG) trước.')
             return
         gate = getattr(self.win, 'gate', None)
         why = gate.home_block() if (on and gate is not None) else ''

@@ -7,7 +7,7 @@
   * TAT: lan chay THAT dau tien cua phien -> hop tick + yes (E1); cac lan sau trong phien GUI tu tra loi 'yes'.
 - D325 (den GOC tren khung 3D): chi cap nhat tu du lieu co san (theo doi PLC, goi UDP, nut "Đọc PLC", "Xác nhận gốc").
   D325 da biet (<= D325_FRESH_S giay) ma khac 3 -> chan nut chay, ghi ly do. Chua biet -> cho chay (CLI tu kiem D325).
-- Mui dang gan (E6): mot trang thai chung (None = CHUA RO, 0 = trong, 1..4 = G1..G4), luu PC_Code/logs/held_tool.json. Chi doi boi nguoi
+- Mui dang gan (E6): mot trang thai chung (None = CHUA RO, 0 = trong, 1..3 = G1..G3), luu PC_Code/logs/held_tool.json. Chi doi boi nguoi
   van hanh (o "Mũi đang gắn") hoac dong 'MUI DANG GAN' cua script chay THAT; mo phong KHONG dung toi. CHUA RO -> khoa chay THAT.
 - Override chung (E5): mot o o dau tab CALIBRATION / VAN HANH, cac o override cua tung panel theo no (chi doc).
 """
@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from qtpy import QtCore, QtWidgets
+from robot.config import N_SLOT
 
 from gui.widgets import settings
 from gui.yes_dialog import TICK_ESTOP, TICK_HOME, YesDialog
@@ -63,7 +64,7 @@ class RealGate(QtCore.QObject):
     def _load_held(self):
         try:
             v = json.loads(Path(self.held_path).read_text(encoding='utf-8')).get('held')
-            return v if type(v) is int and 0 <= v <= 4 else None
+            return v if type(v) is int and 0 <= v <= N_SLOT else None
         except (OSError, ValueError, AttributeError):
             return None                                 # chua co file / hong: chua ro
 
@@ -258,7 +259,7 @@ class RealGate(QtCore.QObject):
         title, ps = 'Reset lỗi PLC', self.win.pulse
         sp_, jp = getattr(ps, 'spinp', None), getattr(ps, 'jogp', None)
         why = ('Đang có tiến trình chạy: kết thúc hoặc DỪNG trước.' if proc_console.any_busy() else
-               'Đang test spindle THẬT: bấm DỪNG ở VẬN HÀNH › Spindle trước.' if sp_ is not None and sp_.real_active() else
+               'Đang test spindle THẬT: bấm DỪNG ở VẬN HÀNH › JOG + Spindle trước.' if sp_ is not None and sp_.real_active() else
                'JOG đang chạy.' if jp is not None and jp._busy() else '')
         if why:
             QM.warning(parent, title, why)
@@ -458,7 +459,7 @@ class RealBar(QtWidgets.QFrame):
         self.cb_held = QtWidgets.QComboBox()
         self.cb_held.addItem('? chưa rõ', None)
         self.cb_held.addItem('Trống', 0)
-        for k in range(1, 5):
+        for k in range(1, N_SLOT + 1):
             self.cb_held.addItem(f'G{k}', k)
         self.cb_held.setToolTip('Mũi đang gắn trên spindle THẬT, dùng chung cho Calibration / Thay khoan / Khoan (sai mũi = sai độ cao khoan).\n'
                                 'Tự cập nhật khi chạy thật xong; chạy lỗi / dừng giữa chừng -> "chưa rõ": nhìn spindle rồi chọn lại.')

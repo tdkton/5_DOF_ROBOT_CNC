@@ -348,7 +348,7 @@ class PulseSim(QtCore.QObject):
             self.b_live.blockSignals(True)
             self.b_live.setChecked(False)
             self.b_live.blockSignals(False)
-            self.lbl_live.setText('Đang chạy test spindle THẬT (giữ kết nối MC): bấm ■ DỪNG ở tab Spindle rồi mới theo dõi PLC.')
+            self.lbl_live.setText('Đang chạy test spindle THẬT (giữ kết nối MC): bấm ■ DỪNG ở tab JOG + Spindle rồi mới theo dõi PLC.')
             return
         from gui import proc_console
         if proc_console.real_busy():                                   # CLI that (calib / thay mui) dang giu ket noi MC

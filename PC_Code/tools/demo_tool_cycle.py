@@ -31,7 +31,7 @@ def ang_err(sp_fake, off, upr=d.SP_UPR):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument('--slot', type=int, default=1, help='lo ga 1..4')
+    ap.add_argument('--slot', type=int, default=1, choices=(1, 2, 3), help='lo ga 1..3')
     ap.add_argument('--dia', type=float, default=None, help='duong kinh mui khoan (mm) -> toc do quay + feed theo config.yaml; mac dinh = mui cua ga --slot')
     ap.add_argument('--holes', action='append', metavar='X,Y')
     ap.add_argument('--ztop', type=float, default=100.0, help='mat phoi (mm) = [work_area] fixture_height_mm')

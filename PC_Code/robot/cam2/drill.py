@@ -1,4 +1,4 @@
-"""Diem khoan chon tren anh camera 2: mui (icon -> G1..G4), do sau, thong so cat theo vat lieu, file job cho tools/drill_run.py.
+"""Diem khoan chon tren anh camera 2: mui (icon -> G1..G3), do sau, thong so cat theo vat lieu, file job cho tools/drill_run.py.
 
 Quy uoc z (mm robot, mat ban = 0):
   z_top    = mat phoi = plate_z (mat ga, mac dinh 103) + do day phoi (theo vat lieu, drill_materials.yaml: van ep / PVC foam 20 -> 123, con lai 15 -> 118)
@@ -13,16 +13,17 @@ from pathlib import Path
 
 import numpy as np
 
+from ..config import N_SLOT
 from .config import PLATE_Z_CAD, load_drill
 
-ICONS = ('circle', 'square', 'triangle', 'star')
-ICON_VI = dict(circle='tròn', square='vuông', triangle='tam giác', star='sao')
+ICONS = ('circle', 'square', 'triangle')
+ICON_VI = dict(circle='tròn', square='vuông', triangle='tam giác')
 CLAMP_GAP_MIN = 10.0        # mm, mat kep phai con cach mat phoi it nhat chung nay khi khoan het sau
 
 
 @dataclass
 class DrillPoint:
-    slot: int                 # 1..4
+    slot: int                 # 1..N_SLOT
     x: float                  # mm robot (da trim)
     y: float
     depth: float = 8.0
@@ -38,7 +39,7 @@ class Job:
     plate_z: float = PLATE_Z_CAD
     thickness: float = 15.0   # do day phoi cua Job.material
     points: list = field(default_factory=list)
-    held: int = 0             # mui dang gan luc bat dau: 0 = trong, 1..4
+    held: int = 0             # mui dang gan luc bat dau: 0 = trong, 1..N_SLOT
     keep_tool: bool = False   # True: khoan xong giu mui tren spindle (khong tra ve ga)
     camera: str = ''          # 'calib' / 'sim': mo hinh camera da dung de tinh x y
 
@@ -84,6 +85,9 @@ class Job:
     def load(cls, path):
         d = json.loads(Path(path).read_text(encoding='utf-8'))
         pts = [DrillPoint(**p) for p in d.pop('points', [])]
+        bad = sorted({p.slot for p in pts if not 1 <= p.slot <= N_SLOT} | ({d.get('held', 0)} - set(range(N_SLOT + 1))))
+        if bad:
+            raise ValueError(f'job dung ga {", ".join(f"G{b}" for b in bad)}: chi con G1..G{N_SLOT} (G4 da bo 2026-12-28). Sua hoac tao lai job')
         return cls(points=pts, **d)
 
 
@@ -133,13 +137,13 @@ def check_job(job, table=None, region=True):
             r['problems'].append('ngoai vung khoan (cach bien < 5 mm)')
         rows.append(r)
         probs += [f'diem {i} (G{p.slot}): {s}' for s in r['problems']]
-    if job.held not in (0, 1, 2, 3, 4):
-        probs.append(f'held = {job.held} (phai 0..4)')
+    if job.held not in range(N_SLOT + 1):
+        probs.append(f'held = {job.held} (phai 0..{N_SLOT})')
     return rows, probs
 
 
 def groups(job):
-    """Thu tu khoan: theo mui G1 -> G4 (it lan thay mui nhat), giu thu tu chon trong moi nhom; mui dang gan khoan truoc."""
+    """Thu tu khoan: theo mui G1 -> G3 (it lan thay mui nhat), giu thu tu chon trong moi nhom; mui dang gan khoan truoc."""
     slots = sorted({p.slot for p in job.points})
     if job.held in slots:
         slots.remove(job.held)

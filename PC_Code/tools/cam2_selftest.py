@@ -165,15 +165,15 @@ def t_material(rng):
 
 def t_drill():
     t = load_drill()
-    j = dr.Job(material='pvc_foam', points=[dr.DrillPoint(4, 0, 400, 12), dr.DrillPoint(1, 50, 400, 13), dr.DrillPoint(2, 0, 200, 8)])
+    j = dr.Job(material='pvc_foam', points=[dr.DrillPoint(3, 0, 400, 12), dr.DrillPoint(1, 50, 400, 13), dr.DrillPoint(2, 0, 200, 8)])
     rows, probs = dr.check_job(j, t)
-    b4 = t.bit(4)                                               # so ky vong lay tu bang (2026-12-24: khong ghi cung 745 / 55 nua)
-    ok = (not rows[0]['problems'] and rows[0]['rpm'] == t.materials['pvc_foam'].rpm[b4.diameter_mm]
-          and abs(rows[0]['eef_bottom'] - (118 - 12 + b4.protrusion_mm)) < 1e-9
+    b3 = t.bit(3)                                               # so ky vong lay tu bang (2026-12-24: khong ghi cung 745 / 55 nua)
+    ok = (not rows[0]['problems'] and rows[0]['rpm'] == t.materials['pvc_foam'].rpm[b3.diameter_mm]
+          and abs(rows[0]['eef_bottom'] - (118 - 12 + b3.protrusion_mm)) < 1e-9
           and any('do sau' in s for s in rows[1]['problems']) and any('vung khoan' in s for s in rows[2]['problems'])
           and max(r['rpm'] for m in t.materials.values() for r in [dict(rpm=v) for v in m.rpm.values()]) <= t.max_rpm)
-    check('thong so khoan (G4 sau 12 / G1 sau 13 / ngoai vung)', ok,
-          f'G4: n {rows[0]["rpm"]:.0f}, F {rows[0]["feed_mm_min"]:g} mm/ph, day z {rows[0]["z_bottom"]:g}, EEF z {rows[0]["eef_bottom"]:g}, '
+    check('thong so khoan (G3 sau 12 / G1 sau 13 / ngoai vung)', ok,
+          f'G3: n {rows[0]["rpm"]:.0f}, F {rows[0]["feed_mm_min"]:g} mm/ph, day z {rows[0]["z_bottom"]:g}, EEF z {rows[0]["eef_bottom"]:g}, '
           f'khe kep {rows[0]["clamp_gap"]:g} mm; loi bat duoc: {len(probs)}')
 
 

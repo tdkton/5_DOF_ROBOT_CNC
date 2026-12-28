@@ -1,4 +1,4 @@
-"""Quy dao toi tung lo thay dao (G1..G4) cua cum ga dao, ghep noi tiep duoc voi cac chuyen dong khac.
+"""Quy dao toi tung lo thay dao (G1..G3) cua cum ga dao, ghep noi tiep duoc voi cac chuyen dong khac.
 
 Moi lo co 2 diem tren cung 1 duong thang dung (X, Y cua mieng lo, xem tool_rack.py):
     cho (standby) : z_cho  = z mat ga + h_cho   -> DIEM NOI chung moi chuyen dong ra / vao ga
@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import tool_rack
+from .config import N_SLOT
 from .planner import Move
 
 LIFT_MARGIN = 15.0          # mm, dau mui phai cao hon mieng lo ga it nhat chung nay truoc khi di ngang
@@ -34,11 +35,11 @@ def clear_height(k):
 
 
 def standby_insert(rc, cc):
-    """-> (cho (4,3), cam (4,3)) toa do THUC mm."""
+    """-> (cho (N_SLOT,3), cam (N_SLOT,3)) toa do THUC mm."""
     m = tool_rack.hole_mouths(rc)
     top = m[:, 2]
     cho, cam = m.copy(), m.copy()
-    cho[:, 2] = top + np.array([max(cc.h_cho, clear_height(k)) for k in range(4)])     # mui dai: cho cao hon (2026-12-26)
+    cho[:, 2] = top + np.array([max(cc.h_cho, clear_height(k)) for k in range(N_SLOT)])     # mui dai: cho cao hon (2026-12-26)
     cam[:, 2] = top + cc.gap
     return cho, cam
 
@@ -57,7 +58,7 @@ def rack_clearance(rc, p, cc):
 
 
 def enter_hole(planner, q0, k, rc=None, cc=None, name=None, line=False):
-    """Chuyen dong vao lo k (0..3 = G1..G4) tu goc khop q0 (rad): toi diem cho, thang xuong cam, dwell, thang len cho.
+    """Chuyen dong vao lo k (0..2 = G1..G3) tu goc khop q0 (rad): toi diem cho, thang xuong cam, dwell, thang len cho.
     line=False: toi diem cho bang PTP (nhanh); line=True: bang DUONG THANG Descartes (mui di thang, cham hon ~2 lan).
     -> (moves, q_cuoi). Khong nem loi: van de nam trong move.problems."""
     rc, cc = rc or tool_rack.load_cfg(), cc or ChangeCfg()

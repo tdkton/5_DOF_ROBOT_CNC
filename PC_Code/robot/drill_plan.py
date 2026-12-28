@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .config import N_SLOT
 from . import tool_change as tc
 from . import tool_rack
 from . import trajectory as tj
@@ -174,7 +175,7 @@ def plan_job(job, pose, planner, held0=-1, collision=None, diameters=None, rc=No
 
     moves, events, order, tchanges = [], [], [], 0
     q = start_q.copy()
-    held, occ = held0, {0, 1, 2, 3} - ({held0} if held0 >= 0 else set())
+    held, occ = held0, set(range(N_SLOT)) - ({held0} if held0 >= 0 else set())
     e_held, e_occ = held, set(occ)
     hits = {}
 
@@ -268,10 +269,10 @@ def _z_top():
 
 
 def tool_protrusions(diameters=None):
-    """-> tuple 4 protrusion_mm (G1..G4) tu drill_materials.yaml; loi neu duong kinh lech [drill_set] / `diameters`."""
-    out = tuple(vt.tool_bit(k).protrusion_mm for k in range(4))
+    """-> tuple protrusion_mm (G1..G3) tu drill_materials.yaml; loi neu duong kinh lech [drill_set] / `diameters`."""
+    out = tuple(vt.tool_bit(k).protrusion_mm for k in range(N_SLOT))
     if diameters is not None:
-        for k in range(4):
+        for k in range(N_SLOT):
             if abs(vt.tool_bit(k).diameter_mm - float(diameters[k])) > 1e-6:
                 raise ValueError(f'G{k + 1}: bo mui khoan {tuple(diameters)} lech drill_materials.yaml ({vt.tool_bit(k).diameter_mm:g} mm)')
     return out

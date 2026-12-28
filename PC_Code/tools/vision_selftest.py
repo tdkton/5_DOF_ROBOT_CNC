@@ -32,9 +32,9 @@ def cam1():
                         ('do phan giai thap 640 px', replace(sc.load_image_cfg(), width=640))):
         V = vt.ToolVision(icfg=icfg)
         errs, wrong, n = [], 0, 0
-        for k in range(4):
-            for held in (-1, 0, 1, 2, 3):
-                occ = {0, 1, 2, 3} - ({held} if held >= 0 else set())
+        for k in range(3):
+            for held in (-1, 0, 1, 2):
+                occ = {0, 1, 2} - ({held} if held >= 0 else set())
                 o = V.observe(cho[k], mouths, held, occ)
                 n += 1
                 wrong += (o.seen_held != held) or (o.seen_occ != occ)

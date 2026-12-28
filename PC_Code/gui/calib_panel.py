@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
+from robot.config import N_SLOT
 
 from gui.point_calib_panel import TAG, apply_result, fill_points, plan_points, points_table
 from gui.proc_console import ProcConsole, free_plc_for_cli, plc_blocked
@@ -85,7 +86,7 @@ class CalibPanel(QtCore.QObject):
         g = QtWidgets.QGroupBox('Chọn lỗ gá và quy trình (nạp / nhả mũi THẬT, có xoay ren ở W3)')
         f = QtWidgets.QGridLayout(g)
         self.sp_slot = QtWidgets.QSpinBox()
-        self.sp_slot.setRange(1, 4)
+        self.sp_slot.setRange(1, N_SLOT)
         self.sp_slot.setValue(2)
         self.sp_slot.setPrefix('G')
         self.cb_traj = QtWidgets.QComboBox()

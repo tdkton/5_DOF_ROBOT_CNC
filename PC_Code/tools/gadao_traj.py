@@ -1,4 +1,4 @@
-"""Quy dao toi 4 lo thay dao G1..G4: chon thu tu toi uu, kiem tra, in chuoi --seq cho plc_link/ptp_list.py (GIA LAP, khong noi PLC).
+"""Quy dao toi 3 lo thay dao G1..G3: chon thu tu toi uu, kiem tra, in chuoi --seq cho plc_link/ptp_list.py (GIA LAP, khong noi PLC).
 
     python tools\\gadao_traj.py                       # mac dinh override 0.35, h_cho 79,5 (z cho 200), gap 20
     python tools\\gadao_traj.py --h-cho 79.5 --gap 15 --order 4,3,2,1
@@ -33,24 +33,24 @@ def main():
     cho, cam = tc.standby_insert(rc, cc)
     print(f'ga: tam ({rc.cx:g}, {rc.cy:g}), quay {rc.rot_deg:g} do | h_cho {cc.h_cho:g}, gap {cc.gap:g} mm tren mat ga '
           f'| override {a.override:g}')
-    for k in range(4):
+    for k in range(3):
         print(f'  G{k + 1}: cho ({cho[k][0]:.2f}, {cho[k][1]:.2f}, {cho[k][2]:.1f})  cam z = {cam[k][2]:.1f}')
 
     home = np.zeros(4)
     q_cho = []
-    for k in range(4):                                                   # tu the o diem cho (nghiem gan home nhat)
+    for k in range(3):                                                   # tu the o diem cho (nghiem gan home nhat)
         q = tj.ik_solver(cfg, planner.robot, home)(cho[k], pl.PITCH)
         if q is None:
             sys.exit(f'G{k + 1}: IK khong toi duoc diem cho')
         q_cho.append(q)
 
-    # ma tran thoi gian PTP: nut 0 = home, 1..4 = cho G1..G4
+    # ma tran thoi gian PTP: nut 0 = home, 1..3 = cho G1..G3
     Q = [home] + q_cho
-    T = np.full((5, 5), np.inf)
+    T = np.full((4, 4), np.inf)
     worst = (np.inf, '')
     bad = []
-    for i in range(5):
-        for j in range(5):
+    for i in range(4):
+        for j in range(4):
             if i == j:
                 continue
             m = planner.line(Q[i], cho[j - 1], f'{i}->{j}') if (a.line and j) else planner.ptp_q(Q[i], Q[j], f'{i}->{j}')
@@ -61,9 +61,9 @@ def main():
             if c < worst[0]:
                 worst = (c, f'{i}->{j}')
     print('\nThoi gian PTP (s) giua cac diem cho (0 = home):')
-    print('      ' + ' '.join(f'{j:6d}' for j in range(5)))
-    for i in range(5):
-        print(f'{i:5d} ' + ' '.join(f'{T[i, j]:6.2f}' if i != j else '     -' for j in range(5)))
+    print('      ' + ' '.join(f'{j:6d}' for j in range(4)))
+    for i in range(4):
+        print(f'{i:5d} ' + ' '.join(f'{T[i, j]:6.2f}' if i != j else '     -' for j in range(4)))
     if bad:
         print('PTP co van de:', bad)
     print(f'khoang hep spindle - ga nho nhat tren cac PTP giua cac diem cho: {worst[0]:.1f} mm ({worst[1]})')
@@ -80,13 +80,13 @@ def main():
     if a.order:
         order = [int(x) - 1 for x in a.order.split(',')]
     else:
-        res = sorted((cost(o), o) for o in itertools.permutations(range(4)))
+        res = sorted((cost(o), o) for o in itertools.permutations(range(3)))
         print('\n5 thu tu tot nhat (chi tinh PTP; thoi gian cam nhu nhau):')
         for c, o in res[:5]:
             print(f'  {c:6.2f} s : ' + ' -> '.join(f'G{k + 1}' for k in o))
         print(f'  ... te nhat {res[-1][0]:.2f} s : ' + ' -> '.join(f'G{k + 1}' for k in res[-1][1]))
         order = list(res[0][1])
-        for mono in ((3, 2, 1, 0), (0, 1, 2, 3)):               # hoa nhau (<= 0,1 s): chon thu tu lien tiep cho gon
+        for mono in ((2, 1, 0), (0, 1, 2)):               # hoa nhau (<= 0,1 s): chon thu tu lien tiep cho gon
             if cost(mono) <= res[0][0] + 0.1:
                 order = list(mono)
                 break

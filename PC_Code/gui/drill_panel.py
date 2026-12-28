@@ -16,6 +16,7 @@ from qtpy import QtCore, QtGui, QtWidgets
 
 from gui.proc_console import ProcConsole, free_plc_for_cli, guard_step_box, plc_blocked
 from gui.tighten_info import TightenInfo
+from robot.config import N_SLOT
 from robot.cam2 import drill as dr
 from robot.cam2.config import CAM2_YAML, Trim, load_cam2, load_drill, save_trim
 from robot.cam2.model import CameraModel, load_model
@@ -28,7 +29,7 @@ OVR_MAX_GUI = 0.45      # 2026-12-28 nguoi van hanh yeu cau nang tran 0.35 -> 0.
 OVR_DEFAULT_GUI = 0.35
 MIME = 'application/x-thuanman-drillicon'
 COLORS = {1: '#1565c0', 2: '#2e7d32', 3: '#ef6c00', 4: '#ad1457'}
-ICON_BY_SLOT = {1: 'circle', 2: 'square', 3: 'triangle', 4: 'star'}
+ICON_BY_SLOT = {1: 'circle', 2: 'square', 3: 'triangle'}
 
 
 # ------------------------------------------------------------------ ve icon ----
@@ -599,7 +600,7 @@ class DrillPanel(QtCore.QObject):
         self.con = ProcConsole(self.win, self.log, ROOT)
         self.con.state.connect(self._on_state)
         self.con.line.connect(self._on_line)
-        self.tq_info = TightenInfo(self.con, lambda: (sorted({i.slot for i in self.items}) or [1, 2, 3, 4], []), self.sim)
+        self.tq_info = TightenInfo(self.con, lambda: (sorted({i.slot for i in self.items}) or list(range(1, N_SLOT + 1)), []), self.sim)
         rv.insertWidget(rv.indexOf(run), self.tq_info)                # ngay tren hang nut chay
         sc = QtWidgets.QScrollArea()                     # nua phai cuon rieng: khong ep be rong, keo thanh chia duoc het
         sc.setWidgetResizable(True)
@@ -1522,7 +1523,7 @@ class DrillPanel(QtCore.QObject):
             held = f'Spindle đang gắn G{j.held}' if j.held else 'Đầu kẹp spindle TRỐNG'
             title = f'Khoan THẬT {len(j.points)} lỗ'
             if not self.win.gate.before_start(title, [
-                    'Robot đang ở HOME (các khớp về 0)', held + '; các lỗ gá còn lại chứa đúng mũi G1..G4',
+                    'Robot đang ở HOME (các khớp về 0)', held + '; các lỗ gá còn lại chứa đúng mũi G1..G3',
                     f'Phôi {" + ".join(self.table_d.materials[m].name for m in j.mats())} (dày {j.thick_text()}) đã kẹp chặt, KHÔNG xê dịch sau khi chụp ảnh',
                     'Đã chạm thử 1 điểm để đối chiếu X, Y, z (d_tool + độ nhô mũi)',
                     'Có che chắn, kính bảo hộ',

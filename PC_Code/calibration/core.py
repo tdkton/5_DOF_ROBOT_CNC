@@ -29,6 +29,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import tool_cycle_run as tcr                                  # noqa: E402  (cung thu muc: make_fake, precheck, import path)
+from robot.config import N_SLOT  # noqa: E402
 from robot import jog as rjog, tool_cycle as tcy, yaml_cfg    # noqa: E402
 from robot import config as rconfig, planner as pl            # noqa: E402
 from robot.kinematics import Robot                            # noqa: E402
@@ -646,7 +647,7 @@ def make_approver(S, planner, cfg, a, tier, log=print):
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument('--slot', type=int, default=2, help='lo ga 1..4 (mac dinh 2)')
+    ap.add_argument('--slot', type=int, default=2, choices=range(1, N_SLOT + 1), help='lo ga 1..3 (mac dinh 2)')
     ap.add_argument('--mouth-z', type=float, default=None, help='do cao mieng lo THAT (mm); mac dinh config.yaml tool_change.mouth_z_mm (130)')
     ap.add_argument('--override', type=float, default=0.35)
     ap.add_argument('--preview', action='store_true', help='chi lap quy dao ke hoach + ghi cho tab XEM TRUOC cua GUI roi THOAT (khong noi PLC, khong chay)')

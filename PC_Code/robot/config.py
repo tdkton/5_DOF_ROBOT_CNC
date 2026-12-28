@@ -15,6 +15,7 @@ import numpy as np
 from .kinematics import N_JOINTS, Robot, wrap
 
 ROOT = Path(__file__).resolve().parents[1]
+N_SLOT = 3                 # so lo ga dao dang dung: G1..G3 (nguoi dung bo G4 2026-12-28). Khoi ga that van co 4 lo (tool_rack.HOLE_STEP_Y)
 CONFIG_FILE = ROOT / 'config.ini'
 REPORT_FILE = ROOT / 'assets' / 'cad_report.json'
 PARAM_KEYS = ('d1', 'a1', 'a2', 'd2', 'a3', 'd_tool')

@@ -29,6 +29,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 for _p in (REPO / 'PC_Code', REPO / 'PC_Code' / 'plc_link', REPO / 'Shared', REPO / 'PLC_Simulation'):
     sys.path.insert(0, str(_p))
+from robot.config import N_SLOT  # noqa: E402
 from robot import config as rconfig, planner as pl, tool_cycle as tcy, vision_tool, yaml_cfg   # noqa: E402
 from robot.tool_change import LIFT_MARGIN                                       # noqa: E402
 from robot.run_check import RunCheck                                             # noqa: E402  (kiem va cham chung, F2)
@@ -76,7 +77,7 @@ def collide(planner, cfg_y, steps, held_at, z_top=None, drill_xy=()):
 def check_tips(planner, steps, held_at, y, ztop=None):
     """Moi PTP khi dang gan mui: dau mui >= mieng ga + TIP_MARGIN khi o tren ga, >= mat phoi + TIP_MARGIN khi co khoan. -> [loi]."""
     rc_, out = tcy.rack_cfg(y), []
-    top = max(tcy.hole_points(k, None, y)['top'] for k in range(4))
+    top = max(tcy.hole_points(k, None, y)['top'] for k in range(N_SLOT))
     for s, h in zip(steps, held_at):
         if not h or s.kind != 'move' or s.move is None or s.move.tr is None or 'PTP' not in s.move.name:
             continue
@@ -409,8 +410,8 @@ def report_failure(out, log=print):
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument('--mode', choices=MODES, default='load')
-    ap.add_argument('--slot', type=int, default=1, help='lo ga 1..4 (nap: lo chua mui can lay; unload: lo tra mui ve)')
-    ap.add_argument('--from-slot', type=int, default=None, help='swap: lo tra mui dang gan ve')
+    ap.add_argument('--slot', type=int, default=1, choices=range(1, N_SLOT + 1), help='lo ga 1..3 (nap: lo chua mui can lay; unload: lo tra mui ve)')
+    ap.add_argument('--from-slot', type=int, default=None, choices=range(1, N_SLOT + 1), help='swap: lo tra mui dang gan ve')
     ap.add_argument('--drill', action='store_true', help="khoan sau khi nap (cong protrusion_mm cua mui theo drill_materials.yaml)")
     ap.add_argument('--holes', action='append', metavar='X,Y')
     ap.add_argument('--dia', type=float, default=None, help='mac dinh = duong kinh mui cua ga --slot (drill_materials.yaml); khac -> loi')
