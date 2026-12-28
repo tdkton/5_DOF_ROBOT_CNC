@@ -112,6 +112,7 @@ class Bit:
     diameter_mm: float
     icon: str
     protrusion_mm: float
+    length_mm: float = 0.0         # chieu dai tong (tra cuu; 0 = khong khai bao)
 
 
 @dataclass
@@ -120,6 +121,7 @@ class Material:
     name: str
     feed_mm_min: float
     rpm: dict                      # {duong kinh: v/ph}
+    thickness: float = 15.0        # do day phoi (mm): thickness_mm rieng, khong co thi stock_thickness_mm
 
 
 @dataclass
@@ -131,6 +133,11 @@ class DrillTable:
     min_floor: float
     bits: list
     materials: dict
+
+    def thick(self, mat):
+        """Do day phoi (mm) cua vat lieu; khong ro -> mac dinh."""
+        m = self.materials.get(mat)
+        return m.thickness if m else self.thickness
 
     def bit(self, slot):
         for b in self.bits:
@@ -148,12 +155,13 @@ class DrillTable:
 def load_drill(path=DRILL_YAML):
     y = _read(path)
     d0, d1 = (y.get('depth_mm') or [5.0, 12.0])[:2]
-    bits = [Bit(int(b['slot']), float(b['diameter_mm']), str(b['icon']), float(b['protrusion_mm'])) for b in y.get('bits', [])]
+    bits = [Bit(int(b['slot']), float(b['diameter_mm']), str(b['icon']), float(b['protrusion_mm']), float(b.get('length_mm') or 0.0)) for b in y.get('bits', [])]
     bits.sort(key=lambda b: b.slot)
-    mats = {}
+    mats, th = {}, float(y.get('stock_thickness_mm', 15.0))
     for k, m in (y.get('materials') or {}).items():
-        mats[k] = Material(k, str(m.get('name', k)), float(m['feed_mm_min']), {float(a): float(b) for a, b in m['rpm'].items()})
-    return DrillTable(float(y.get('max_drill_rpm', 1400)), float(d0), float(d1), float(y.get('stock_thickness_mm', 15.0)),
+        mats[k] = Material(k, str(m.get('name', k)), float(m['feed_mm_min']), {float(a): float(b) for a, b in m['rpm'].items()},
+                           float(m.get('thickness_mm') or th))
+    return DrillTable(float(y.get('max_drill_rpm', 1400)), float(d0), float(d1), th,
                       float(y.get('min_floor_mm', 2.0)), bits, mats)
 
 

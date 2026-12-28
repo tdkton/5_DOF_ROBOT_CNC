@@ -568,7 +568,7 @@ def st_out():
 
 
 def st_spindle():
-    b = StBlk("08_P_SPINDLE", "spindle: servo MR-J3-10B qua QD75MH4 (U02): quay JOG, dung, CAN GOC (INC chi chieu thuan), xoay N vong, khoa lien dong cum ga")
+    b = StBlk("08_P_SPINDLE", "spindle: servo MR-J3-10B qua QD75MH4 (U02): quay JOG, dung, CAN GOC (INC chi chieu thuan), xoay N vong, siet ren theo torque, khoa lien dong cum ga")
     SP, BF = d.sp_sig(), d.sp_buf()
     G2 = d.spG
     UPR = d.SP_UPR
@@ -600,11 +600,16 @@ def st_spindle():
     ALIGNED, RSTP, TMO, BPREV = M(d.M_SP_ALIGNED), M(d.M_SP_RSTPEND), M(d.M_SP_TMO), M(d.M_SP_BUSYPREV)
     NEEDAL = M(d.M_SP_NEEDAL)
     C = {k: M(m) for k, m in zip(("RUN_F", "RUN_R", "STOP", "ALIGN", "TURNS", "RESET"), range(d.M_SP_CRF, d.M_SP_CRS + 1))}
+    C["TIGHTEN"] = M(d.M_SP_CTI)
+    TLIMB, INPOS = M(d.M_SP_TLIMB), M(d.M_SP_INPOS)
+    PH, CNT, TRES, TQ, PEAK, DRP, TT, TREAL = (f"D{x}" for x in (d.SP_D_TPH, d.SP_D_TCNT, d.SP_D_TRES, d.SP_D_TQ, d.SP_D_TPEAK, d.SP_D_TDROOP, d.SP_D_TTMP, d.SP_D_TREAL))
+    TLIM, THOLD, TRLX, CD101 = f"D{d.SP_D_TLIM}", f"D{d.SP_D_THOLD}", f"D{d.SP_D_TRELAX}", G2(BF['cd101_torque'])
     a0 = d.data_addr(1, d.SP_DATA_NO)
     ident = d.identifier(d.CTRL_INC1, d.PAT_END, acc=0, dec=0)
     b.c("Truc spindle = Axis 1 cua QD75MH4 (U02). KHONG phai khop robot. Don vi lenh: 1 vong = %d don vi (Pr.2/Pr.3 phai dat de dung nhu vay)" % UPR)
     b.c("D500 lenh, D501 so thu tu (PC ghi CUNG MOT lenh MC), D502 ack, D503 ket qua, D504 ly do tu choi, D505 trang thai, D506 sai so can, D507 goc")
-    b.c("Lenh: 1 RUN_F (JOG thuan) 2 RUN_R (JOG nguoc) 3 STOP 4 ALIGN (ve goc luc giac, chi chieu thuan) 5 TURNS (xoay D512 don vi, boi nguyen cua 1 vong) 6 RESET")
+    b.c("Lenh: 1 RUN_F (JOG thuan) 2 RUN_R (JOG nguoc) 3 STOP 4 ALIGN (ve goc luc giac, chi chieu thuan) 5 TURNS (xoay D512 don vi, boi nguyen cua 1 vong) 6 RESET 7 TIGHTEN (siet ren thuan toi khi cham gioi han torque D%d %%, toi da D512 don vi)" % d.SP_D_TLIM)
+    b.s(f"D{d.SP_D_VER} := {d.SP_VER};    (* phien ban chuong trinh: PC kiem truoc khi dung lenh 7 *)")
     b.c("Goc = Md.20 (32 bit = word cao, word thap) rut gon mod %d bang phep 16 bit tu CA HAI word (D%d, D%d la bien tam). %d khong phai luy thua 2: 2^32 mod %d = %d nen khi Md.20 TRAN 32 bit goc nhay %d don vi (phat hien duoc sau TURNS: trang thai 9; khi JOG thi KHONG phat hien - xem docs/27 muc 1A.4)" % (UPR, d.SP_D_HM, d.SP_D_LM, UPR, UPR, 2 ** 32 % UPR, 2 ** 32 % UPR))
     b.s(f"IF SM402 THEN D{d.SP_D_ACK} := D{d.SP_D_SEQ}; END_IF;\n")
     b.c("Chep Md.26 (trang thai hoat dong truc: 21 = Servo OFF) sang D%d cho PC doc" % d.SP_D_SVST)
@@ -652,6 +657,11 @@ def st_spindle():
         (6, pos_ok, "toc do dinh vi <= 0"),
         (10, f"((D{d.SP_D_DIST} = 0) AND (D{d.SP_D_DIST + 1} = 0)) OR ({TMP} <> 0)", "quang duong 0 hoac khong phai boi nguyen vong"),
         (9, f"{d.D_STATUS} = 2", "robot dang chay"), (11, f"({ST} = 1) OR ({ST} = 2)", "dang quay: STOP truoc"), (8, moving, "dang xoay / can")]))
+    b.s(sp_chain("TIGHTEN", base + [
+        (6, pos_ok, "toc do dinh vi <= 0"),
+        (10, f"(D{d.SP_D_DIST + 1} < 0) OR ((D{d.SP_D_DIST} = 0) AND (D{d.SP_D_DIST + 1} = 0))", "quang duong toi da phai > 0 (chi siet chieu thuan)"),
+        (16, f"({TLIM} < 1) OR ({TLIM} > {d.SP_TLIM_MAX}) OR ({THOLD} < 1) OR ({THOLD} > 5) OR ({TRLX} < 0) OR ({TRLX} > {UPR // 12})", "gioi han torque / thoi gian giu / goc noi khong hop le"),
+        (9, f"{d.D_STATUS} = 2", "robot dang chay"), (11, f"({ST} = 1) OR ({ST} = 2)", "dang quay: STOP truoc"), (8, moving, "dang xoay / can")]))
     b.s(f"{A} := {P} AND ({W} = 0);")
     b.s(f"IF {A} THEN D{d.SP_D_RES} := {d.RES_OK};\nELSIF {P} THEN D{d.SP_D_RES} := {d.RES_REJECT};    (* tu choi, ly do o D{d.SP_D_WHY} *)\nEND_IF;\n")
     b.c("RUN: JOG thuan (Y jog_f) / nguoc (Y jog_r), toc do Cd.17 = D510 (phai <= Pr.31). Doi toc do: STOP roi RUN lai (CHUA kiem Cd.17 co doi khi dang JOG)")
@@ -659,6 +669,10 @@ def st_spindle():
     b.s(f"IF ({ST} = 1) OR ({ST} = 2) THEN\n    {G2(BF['cd17_jog_speed'])} := {SPD};\n    {G2(BF['cd17_jog_speed'] + 1)} := D{d.SP_D_SPEED + 1};\nEND_IF;\n")
     b.c("Mat heartbeat PC (M103) khi dang quay JOG -> giam toc dung (PC treo thi mui khoan khong quay mai)")
     b.s(f"IF {HBL} AND (({ST} = 1) OR ({ST} = 2)) THEN {ST} := 3; END_IF;\n")
+    b.c("Cd.101 = 0 (dung Pr.17) cho moi lan chay thuong; chi TIGHTEN dat gioi han rieng. Dinh torque D%d tinh lai tu moi lan chay" % d.SP_D_TPEAK)
+    b.s(f"IF {A} AND ({C['RUN_F']} OR {C['RUN_R']} OR {C['ALIGN']} OR {C['TURNS']}) THEN {CD101} := 0; END_IF;\n"
+        f"IF {A} AND ({C['RUN_F']} OR {C['RUN_R']} OR {C['ALIGN']} OR {C['TURNS']} OR {C['TIGHTEN']}) THEN {PEAK} := 0; END_IF;")
+    b.s(f"{TQ} := {G2(BF['md104_current'])};\n{TT} := {TQ};\nIF {TT} < 0 THEN {TT} := 0 - {TT}; END_IF;\nIF {BUSY} AND ({TT} > {PEAK}) THEN {PEAK} := {TT}; END_IF;\n")
     b.c("Ghi positioning data No.%d (INC 1 truc, ket thuc) roi yeu cau start. Moi lan can goc / xoay deu qua day" % d.SP_DATA_NO)
     wr = (f"    {G2(a0 + d.OFF_IDENT)} := 16#{ident:04X};\n    {G2(a0 + d.OFF_SPEED)} := {PSP};\n    {G2(a0 + d.OFF_SPEED + 1)} := D{d.SP_D_POSSPD + 1};\n"
           "    %s := %s;\n    %s := %s;\n" )
@@ -670,6 +684,13 @@ def st_spindle():
     b.s(f"IF {C['TURNS']} AND {A} THEN\n"
         + wr % (G2(a0 + d.OFF_ADDR), DST, G2(a0 + d.OFF_ADDR + 1), f"D{d.SP_D_DIST + 1}")
         + f"    {G2(BF['cd3_start_no'])} := {d.SP_DATA_NO};\n    {REQ} := TRUE;\n    {TURNING} := TRUE;\n    {ST} := 4;\n    D{d.SP_D_TICK} := 0;\nEND_IF;\n")
+    b.c("TIGHTEN: INC thuan toi da D512..D513 voi torque gioi han D%d %%. M466 := 1 ngay khi nhan: goc cuoi la bat ky nen M463 phai = 0 cho toi khi PC kiem so vong, ghi D514 = goc moi roi ALIGN" % d.SP_D_TLIM)
+    b.s(f"IF {C['TIGHTEN']} AND {A} THEN\n"
+        + wr % (G2(a0 + d.OFF_ADDR), DST, G2(a0 + d.OFF_ADDR + 1), f"D{d.SP_D_DIST + 1}")
+        + f"    {CD101} := {TLIM};\n    {G2(BF['cd3_start_no'])} := {d.SP_DATA_NO};\n    {REQ} := TRUE;\n    {NEEDAL} := TRUE;\n"
+        f"    D{d.SP_D_TPOS0} := {G2(BF['md101_real'])};\n    D{d.SP_D_TPOS0 + 1} := {G2(BF['md101_real'] + 1)};\n"
+        f"    D{d.SP_D_TPOS1} := {G2(BF['md101_real'])};\n    D{d.SP_D_TPOS1 + 1} := {G2(BF['md101_real'] + 1)};\n"
+        f"    {TRES} := 0;\n    {CNT} := 0;\n    {PH} := 1;\n    {ST} := 4;\n    D{d.SP_D_TICK} := 0;\nEND_IF;\n")
     b.c("STOP: JOG tat (giam toc theo Pr), dang INC thi chot Y stop. Xong khi BUSY tat -> trang thai 0")
     b.s(f"IF {C['STOP']} AND {A} THEN\n    IF {ST} = 4 THEN {STOPL} := TRUE; END_IF;\n"
         f"    IF ({ST} = 1) OR ({ST} = 2) OR ({ST} = 4) THEN {ST} := 3; END_IF;\n    {ALIGNING} := FALSE;\n    {TURNING} := FALSE;\n    {REQ} := FALSE;\nEND_IF;")
@@ -678,15 +699,41 @@ def st_spindle():
     b.s(f"IF {C['ALIGN']} AND {A} AND {SVOK} AND ({ER} <= {TOL}) AND ({ER} >= -{TOL}) THEN {NEEDAL} := FALSE; END_IF;\n"
         f"IF ({ST} = 4) AND {BPREV} AND (NOT {BUSY}) AND (NOT {REQ}) AND {ALIGNING} AND {SVOK} AND ({ER} <= {TOL}) AND ({ER} >= -{TOL}) THEN {NEEDAL} := FALSE; END_IF;\n"
         f"IF NOT {SVOK} THEN {NEEDAL} := TRUE; END_IF;\n")
-    b.c("Hoan thanh can goc / xoay: BUSY roi xuong. Kiem lai goc: ngoai dung sai -> trang thai 9 (mat dong bo / truot)")
-    b.s(f"IF ({ST} = 4) AND {BPREV} AND (NOT {BUSY}) AND (NOT {REQ}) THEN\n    {ALIGNING} := FALSE;\n    {TURNING} := FALSE;\n"
+    b.c("Hoan thanh can goc / xoay: BUSY roi xuong. Kiem lai goc: ngoai dung sai -> trang thai 9 (mat dong bo / truot). Khong ap dung khi dang TIGHTEN (pha D%d khac 0)" % d.SP_D_TPH)
+    b.s(f"IF ({ST} = 4) AND ({PH} = 0) AND {BPREV} AND (NOT {BUSY}) AND (NOT {REQ}) THEN\n    {ALIGNING} := FALSE;\n    {TURNING} := FALSE;\n"
         f"    IF ({ER} > {TOL}) OR ({ER} < -{TOL}) THEN {ST} := 9; ELSE {ST} := 0; END_IF;\nEND_IF;\n")
+    b.c("TIGHTEN, moi lan quet chi doi 1 pha. Do lech = goc lenh D507 - goc that (Md.101), rut gon trong nua vong (dung ngay khi >= %d don vi nen khong bao gio qua nua vong)" % d.SP_TDROOP)
+    b.s(f"IF ({ST} = 4) AND ({PH} > 0) THEN")
+    b.s("\n".join("    " + ln for ln in mod_upr(G2(BF['md101_real'] + 1), G2(BF['md101_real']), TREAL).splitlines()))
+    b.s(f"    {DRP} := {AN} - {TREAL};\n    IF {DRP} > {UPR // 2} THEN {DRP} := {DRP} - {UPR}; END_IF;\n    IF {DRP} < -{UPR // 2} THEN {DRP} := {DRP} + {UPR}; END_IF;")
+    b.s("    (* Md.108 word 2 (G%d): b13 = torque limit, b12 = in-position; tach bit bang phep tru 16 bit, bo b15 / b14 truoc *)" % BF['md108_status'])
+    b.s(f"    {TT} := {G2(BF['md108_status'])};\n    IF {TT} < 0 THEN {TT} := {TT} + 32767; {TT} := {TT} + 1; END_IF;\n    IF {TT} >= 16384 THEN {TT} := {TT} - 16384; END_IF;\n"
+        f"    {TLIMB} := {TT} >= 8192;\n    IF {TT} >= 8192 THEN {TT} := {TT} - 8192; END_IF;\n    {INPOS} := {TT} >= 4096;")
+    SLOW = f"({G2(BF['md103_speed'])} < {d.SP_TSLOW}) AND ({G2(BF['md103_speed'])} > -{d.SP_TSLOW})"
+    b.s(f"    IF {PH} = 1 THEN    (* dang siet: cham = bit torque limit + truc dung, giu D{d.SP_D_THOLD} x 0,1 s; hoac lech qua lon *)\n"
+        f"        IF {TLIMB} AND {SLOW} THEN\n            IF {M(d.M_TICK)} THEN {CNT} := {CNT} + 1; END_IF;\n        ELSE\n            {CNT} := 0;\n        END_IF;\n"
+        f"        IF {BUSY} AND (NOT {REQ}) AND (({CNT} >= {THOLD}) OR ({DRP} >= {d.SP_TDROOP})) THEN\n            {STOPL} := TRUE;\n            {TRES} := 1;\n            {PH} := 2;\n"
+        f"        ELSIF {BPREV} AND (NOT {BUSY}) AND (NOT {REQ}) THEN\n            {TRES} := 2;\n            {CNT} := 0;\n            {PH} := 4;\n        END_IF;")
+    b.s(f"    ELSIF {PH} = 2 THEN    (* da dung: lui lenh = do lech + goc noi (het luc ep, khong lam long ren neu goc noi < do ro luc giac) *)\n"
+        f"        IF (NOT {BUSY}) AND (NOT {STOPL}) AND (NOT {SP['start_done']}) THEN\n"
+        f"            {REM} := 0 - {DRP} - {TRLX};\n            {CNT} := 0;\n            IF {REM} < 0 THEN\n"
+        + "\n".join("            " + ln.strip() for ln in (wr % (G2(a0 + d.OFF_ADDR), REM, G2(a0 + d.OFF_ADDR + 1), "-1")).splitlines())
+        + f"\n                {G2(BF['cd3_start_no'])} := {d.SP_DATA_NO};\n                {REQ} := TRUE;\n                {PH} := 3;\n            ELSE\n                {PH} := 4;\n            END_IF;\n        END_IF;")
+    b.s(f"    ELSIF {PH} = 3 THEN\n        IF {BPREV} AND (NOT {BUSY}) AND (NOT {REQ}) THEN {PH} := 4; END_IF;")
+    b.s(f"    ELSIF {PH} = 4 THEN    (* cho truc that bam kip (in-position, het lech, het cham torque) roi moi bao xong *)\n"
+        f"        IF {INPOS} AND (NOT {TLIMB}) AND ({DRP} <= {TOL}) AND ({DRP} >= -{TOL}) THEN\n            D{d.SP_D_TANG} := {AN};\n            {CD101} := 0;\n            {PH} := 0;\n            {ST} := 0;\n"
+        f"        ELSE\n            IF {M(d.M_TICK)} THEN {CNT} := {CNT} + 1; END_IF;\n            IF {CNT} >= {d.SP_TSETTLE} THEN\n"
+        f"                IF {TRES} = 2 THEN\n                    {TRES} := 1;    (* cham dung luc het quang duong *)\n                    {PH} := 2;\n"
+        f"                ELSE\n                    {TRES} := 3;\n                    {PH} := 0;\n                    {ST} := 9;\n                END_IF;\n            END_IF;\n        END_IF;\n    END_IF;")
+    b.s(f"    D{d.SP_D_TPOS1} := {G2(BF['md101_real'])};\n    D{d.SP_D_TPOS1 + 1} := {G2(BF['md101_real'] + 1)};\nEND_IF;\n")
     b.c("Qua thoi gian (D521 x 0,1 s), mat an toan, mat servo khi dang quay / can: dung ngay + trang thai 9 (can RESET)")
     b.s(f"IF ({ST} = 4) AND (D{d.SP_D_TIMEOUT} > 0) THEN\n    IF {M(d.M_TICK)} AND (D{d.SP_D_TICK} < 32000) THEN D{d.SP_D_TICK} := D{d.SP_D_TICK} + 1; END_IF;\nELSE\n    D{d.SP_D_TICK} := 0;\nEND_IF;")
     b.s(f"{TMO} := ({ST} = 4) AND (D{d.SP_D_TIMEOUT} > 0) AND (D{d.SP_D_TICK} >= D{d.SP_D_TIMEOUT});")
     b.s(f"IF ({TMO} OR (NOT {SAFE}) OR ((NOT {SVOK}) AND (({ST} = 1) OR ({ST} = 2) OR ({ST} = 4)))) AND ({ST} <> 0) AND ({ST} <> 9) THEN\n    {ST} := 9;\n    {STOPL} := TRUE;\n    {ALIGNING} := FALSE;\n    {TURNING} := FALSE;\n    {REQ} := FALSE;\nEND_IF;")
     b.s(f"IF {ERR} AND ({ST} <> 9) THEN {ST} := 9; {ALIGNING} := FALSE; {TURNING} := FALSE; END_IF;")
     b.s(f"IF {STOPL} AND (NOT {BUSY}) AND (NOT {C['STOP']}) THEN {STOPL} := FALSE; END_IF;\n")
+    b.c("STOP / loi / mat an toan / qua thoi gian khi dang TIGHTEN: bo pha, KHONG tu lui")
+    b.s(f"IF {ST} <> 4 THEN {PH} := 0; END_IF;\n")
     b.c("RESET: Cd.5 = 1 den khi X loi tat, roi trang thai 0")
     b.s(f"IF {C['RESET']} AND {A} THEN {RSTP} := TRUE; END_IF;")
     b.s(f"IF {RSTP} THEN\n    IF {ERR} THEN\n        {G2(BF['cd5_err_reset'])} := 1;\n    ELSE\n        {G2(BF['cd5_err_reset'])} := 0;\n        {ST} := 0;\n        {RSTP} := FALSE;\n    END_IF;\nEND_IF;\n")

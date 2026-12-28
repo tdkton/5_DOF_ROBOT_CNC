@@ -1324,15 +1324,34 @@ class Cam2CalibPanel(QtCore.QObject):
         if m is None or not self._need_img():
             return
         try:
-            dmax, per, miss = cal.drift_check(m, self.img, self.cc)
+            vec, miss, inf = cal.drift_vectors(m, self.img, self.cc)
         except ValueError as e:
             QtWidgets.QMessageBox.information(self.win, 'Trôi', str(e))
             return
-        ok = dmax <= self.cc.drift_max_mm
-        self.lbl_p5.setText(f'<b style="color:{GREEN if ok else RED}">{"OK – camera không xê dịch" if ok else "CAMERA BỊ XÊ DỊCH → làm lại bước 2–5"}</b>'
-                            f' (max {dmax:.2f} mm, ngưỡng {self.cc.drift_max_mm:g})<br>'
-                            + ' · '.join(f'id {k}: {d:.2f}' for k, d in sorted(per.items())) + (f'<br>không thấy: {miss}' if miss else ''))
-        self.say(f'Kiểm tra trôi: max {dmax:.2f} mm')
+        dmax = max((float(np.hypot(*d)) for d in vec.values()), default=float('nan'))
+        lim, few = self.cc.drift_max_mm, len(vec) < 2
+        ok = dmax <= lim and not few
+        if not vec:
+            head = 'KHÔNG THẤY marker cố định nào → không kiểm tra được'
+        elif inf['swap']:
+            head = 'MARKER DÁN NHẦM GÓC → số lệch bên dưới không phải do camera'
+        elif ok:
+            head = 'OK – trôi trong ngưỡng cho phép'
+        elif few and dmax <= lim:
+            head = 'CHỈ THẤY 1 marker → chưa đủ để kết luận'
+        elif inf['resid'] > lim:
+            head = 'CÁC MARKER LỆCH KHÔNG ĐỀU → có marker bị dán lại / bong; làm lại bước 2–5'
+        else:
+            head = 'CAMERA HOẶC GÁ BỊ XÊ DỊCH → làm lại bước 2–5'
+        rows = ''.join(f'<br>id {k}: dX {d[0]:+.2f} · dY {d[1]:+.2f} · tổng {np.hypot(*d):.2f} mm'
+                       + (f' (đang nằm ở góc của id {inf["swap"][k]})' if k in inf['swap'] else '') for k, d in sorted(vec.items()))
+        avg = ''
+        if vec and not inf['swap']:
+            avg = f'dX {inf["mean"][0]:+.2f} · dY {inf["mean"][1]:+.2f} mm' + (f' · xoay {inf["rot_deg"]:+.2f}°' if np.isfinite(inf['rot_deg']) else '')
+        self.lbl_p5.setText(f'<b style="color:{GREEN if ok else RED}">{head}</b>'
+                            f' (max {dmax:.2f} mm, ngưỡng {self.cc.drift_max_mm:g})' + (f'<br><b>Trung bình: {avg}</b>' if avg else '') + rows
+                            + (f'<br>không thấy: {miss}' if miss else '') + '<br><small>Trục robot; dấu = vị trí hiện tại trừ mốc.</small>')
+        self.say(f'Kiểm tra trôi: max {dmax:.2f} mm' + (f' ({avg})' if avg else '') + (' – marker dán nhầm góc' if inf['swap'] else ''))
 
     def _clicked(self, sx, sy):
         if self.stack.currentIndex() != 5 or self.img is None:

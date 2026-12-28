@@ -30,6 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 for _p in (REPO / 'PC_Code', REPO / 'PC_Code' / 'plc_link', REPO / 'Shared', REPO / 'PLC_Simulation'):
     sys.path.insert(0, str(_p))
 from robot import config as rconfig, planner as pl, tool_cycle as tcy, vision_tool, yaml_cfg   # noqa: E402
+from robot.tool_change import LIFT_MARGIN                                       # noqa: E402
 from robot.run_check import RunCheck                                             # noqa: E402  (kiem va cham chung, F2)
 from robot.kinematics import Robot                                               # noqa: E402
 import qd75_defs as d                                                            # noqa: E402
@@ -39,9 +40,9 @@ import robot_reset as rr                                                        
 import run_confirm as rc                                                         # noqa: E402  (cau hoi 'yes' dung chung)
 from fake_plc import FakeLink                                                    # noqa: E402
 from spindle_link import Spindle                                                 # noqa: E402
+from thread_store import ThreadStore                                             # noqa: E402
 
 MODES = ('load', 'unload', 'swap')
-LIFT_MARGIN = 15.0          # mm, dau mui phai cao hon mieng lo ga it nhat chung nay truoc khi di ngang
 TIP_MARGIN = 5.0            # mm, kiem tra: moi PTP khi dang gan mui, dau mui >= mat ga (hoac mat phoi) + chung nay
 
 
@@ -61,7 +62,7 @@ def cycle_held(cyc, kind, slot):
     held, out = (slot if kind == 'unload' else 0), []
     for s in cyc.steps:
         out.append(held)
-        if s.kind == 'spindle' and s.op == 'turns':
+        if tcy.is_thread(s):
             held = slot if kind == 'load' else 0
     return out, held
 
@@ -141,7 +142,7 @@ def build_plan(planner, cfg_y, mode, slot, from_slot=None, drill=None, until=Non
                             'khong tu ve home duoc, chon N khac (vd. sau buoc nha khoa .8)')
         cut = steps[until - 1]
         held = held_at[until - 1]
-        if cut.kind == 'spindle' and cut.op == 'turns':
+        if tcy.is_thread(cut):
             held = held_at[until] if until < len(held_at) else held
         steps, held_at = steps[:until], held_at[:until]
         q = q0
@@ -179,10 +180,12 @@ def make_fake(drive, p0):
     return fl, link
 
 
-def prepare_session(link, sp, p0, confirm=True):
-    """Dau phien: heartbeat, RESET robot, cau hinh spindle. confirm=True: gui CONFIRM (nguoi van hanh xac nhan robot o
+def prepare_session(link, sp, p0, confirm=True, load=False):
+    """Dau phien: heartbeat, RESET robot, cau hinh spindle. load=True: phien co nap mui (siet theo torque: PLC phai co lenh TIGHTEN). confirm=True: gui CONFIRM (nguoi van hanh xac nhan robot o
     goc p0; PLC gia luon True). confirm=False: KHONG gui CONFIRM, PLC phai SAN SANG (D325 = 3) sau RESET, khong thi dung.
     RESET khong xoa M104 (gen_plc: chi mat M100 moi xoa) nen xac nhan goc 1 lan moi lan cap dien la du."""
+    if load and sp.cfg.tool_change.by_torque:
+        sp.need_tighten()
     link.start()
     link.reset()
     if confirm:
@@ -428,7 +431,10 @@ def confirm_text(a, cfg_y, steps):
     lines = [f'CHE DO {a.mode.upper()}  lo G{a.slot}' + (f' (tra mui ve G{a.from_slot})' if a.mode == 'swap' else '')
              + f'  override {a.override:g}  {len(steps)} buoc' + (f'  (chi N = {a.until} buoc dau)' if a.until else '')
              + ('  --step' if a.step else ''),
-             f'config.yaml: approach {y.approach_mm:g} mm, ep {y.press_mm:g} mm, {y.revs:g} vong @ {y.rpm:g} v/ph, '
+             f'config.yaml: approach {y.approach_mm:g} mm, ep {y.press_mm:g} mm, xoay @ {y.rpm:g} v/ph: '
+             + ', '.join(f'{"NHA" if m == "unload" else "NAP"} G{g} {y.thread(g - 1)[2] if m == "unload" else y.load_turns[g - 1]:g} vong' + (f' (siet toi {y.tighten_torque_pct:g} % torque)' if m != "unload" and y.by_torque else '') for m, g in
+                         ([('unload', a.from_slot), ('load', a.slot)] if a.mode == 'swap' else [(a.mode, a.slot)])) +
+             f', '
              f'chuck_len_mm = {y.chuck_len_mm:g} (GIA DINH, da do chua?)',
              'Spindle SE QUAY THAT. ALIGN / TURNS chua tung chay tren may that. Tay canh nut dung khan, che chan, khong ai o gan ga.']
     if a.mode in ('load', 'swap'):
@@ -509,10 +515,10 @@ def main(argv=None):
         link.feed = pj.udp_feed()
         keys = KeyWatch(a.stdin_keys).start()
         link.cancel = keys.cancel
-        sp = Spindle(link, cfg_y)
+        sp = Spindle(link, cfg_y, ThreadStore(real=True))
         print('>>> DANG CHAY THAT. Go STOP + Enter hoac bam Esc de HUY (dung spindle + robot, KHONG tu ve home). E-stop that van la cach dung chinh.')
         try:
-            prepare_session(link, sp, p0, confirm=a.confirm_home)
+            prepare_session(link, sp, p0, confirm=a.confirm_home, load=any(s.op == 'tighten' for s in steps))
         except BaseException as e:                            # noqa: BLE001
             print(f'LOI luc chuan bi ({type(e).__name__}: {e}): chua chay buoc nao.')
             return 3

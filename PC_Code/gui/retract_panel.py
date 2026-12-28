@@ -1,6 +1,6 @@
 """Hop thoai "Rút an toàn" (F3, 2026-12-25): sau khi robot THAT dung giua chung (STOP / loi). 2 buoc, MOI buoc deu hoi yes ke ca khi
 tat "Xem trước": (1) rut thang doc truc spindle, (2) PTP ve HOME. Logic + kiem tra o tools/retract.py; GUI chi la ban phim.
-Khong gui RESET / CONFIRM, khong nha khoa D520."""
+Nut "Nhả khóa gá": chi ghi D520 = 0 (PLC dung khoa sau khi TURNS bi ngat), khong chay gi. Khong gui RESET / CONFIRM."""
 from pathlib import Path
 
 from qtpy import QtCore, QtWidgets
@@ -9,6 +9,7 @@ from gui.proc_console import ProcConsole, free_plc_for_cli, plc_blocked
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'tools' / 'retract.py'
+TITLES = {'check': 'Đọc trạng thái (rút an toàn)', 'unscrew': 'Nhả ren tại chỗ', 'unlock': 'Nhả khóa gá (D520 = 0)', 'lift': 'Rút thẳng ra', 'home': 'Rút: về HOME'}
 OVR = 0.2                               # rut cham; theo override chung neu thap hon
 
 
@@ -22,7 +23,9 @@ class RetractDialog(QtWidgets.QDialog):
         t = QtWidgets.QLabel('Dùng khi robot thật <b>dừng giữa chừng</b>. Trước tiên nhìn robot và biết chắc vì sao nó dừng. '
                              'Nếu <b>đã va chạm</b> thì không dùng, gỡ bằng tay.<br>'
                              'Mỗi bước đều hỏi yes. Có lỗi chốt, chưa SẴN SÀNG (D325 ≠ 3) hoặc cụm gá còn khóa (D520 = 1) thì '
-                             'chương trình từ chối, không ghi gì xuống PLC.')
+                             'chương trình từ chối rút.<br><b>Dừng lúc đang xoay ren</b> (D520 = 1): nhìn ren tận nơi, bấm "Nhả khóa gá", '
+                             'rồi mới làm bước 1, 2. Nút này không chạy robot, không nhả ren, không xóa lỗi.<br>'
+                             '<b>Siết theo torque báo lỗi</b>: bấm "Nhả ren tại chỗ" trước, rồi "Nhả khóa gá", rồi bước 1, 2.')
         t.setWordWrap(True)
         v.addWidget(t)
         self.lbl_held = QtWidgets.QLabel()
@@ -30,10 +33,14 @@ class RetractDialog(QtWidgets.QDialog):
         v.addWidget(self.lbl_held)
         h = QtWidgets.QHBoxLayout()
         self.btns = []
-        for text, step in (('Đọc trạng thái', 'check'), ('1. Rút thẳng ra…', 'lift'), ('2. Về HOME…', 'home')):
+        for text, step in (('Đọc trạng thái', 'check'), ('Nhả ren tại chỗ…', 'unscrew'), ('Nhả khóa gá (D520)…', 'unlock'), ('1. Rút thẳng ra…', 'lift'), ('2. Về HOME…', 'home')):
             b = QtWidgets.QPushButton(text)
             b.setAutoDefault(False)
             b.clicked.connect(lambda _=False, s=step: self.run(s))
+            if step == 'unscrew':
+                b.setToolTip('Chỉ dùng sau khi siết ren theo torque báo lỗi: robot đứng yên, spindle quay ngược để nhả mũi lại vào lỗ. Có hỏi xác nhận.')
+            if step == 'unlock':
+                b.setToolTip('Chỉ ghi D520 = 0 xuống PLC, có hỏi xác nhận. Từ chối khi robot hoặc spindle còn chạy.')
             h.addWidget(b)
             self.btns.append(b)
         self.b_stop = QtWidgets.QPushButton('■ STOP (Esc)')
@@ -73,7 +80,7 @@ class RetractDialog(QtWidgets.QDialog):
             a += ['--held', str(g.held)]
         dp = getattr(self.win, 'drillp', None)
         if dp is not None:
-            a += ['--ztop', f'{max(118.0, dp.sp_plate.value() + dp.sp_thick.value()):g}']
+            a += ['--ztop', f'{max(123.0, dp.sp_plate.value() + dp.sp_thick.value()):g}']
         return a
 
     def run(self, step):
@@ -87,9 +94,15 @@ class RetractDialog(QtWidgets.QDialog):
         if not ok:
             QtWidgets.QMessageBox.warning(self, 'Chưa chạy được', why)
             return
-        self.win.gate.task_lines = ['Đã nhìn robot: không va chạm, đường rút không vướng, không ai trong vùng robot']
+        self.con.no_preview = step in ('unlock', 'unscrew')
+        self.win.gate.task_lines = (
+            ['Đã nhìn tận nơi: robot và spindle đứng yên, không va chạm',
+             'Ren đã rời HẲN, hoặc đã ăn CHẮC (mũi sẽ đi lên cùng spindle); KHÔNG lệch ren, không ăn dở'] if step == 'unlock' else
+            ['Đã nhìn tận nơi: đầu kẹp đang ép trong lỗ gá, không lệch, robot đứng yên',
+             'Không ai chạm vào spindle; spindle sẽ quay NGƯỢC, robot không chạy'] if step == 'unscrew' else
+            ['Đã nhìn robot: không va chạm, đường rút không vướng, không ai trong vùng robot'])
         self.con.start(TOOL, self.args(step) + ['--real'], real=True,
-                       title={'check': 'Đọc trạng thái (rút an toàn)', 'lift': 'Rút thẳng ra', 'home': 'Rút: về HOME'}[step])
+                       title=TITLES[step])
 
     def reject(self):                                       # Esc trong hop thoai = DUNG, khong phai dong hop khi dang chay
         if self.con.running():

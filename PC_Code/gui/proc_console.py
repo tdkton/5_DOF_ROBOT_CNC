@@ -58,7 +58,19 @@ def free_plc_for_cli(win):
         ps.b_live.setChecked(False)
     if not ps.b_udp.isChecked():
         ps.b_udp.setChecked(True)                               # khung 3D theo xung CLI gui sang (UDP 127.0.0.1:5599)
+        ps.udp_auto = ps.b_udp.isChecked()                      # GUI tu bat -> tu tat khi tien trinh xong (_done)
     return True, ''
+
+
+def release_udp(win, auto_only=False):
+    """Tat 'Nhan tu ptp_list' khi khong con tien trinh THAT nao: cong UDP nay KHONG giu ket noi MC, nhung con bat thi Xac nhan goc /
+    Doc PLC / Reset / JOG that tuong ket noi dang ban. auto_only: chi tat neu do GUI tu bat."""
+    ps = getattr(win, 'pulse', None)
+    if ps is None or getattr(ps, 'b_udp', None) is None or real_busy():
+        return
+    if ps.b_udp.isChecked() and (getattr(ps, 'udp_auto', False) or not auto_only):
+        ps.b_udp.setChecked(False)
+    ps.udp_auto = False
 
 
 class ProcConsole(QtCore.QObject):
@@ -73,6 +85,7 @@ class ProcConsole(QtCore.QObject):
         self.title, self.pv_id = '', None
         self.n_ask, self.yes_sent, self.held_end = 0, False, None
         self.force_ask = False                                  # True: moi cau hoi deu phai bam yes (rut an toan)
+        self.no_preview = False                                 # True: buoc khong co quy dao (nha khoa D520)
         self.keep_held = False                                  # True: tien trinh khong doi mui -> khong dong toi o 'Mui dang gan'
         RUNNERS.append(self)
 
@@ -172,7 +185,7 @@ class ProcConsole(QtCore.QObject):
         # huy = 'KHONG' (khac dong trong: KeyLine cua calib bo qua dong trong; ask_yes coi moi thu khac 'yes' la huy)
         self.win.gate.request(self, title, pv_id, prompt, on_yes=self._yes,
                               on_cancel=lambda: self.send('KHONG', 'hủy: không chạy'),
-                              alive=self.running, checks=checks, force=self.force_ask)
+                              alive=self.running, checks=checks, force=self.force_ask, no_preview=self.no_preview)
 
     def _done(self, code, _status=None):
         if self._buf:
@@ -188,6 +201,7 @@ class ProcConsole(QtCore.QObject):
         self.win.gate.drop(self)
         if was_real:
             self.win.set_real_running(False, self.title)
+            release_udp(self.win, auto_only=True)
             lines = self.log.toPlainText().splitlines()[max(getattr(self, '_log0', 1) - 1, 0):]
             self.win.log_real_run(self.title, int(code), lines[-15:])
             if self.yes_sent and not self.keep_held:                                    # E6: chi tin dong 'MUI DANG GAN' script in; khong co -> chua ro
@@ -214,3 +228,15 @@ class ProcConsole(QtCore.QObject):
                 self.proc.waitForFinished(2000)
         except RuntimeError:
             pass
+
+
+def guard_step_box(cb, parent):
+    """O "Tung buoc" cua lenh chay THAT: mac dinh TAT (2026-12-28 yeu cau nguoi van hanh); bam bat -> hoi xac nhan, tu choi thi tat lai."""
+    cb.setChecked(False)
+
+    def ask(on):                                                  # clicked: chi khi nguoi bam, khong phai setChecked
+        if on and QtWidgets.QMessageBox.question(
+                parent, 'Bật chạy từng bước?', 'Robot sẽ dừng trước MỖI bước và chờ bấm "Bước tiếp".\nBật chế độ từng bước?',
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
+            cb.setChecked(False)
+    cb.clicked.connect(ask)

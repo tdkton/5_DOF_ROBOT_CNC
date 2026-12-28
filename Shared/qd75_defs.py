@@ -197,13 +197,15 @@ def spG(addr):
 def sp_buf():
     """Bo nho dem truc spindle (cung dia chi nhu truc 1 cua QD75D4, module khac)."""
     return dict(md20_pos=800, md23_err=806, md26_status=809, md108_servo=876, cd3_start_no=1500, cd5_err_reset=1502, cd17_jog_speed=1518,
-                cd100_servo_off=1551, data1=2000)
+                cd100_servo_off=1551, data1=2000,
+                # siet ren theo torque (so tay QD75MH IB(NA)-0300117-B, trang PDF 244 / 248 / 272; CHUA doc / ghi tren may):
+                md101_real=850, md103_speed=854, md104_current=856, md108_status=877, cd101_torque=1552)
 
 
 SP_DATA_NO = 1                        # positioning data No.1 (INC) dung cho can goc / xoay N vong
 SP_PERIODS = tuple(SP_UPR * k // 360 for k in (360, 180, 90, 45))   # chu ky can duoc phep = (10000, 5000, 2500, 1250); 60 do khong nguyen (10000 / 6) -> khong dung
 
-# ---- thiet bi PLC (D / M) cua chuong trinh 08_P_SPINDLE: khoi moi D500..D539, M450..M479, khong chong D100..D371 / D1000.. / M20..M311 ----
+# ---- thiet bi PLC (D / M) cua chuong trinh 08_P_SPINDLE: khoi moi D500..D559, M450..M479, khong chong D100..D371 / D1000.. / M20..M311 ----
 SP_D_CMD, SP_D_SEQ, SP_D_ACK, SP_D_RES, SP_D_WHY = 500, 501, 502, 503, 504      # PC ghi D500, D501 CUNG MOT lenh MC
 SP_D_STATE, SP_D_ERRU, SP_D_ANGLE = 505, 506, 507                                # trang thai, sai so can (don vi, co dau), goc hien tai (0..UPR-1)
 SP_D_SPEED, SP_D_DIST = 510, 512                                                 # toc do quay JOG (don vi/s, 32 bit D510..511), quang duong INC (don vi, 32 bit D512..513)
@@ -214,7 +216,21 @@ SP_D_SVST = 523                                                                 
 SP_D_TIMEOUT, SP_D_TICK = 521, 522                                              # thoi gian toi da 1 lan can / xoay (0,1 s; 0 = khong kiem tra), bo dem noi bo
 SP_D_LOOP, SP_D_TMP, SP_D_ANG0, SP_D_REM = 530, 531, 532, 533                   # bien noi bo: vong FOR, goc tho, goc mod chu ky, quang duong can
 SP_D_HM, SP_D_LM = 534, 535                                                     # bien noi bo: word cao / thap rut gon mod SP_UPR (rut gon 32 bit bang phep 16 bit)
-SP_CMD = dict(RUN_F=1, RUN_R=2, STOP=3, ALIGN=4, TURNS=5, RESET=6)
+# --- siet ren theo torque (lenh TIGHTEN = 7, 2026-12-27). D540..D542 PC ghi; D543..D559 PLC ghi ---
+SP_D_TLIM, SP_D_THOLD, SP_D_TRELAX = 540, 541, 542                               # gioi han torque (%, 1..100), giu bao lau moi tinh la cham (x 0,1 s), goc noi sau khi cham (don vi)
+SP_D_TPH, SP_D_TCNT, SP_D_TRES = 543, 544, 545                                   # pha (0 = khong siet), bo dem 0,1 s, ket qua (SP_TRES)
+SP_D_TQ, SP_D_TPEAK, SP_D_TDROOP = 546, 547, 548                                 # dong motor Md.104 (0,1 %), dinh |Md.104| cua lan chay gan nhat, do lech lenh - that (don vi, co dau, chi luc siet)
+SP_D_TTMP, SP_D_TANG = 549, 554                                                  # bien noi bo; goc lenh D507 luc siet xong (don vi)
+SP_D_TPOS0, SP_D_TPOS1 = 550, 552                                                # vi tri THAT Md.101 luc bat dau / luc xong (32 bit)
+SP_D_TREAL = 555                                                                 # goc that (Md.101 mod SP_UPR)
+SP_D_VER = 559                                                                   # phien ban chuong trinh spindle: >= 2 co lenh TIGHTEN (ban cu: 0)
+SP_VER = 2
+SP_TLIM_MAX = 100                                                                # % tran cung trong PLC: MR-J3 > 100 % o <= 30 v/ph lap lai co the hong driver (so tay trang 197)
+SP_TSLOW = 50                                                                    # 0,1 v/ph: |Md.103| nho hon = coi la dung
+SP_TDROOP = 1500                                                                 # don vi (54 do): lech lon the nay = ket, du chua thay bit torque limit
+SP_TSETTLE = 20                                                                  # x 0,1 s: cho het lech sau khi dung / lui
+SP_TRES = {0: "chua xong", 1: "da cham (siet chat)", 2: "het so vong toi da ma chua cham", 3: "khong xoa duoc do lech (con ket)"}
+SP_CMD = dict(RUN_F=1, RUN_R=2, STOP=3, ALIGN=4, TURNS=5, RESET=6, TIGHTEN=7)
 SP_MD26 = {-2: "cho tung buoc", -1: "loi", 0: "cho (standby)", 1: "dung", 3: "JOG", 8: "dieu khien vi tri", 20: "servo chua noi / mat nguon servo", 21: "Servo OFF"}   # Md.26 (so tay QD75MH, trich qua NotebookLM)
 SP_STATE = {0: "dung (ranh)", 1: "quay THUAN (JOG)", 2: "quay NGUOC (JOG)", 3: "dang giam toc / dung", 4: "dang can goc / xoay N vong", 9: "LOI (can RESET)"}
 SP_WHY = {0: "khong", 1: "mat an toan phan cung (M100 = 0)", 2: "dang co loi chot (M139)", 3: "mat heartbeat PC",
@@ -223,8 +239,10 @@ SP_WHY = {0: "khong", 1: "mat an toan phan cung (M100 = 0)", 2: "dang co loi cho
           10: "quang duong D512 bang 0 hoac khong phai boi nguyen cua 1 vong (%d)" % SP_UPR, 11: "spindle dang quay: STOP truoc",
           12: "ma lenh la", 13: "chu ky can D515 khong thuoc %s, hoac goc luc giac D514 ngoai [0, chu ky)" % (SP_PERIODS,),
           14: "dang o che do cum ga (D520 = 1): khong cho spindle quay tu do",
-          15: "servo chua ON (Md.26 = 21 hoac 20): cho Servo ON, kiem nguon mach chinh servo, LED servo, loi truc"}
+          15: "servo chua ON (Md.26 = 21 hoac 20): cho Servo ON, kiem nguon mach chinh servo, LED servo, loi truc",
+          16: "gioi han torque D540 ngoai 1..%d %%, hoac D541 / D542 khong hop le" % SP_TLIM_MAX}
 (M_SP_PEND, M_SP_ACC, M_SP_CRF, M_SP_CRR, M_SP_CST, M_SP_CAL, M_SP_CTU, M_SP_CRS) = range(450, 458)   # co lenh moi, chap nhan, tung lenh
 M_SP_ALIGNING, M_SP_TURNING, M_SP_REQ, M_SP_STOPL, M_SP_BUSYPREV, M_SP_ALIGNED = 458, 459, 460, 461, 462, 463
 M_SP_RSTPEND, M_SP_TMO = 464, 465                                                # cho loi het sau RESET, qua thoi gian
 M_SP_NEEDAL = 466                                                                # can ALIGN lai: servo da OFF (hoac vua cap dien) tu lan ALIGN cuoi; khi 1 thi M463 (da can) = 0
+M_SP_CTI, M_SP_TLIMB, M_SP_INPOS = 468, 469, 470                                  # lenh TIGHTEN; Md.108 b13 (dang cham gioi han torque), b12 (in-position)

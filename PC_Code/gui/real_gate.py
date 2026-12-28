@@ -22,7 +22,8 @@ from gui.yes_dialog import TICK_ESTOP, TICK_HOME, YesDialog
 
 PREVIEW_MIN_S = 5.0
 D325_FRESH_S = 120.0
-OVR_MIN, OVR_DEFAULT, OVR_MAX_GUI = 0.05, 0.35, 0.35
+OVR_MIN, OVR_DEFAULT, OVR_MAX_GUI = 0.05, 0.35, 0.45   # 2026-12-28 nguoi van hanh yeu cau nang tran 0.35 -> 0.45
+AXIS_JOINT = {1: 2, 2: 1, 3: 4, 4: 3}             # truc QD75 -> khop (CLAUDE.md; config.ini drive.axis_order)
 
 
 HELD_FILE = Path(__file__).resolve().parents[1] / 'logs' / 'held_tool.json'
@@ -134,7 +135,7 @@ class RealGate(QtCore.QObject):
         why = {0: 'PLC KHÔNG AN TOÀN (D325 = 0): thiếu tín hiệu an toàn / alarm driver / QD75 chưa READY.',
                1: 'Chưa xác nhận gốc (D325 = 1): đưa robot về gốc rồi bấm "Xác nhận gốc" ở đầu tab.',
                4: 'PLC đang chạy quỹ đạo (D325 = 4).',
-               9: 'PLC đang LỖI chốt (D325 = 9): xử lý nguyên nhân rồi Reset robot (VẬN HÀNH > Spindle).'}
+               9: 'PLC đang LỖI chốt (D325 = 9): xử lý nguyên nhân rồi bấm "Reset lỗi…" ở đầu tab.'}
         return why.get(v, f'D325 = {v}, chưa SẴN SÀNG.')
 
     # ------------------------------------------------------------------ truoc khi bat tien trinh THAT ----
@@ -159,12 +160,13 @@ class RealGate(QtCore.QObject):
         return True
 
     # ------------------------------------------------------------------ CLI hoi 'yes' ----
-    def request(self, owner, title, pv_id, prompt, on_yes, on_cancel, alive, checks=None, force=False):
+    def request(self, owner, title, pv_id, prompt, on_yes, on_cancel, alive, checks=None, force=False, no_preview=False):
         """CLI (hoac tac vu trong GUI) dang cho 'yes'. Bat xem truoc -> khung CHO CHAY THAT; tat -> tra loi ngay (E1).
-        force=True (rut an toan): LUON hoi, ke ca khi tat xem truoc va da yes trong phien."""
-        if not self.preview_on:
+        force=True (rut an toan): LUON hoi, ke ca khi tat xem truoc va da yes trong phien.
+        no_preview=True: viec khong co quy dao (nha khoa D520) -> hop yes thuong, khong mo XEM TRUOC."""
+        if not self.preview_on or no_preview:
             if force or not self.session_ok:             # phong ho: chua qua before_start
-                dlg = YesDialog(self.win, f'{title} · xác nhận chạy THẬT', prompt[-1200:],
+                dlg = YesDialog(self.win, f'{title} · xác nhận ' + ('ghi PLC THẬT' if no_preview else 'chạy THẬT'), prompt[-1200:],
                                 checks=list(checks or (self.task_lines if force else None) or [TICK_HOME]) + [TICK_ESTOP])
                 self.task_lines = []
                 if dlg.exec() != QtWidgets.QDialog.Accepted:
@@ -220,6 +222,7 @@ class RealGate(QtCore.QObject):
         """Doc D325 + vi tri 1 lan (mo MC, doc, dong). Khong doc khi ket noi dang bi giu."""
         from gui import proc_console
         ps = self.win.pulse
+        proc_console.release_udp(self.win)
         if ps.live:
             return 'Đang theo dõi PLC / nhận UDP: đèn GỐC cập nhật liên tục, không cần đọc.'
         if proc_console.any_busy():
@@ -246,6 +249,85 @@ class RealGate(QtCore.QObject):
             QtWidgets.QApplication.restoreOverrideCursor()
         self.set_d325(int(st['sys']), 'nút Đọc PLC')
         return f'D325 = {int(st["sys"])} ({pj.d.SYS.get(int(st["sys"]), "?")})'
+
+    def reset_plc(self, parent=None):
+        """Nut 'Reset lỗi…': doc loi chot, hoi yes, gui 1 lenh RESET robot (D320 = 4), doc lai. Khong chuyen dong truc, KHONG xac nhan goc.
+        -> (ok, thong bao)."""
+        from gui import proc_console
+        parent, QM = parent or self.win, QtWidgets.QMessageBox
+        title, ps = 'Reset lỗi PLC', self.win.pulse
+        sp_, jp = getattr(ps, 'spinp', None), getattr(ps, 'jogp', None)
+        why = ('Đang có tiến trình chạy: kết thúc hoặc DỪNG trước.' if proc_console.any_busy() else
+               'Đang test spindle THẬT: bấm DỪNG ở VẬN HÀNH › Spindle trước.' if sp_ is not None and sp_.real_active() else
+               'JOG đang chạy.' if jp is not None and jp._busy() else '')
+        if why:
+            QM.warning(parent, title, why)
+            return False, why
+        proc_console.release_udp(self.win)
+        if ps.live:
+            ps.b_live.setChecked(False)                              # PLC chi 1 ket noi MC
+        import sys
+        from robot import qd75_verify as qv
+        sys.path.insert(0, str(qv.PLC_DIR))
+        import plc_job as pj
+        import robot_reset as rr
+        from plc_comm import QPlc
+
+        def talk(fn):
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+            try:
+                with QPlc() as plc:
+                    return fn(plc.plc), ''
+            except Exception as e:                                   # noqa: BLE001
+                self.set_d325(None, f'không đọc được: {e}')
+                return None, f'Không nối / đọc được PLC thật: {e}'
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
+        s, err = talk(rr.read_state)
+        if err:
+            QM.warning(parent, title, err)
+            return False, err
+        self.set_d325(s['d325'], 'Reset lỗi (đọc)')
+        names = {120: 'E-stop', 121: 'cửa mở', 126: 'lỗi trục QD75', 128: 'quá thời gian chạy',
+                 **{121 + ax: f'alarm driver trục {ax} (J{j})' for ax, j in AXIS_JOINT.items()}}
+        lat = [m for m, v in s['latch'].items() if v]
+        if not lat and not s['m139']:
+            msg = f'Không có lỗi chốt (M139 = 0, D325 = {s["d325"]}): không cần reset.'
+            QM.information(parent, title, msg)
+            return True, msg
+        why = rr.check_before(s)
+        if why:
+            msg = 'Chưa reset được: ' + ('robot đang chạy quỹ đạo (D210 = 2).' if s['d210'] == 2 else
+                                         f'M110 (E-stop OK) = {s["m110"]}, M111 (cửa đóng) = {s["m111"]}, cả hai phải = 1 trước.')
+            QM.warning(parent, title, msg)
+            return False, msg
+        checks = ['Đã biết và xử lý nguyên nhân lỗi', 'Không ai chạm vào robot / spindle (servo spindle sẽ tự bật)']
+        ax = [m - 121 for m in lat if 122 <= m <= 125]
+        if ax:
+            checks.insert(0, 'Đã nhìn màn hình driver ' + ', '.join(f'J{AXIS_JOINT[a]}' for a in ax) + ': không còn mã AL (còn thì ghi lại mã, bấm Hủy)')
+        dlg = YesDialog(parent, 'RESET LỖI (PLC THẬT)',
+                        'Lỗi đang chốt:\n' + '\n'.join(f'  M{m}: {names.get(m, "?")}' for m in lat) + f'\n\nD212..D215 = {s["axis_err"]}\n\n'
+                        'Bấm yes để gửi 1 lệnh RESET. Các trục KHÔNG di chuyển, KHÔNG xác nhận gốc.', checks=checks, danger=True)
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return False, 'đã hủy (không bấm yes)'
+        r, err = talk(lambda mc: rr.reset_robot(pj.Link(mc, ps.drive)))
+        if err:
+            QM.warning(parent, title, err)
+            return False, err
+        a = r['after']
+        if a is not None:
+            self.set_d325(a['d325'], 'sau Reset lỗi')
+        if not r['ok']:
+            left = [names.get(m, f'M{m}') for m, v in (a or s)['latch'].items() if v]
+            msg = 'CHƯA xóa được lỗi. ' + ('Còn: ' + ', '.join(left) + '. Xử lý nguyên nhân rồi reset lại.' if r['sent'] and left else r['msg'])
+            QM.warning(parent, title, msg)
+            return False, msg
+        msg = 'Đã xóa lỗi (M139 = 0). '
+        if not a['y_servo_on'] or a['md26'] in (20, 21):
+            msg += f'Servo spindle CHƯA bật (Y021 = {a["y_servo_on"]}, Md.26 = {a["md26"]}): đợi vài giây rồi Đọc PLC, vẫn vậy thì kiểm tra spindle. '
+        msg += ('PLC SẴN SÀNG (D325 = 3).' if a['d325'] == 3 else f'D325 = {a["d325"]}: nhìn robot thật ở đúng gốc rồi bấm "Xác nhận gốc…".')
+        QM.information(parent, title, msg)
+        return True, msg
 
 
 class GatePanel(QtWidgets.QGroupBox):
@@ -352,8 +434,12 @@ class RealBar(QtWidgets.QFrame):
         self.win, self.g = win, win.gate
         self.setObjectName('realBar')
         self.setStyleSheet('QFrame#realBar { background: #fff4f4; border-bottom: 1px solid #e7b4b4 }')
-        h = QtWidgets.QHBoxLayout(self)
-        h.setContentsMargins(6, 2, 6, 2)
+        v = QtWidgets.QVBoxLayout(self)                             # 2 hang: khong ep be rong khung phai
+        v.setContentsMargins(6, 2, 6, 2)
+        v.setSpacing(2)
+        h, h2 = QtWidgets.QHBoxLayout(), QtWidgets.QHBoxLayout()
+        v.addLayout(h)
+        v.addLayout(h2)
         self.cb_prev = QtWidgets.QCheckBox('Xem trước khi chạy thật')
         self.cb_prev.setToolTip(f'Bật: quỹ đạo hiện ở tab XEM TRƯỚC, nút yes mở sau ≥ {PREVIEW_MIN_S:g} s + tick đủ ô.\n'
                                 'Tắt: robot chạy ngay khi kế hoạch lập xong (lần đầu mỗi phiên vẫn hỏi tick + yes).')
@@ -387,9 +473,12 @@ class RealBar(QtWidgets.QFrame):
         self.b_retract = QtWidgets.QPushButton('Rút an toàn…')
         self.b_retract.setToolTip('Robot thật dừng giữa chừng: rút thẳng ra rồi về HOME, mỗi bước hỏi yes.')
         self.b_retract.clicked.connect(self._retract)
-        h.addWidget(self.b_retract)
-        h.addWidget(self.b_read)
-        h.addWidget(self.b_home)
+        self.b_reset = QtWidgets.QPushButton('Reset lỗi…')
+        self.b_reset.setToolTip('Đọc lỗi đang chốt (E-stop, cửa, alarm driver…), hỏi yes rồi gửi RESET để xóa.\n'
+                                'Trục không di chuyển, không xác nhận gốc. Nguyên nhân còn thì lỗi chốt lại ngay.')
+        self.b_reset.clicked.connect(self._reset)
+        for b in (self.b_read, self.b_reset, self.b_home, self.b_retract):
+            h2.addWidget(b)
         self.g.changed.connect(self.refresh)
         self.refresh()
 
@@ -405,6 +494,8 @@ class RealBar(QtWidgets.QFrame):
         self.cb_held.setStyleSheet('QComboBox { color: #b00020; font-weight: bold }' if g.held is None else '')
         self.cb_held.setEnabled(g.pending is None and getattr(g.win, '_real_n', 0) == 0)
         v = g.d325_known()
+        self.b_reset.setEnabled(g.pending is None and getattr(g.win, '_real_n', 0) == 0)
+        self.b_reset.setStyleSheet('QPushButton:enabled { background: #d50000; color: white; font-weight: bold }' if v == 9 else '')
         can = v in (None, 1)
         self.b_home.setEnabled(can and g.pending is None)
         self.b_home.setToolTip('Robot đang ở gốc thật → đọc PLC, hỏi yes, gửi RESET + CONFIRM (robot không chuyển động). '
@@ -412,7 +503,7 @@ class RealBar(QtWidgets.QFrame):
                                {3: 'PLC đã SẴN SÀNG (D325 = 3): không cần xác nhận.',
                                 0: 'PLC KHÔNG AN TOÀN (D325 = 0): xử lý an toàn trước.',
                                 4: 'PLC đang chạy (D325 = 4).',
-                                9: 'PLC LỖI (D325 = 9): Reset robot trước.'}.get(v, f'D325 = {v}'))
+                                9: 'PLC LỖI (D325 = 9): bấm "Reset lỗi…" trước.'}.get(v, f'D325 = {v}'))
 
     def _retract(self):
         self.win.open_retract()
@@ -420,6 +511,10 @@ class RealBar(QtWidgets.QFrame):
     def _read(self):
         msg = self.g.read_plc()
         self.win.status.showMessage(msg, 8000)
+
+    def _reset(self):
+        ok, msg = self.g.reset_plc(self.win)
+        self.win.status.showMessage(('Reset lỗi: ' if ok else 'Chưa reset: ') + msg, 10000)
 
     def _home(self):
         jp = getattr(self.win.pulse, 'jogp', None)

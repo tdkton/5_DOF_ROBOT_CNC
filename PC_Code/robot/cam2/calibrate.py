@@ -152,18 +152,42 @@ def drift_reference(model, img, cc=None):
 
 def drift_check(model, img, cc=None):
     """-> (lech toi da mm, {id: mm}, thieu id). Do tren mat ga, khong tinh trim."""
+    vec, miss, _ = drift_vectors(model, img, cc)
+    per = {k: float(np.hypot(*d)) for k, d in vec.items()}
+    return (max(per.values()) if per else float('nan')), per, miss
+
+
+def drift_vectors(model, img, cc=None):
+    """-> ({id: (dX, dY) mm, he robot, HIEN TAI - moc}, thieu id, info). info:
+    swap {id: id moc} = marker dang nam o goc cua marker KHAC (dan nham goc);
+    mean (dX, dY), rot_deg, resid mm = du lon nhat sau khi khop tinh tien + xoay chung (can >= 3 marker, khong swap; thieu -> nan).
+    resid lon = tung marker lech rieng (dan lai / bong), khong phai camera / ga dich ca khoi."""
     from . import markers as mk
     cc = cc or load_cam2()
     ref = model.info.get('drift_ref') or {}
     if not ref:
         raise ValueError('chua co moc troi: chay "drift-ref" ngay sau khi hieu chuan')
     now = mk.detect(img, cc.dictionary)
-    per, miss = {}, []
+    P, Q, miss = {}, {}, []
     for k, uv0 in ref.items():
+        P[int(k)] = model.to_robot(np.array([uv0]), model.plate_z, trim=False)[0]
         if int(k) not in now:
             miss.append(int(k))
             continue
-        a = model.to_robot(np.array([uv0]), model.plate_z, trim=False)[0]
-        b = model.to_robot(np.array([now[int(k)]]), model.plate_z, trim=False)[0]
-        per[int(k)] = float(np.hypot(*(a - b)))
-    return (max(per.values()) if per else float('nan')), per, miss
+        Q[int(k)] = model.to_robot(np.array([now[int(k)]]), model.plate_z, trim=False)[0]
+    vec = {k: (float(q[0] - P[k][0]), float(q[1] - P[k][1])) for k, q in Q.items()}
+    swap = {}
+    for k, q in Q.items():
+        j = min(P, key=lambda i: np.hypot(*(q - P[i])))
+        if j != k and np.hypot(*(q - P[j])) < 25.0:
+            swap[k] = j
+    info = dict(swap=swap, mean=(float('nan'),) * 2, rot_deg=float('nan'), resid=float('nan'))
+    if vec and not swap:
+        info['mean'] = tuple(float(t) for t in np.mean(list(vec.values()), 0))
+        if len(vec) >= 3:
+            a, b = np.array([P[k] for k in vec]), np.array([Q[k] for k in vec])
+            a0, b0 = a - a.mean(0), b - b.mean(0)
+            th = np.arctan2((a0[:, 0] * b0[:, 1] - a0[:, 1] * b0[:, 0]).sum(), (a0 * b0).sum())
+            rot = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+            info.update(rot_deg=float(np.degrees(th)), resid=float(np.hypot(*(b0 - a0 @ rot.T).T).max()))
+    return vec, miss, info

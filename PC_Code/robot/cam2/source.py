@@ -258,6 +258,12 @@ class LiveCamera:
         with self._lock:
             return (self._buf[-1] if self._buf else None), self._n
 
+    def recent(self):
+        """Trung binh cac khung dang co trong bo dem (khong cho) -> anh BGR uint8 hoac None. Bot nhieu cho nhan dien khi xem truc tiep."""
+        with self._lock:
+            fr = list(self._buf)
+        return np.mean([f.astype(np.float32) for f in fr], axis=0).round().astype(np.uint8) if fr else None
+
     def average(self, k=None, timeout=5.0):
         """Cho k khung MOI (sau luc goi) roi lay trung binh -> anh BGR uint8."""
         import time

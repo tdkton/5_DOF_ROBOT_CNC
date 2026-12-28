@@ -7,6 +7,7 @@ Tap con ho tro (neu gap thu khac -> bao loi ro, khong doan):
 Do uu tien toan tu theo IEC 61131-3 (NOT cao hon * cao hon + cao hon so sanh cao hon AND cao hon OR).
 Day KHONG phai trinh bien dich GX Works2: no kiem LOGIC, khong kiem tra cu phap that.
 """
+import operator
 import re
 
 KEYWORDS = {"IF", "THEN", "ELSIF", "ELSE", "END_IF", "FOR", "TO", "DO", "END_FOR", "AND", "OR", "NOT", "TRUE", "FALSE"}
@@ -160,8 +161,17 @@ def parse(text):
 
 
 # ------------------------------------------------------------------ chay ----
+_IS_BIT = {}                                  # ten -> bool (chi phu thuoc chuoi ten: nho lai de khoi chay regex moi lan quet)
+_BIT_NAME = {}                                # ten bit -> ten doc bit_get (TSn -> Tn)
+_BINOP = {"=": operator.eq, "<>": operator.ne, "<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge,
+          "+": operator.add, "-": operator.sub, "*": operator.mul}
+
+
 def is_bit(name):
-    return bool(BIT_DEV.match(name.upper()))
+    r = _IS_BIT.get(name)
+    if r is None:
+        r = _IS_BIT[name] = bool(BIT_DEV.match(name.upper()))
+    return r
 
 
 def ev(plc, e):
@@ -169,7 +179,13 @@ def ev(plc, e):
     if k == "num":
         return e[1]
     if k == "dev":
-        return plc.bit_get(re.sub(r"^TS", "T", e[1])) if is_bit(e[1]) else plc.rd(e[1])
+        n = e[1]
+        if is_bit(n):
+            b = _BIT_NAME.get(n)
+            if b is None:
+                b = _BIT_NAME[n] = re.sub(r"^TS", "T", n)
+            return plc.bit_get(b)
+        return plc.rd(n)
     if k == "not":
         return not ev(plc, e[1])
     if k == "neg":
@@ -180,11 +196,161 @@ def ev(plc, e):
     if op == "OR":
         return bool(ev(plc, e[2])) or bool(ev(plc, e[3]))
     a, b = ev(plc, e[2]), ev(plc, e[3])
-    return {"=": a == b, "<>": a != b, "<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b,
-            "+": a + b, "-": a - b, "*": a * b}[op]
+    return _BINOP[op](a, b)
 
 
 def run(plc, prog):
+    """Chay chuong trinh ST: dich cay cu phap thanh closure 1 lan (nho theo id), cung ngu nghia voi run_interp."""
+    c = _COMPILED.get(id(prog))
+    if c is None or c[0] is not prog:
+        c = _COMPILED[id(prog)] = (prog, _cbody(prog))
+    c[1](plc)
+
+
+# ---- dich san (chi tang toc: moi node khong nhan ra / loi khi dich -> goi lai trinh thong dich run_interp / ev) ----
+_COMPILED = {}
+_SM_SPECIAL = {"SM400", "SM402", "SM410"}
+
+
+def _i16(x):
+    x &= 0xFFFF
+    return x - 0x10000 if x & 0x8000 else x
+
+
+def _store_name(kind):
+    return {"D": "w", "G": "g", "Z": "z"}[kind]
+
+
+def _cread(n):
+    """Doc word nhu PLC.rd(n)."""
+    from il_sim import PLC
+    try:
+        c = PLC._const(n)
+        if c is not None:
+            v = _i16(c)
+            return lambda plc: v
+        kind, a, z = PLC._addr_static(n)
+    except Exception:                                   # toan hang la: de PLC.rd bao loi dung luc chay
+        return lambda plc: plc.rd(n)
+    st = _store_name(kind)
+    if z is None:
+        return lambda plc: _i16(getattr(plc, st).get(a, 0))
+    return lambda plc: _i16(getattr(plc, st).get(a + _i16(plc.z.get(z, 0)), 0))
+
+
+def _cwrite(n):
+    """Ghi word nhu PLC.wr(n, v)."""
+    from il_sim import PLC
+    try:
+        kind, a, z = PLC._addr_static(n)
+    except Exception:
+        return lambda plc, v: plc.wr(n, v)
+    st = _store_name(kind)
+    if z is None:
+        def f(plc, v):
+            getattr(plc, st)[a] = int(v) & 0xFFFF
+    else:
+        def f(plc, v):
+            getattr(plc, st)[a + _i16(plc.z.get(z, 0))] = int(v) & 0xFFFF
+    return f
+
+
+def _cexpr(e):
+    try:
+        k = e[0]
+        if k == "num":
+            v = e[1]
+            return lambda plc: v
+        if k == "dev":
+            n = e[1]
+            if is_bit(n):
+                b = re.sub(r"^TS", "T", n)
+                up = b.upper()
+                if up in _SM_SPECIAL:
+                    return lambda plc: plc.bit_get(b)
+                return lambda plc: bool(plc.bit.get(up, False))
+            return _cread(n)
+        if k == "not":
+            f = _cexpr(e[1])
+            return lambda plc: not f(plc)
+        if k == "neg":
+            f = _cexpr(e[1])
+            return lambda plc: -f(plc)
+        op = e[1]
+        fa, fb = _cexpr(e[2]), _cexpr(e[3])
+        if op == "AND":
+            return lambda plc: bool(fa(plc)) and bool(fb(plc))
+        if op == "OR":
+            return lambda plc: bool(fa(plc)) or bool(fb(plc))
+        if op in _BINOP:
+            o = _BINOP[op]
+            return lambda plc: o(fa(plc), fb(plc))
+    except Exception:
+        pass
+    return lambda plc: ev(plc, e)                       # khong nhan ra: thong dich nhu cu
+
+
+def _cstmt(s):
+    try:
+        k = s[0]
+        if k == "set":
+            fv = _cexpr(s[2])
+            if is_bit(s[1]):
+                up = s[1].upper()
+
+                def f(plc):
+                    plc.bit[up] = bool(fv(plc))
+                return f
+            w = _cwrite(s[1])
+            return lambda plc: w(plc, fv(plc))
+        if k == "if":
+            br = tuple((_cexpr(c), _cbody(b)) for c, b in s[1])
+            els = _cbody(s[2])
+
+            def f(plc):
+                for c, b in br:
+                    if c(plc):
+                        b(plc)
+                        return
+                els(plc)
+            return f
+        if k == "for":
+            _, var, a, b, body = s
+            fa, fb, w, fbody = _cexpr(a), _cexpr(b), _cwrite(var), _cbody(body)
+
+            def f(plc):
+                for v in range(int(fa(plc)), int(fb(plc)) + 1):
+                    w(plc, v)
+                    fbody(plc)
+            return f
+        if k == "call" and s[1].upper() == "MOV" and s[2][2][0] == "dev":
+            en, fv, w = _cexpr(s[2][0]), _cexpr(s[2][1]), _cwrite(s[2][2][1])
+
+            def f(plc):
+                if en(plc):
+                    w(plc, fv(plc))
+            return f
+    except Exception:
+        pass
+    one = [s]
+    return lambda plc: run_interp(plc, one)             # DMOV / BMOV / lenh la: thong dich nhu cu (bao loi dung luc chay)
+
+
+def _cbody(prog):
+    fs = tuple(_cstmt(s) for s in prog)
+    if not fs:
+        return lambda plc: None
+    if len(fs) == 1:
+        return fs[0]
+
+    def f(plc):
+        for g in fs:
+            g(plc)
+    return f
+
+
+def run_interp(plc, prog):
+    """Trinh thong dich goc (duyet cay moi lan quet)."""
     for s in prog:
         k = s[0]
         if k == "set":

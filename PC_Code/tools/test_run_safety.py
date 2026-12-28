@@ -20,7 +20,7 @@ import qd75_trajectory as qt                                 # noqa: E402
 import tool_cycle_run as tcr                                 # noqa: E402
 from robot import config as rconfig, planner as pl, tool_cycle as tcy, yaml_cfg   # noqa: E402
 from robot.kinematics import Robot                           # noqa: E402
-from robot.run_check import RunCheck                         # noqa: E402
+from robot.run_check import RunCheck, bit_of                         # noqa: E402
 
 CFG, CFG_Y, DRIVE = rconfig.load(), yaml_cfg.load(), qt.load_drive()
 P = pl.Planner(CFG, Robot(CFG.params), override=0.25)
@@ -130,10 +130,10 @@ def c_retract():
     code, txt = step(link, 'lift', 3)
     z = P.tip(DRIVE.to_rad(link.status()['pos']))
     r.append(('F3 rut thang: X/Y giu nguyen, dau mui >= mieng + 15 mm', code == 0 and np.hypot(*(z[:2] - HP[2]['lift'][:2])) < 0.5
-              and z[2] - 65 - HP[2]['top'] > 14.5, np.round(z, 1)))
+              and z[2] - bit_of(3)[1] - HP[2]['top'] > 14.5, np.round(z, 1)))
     code, _ = step(link, 'home', 3)
     r.append(('F3 roi ve home', code == 0 and np.abs(link.status()['pos']).max() <= 2 and D.CMD['RESET'] not in log.cmd, log.cmd))
-    r.append(('F3 khong ro mui -> tinh theo mui dai nhat (72)', rt.safe_z(CFG_Y, None, 118) == rt.safe_z(CFG_Y, 4, 118) > rt.safe_z(CFG_Y, 1, 118),
+    r.append(('F3 khong ro mui -> tinh theo mui dai nhat (G4)', rt.safe_z(CFG_Y, None, 118) == rt.safe_z(CFG_Y, 4, 118) > rt.safe_z(CFG_Y, 1, 118),
               rt.safe_z(CFG_Y, None, 118)))
     return r
 
@@ -169,6 +169,48 @@ def c_refuse():
     qt_ = np.radians([77, -68, 25, 3])
     m, bad, _ = rt.plan_step(P, CFG_Y, 'lift', qt_, 3, 118.0)
     r.append(('F3 mui nghieng 40 do, dang thap: khong tu rut', m is None and any('nghieng' in b for b in bad) and P.tip(qt_)[2] < 210, bad))
+    return r
+
+
+def c_unlock():
+    """TURNS bi ngat giua chung (nhu qua torque): D520 = 1 + spindle lech goc -> chi nut nha khoa moi rut duoc."""
+    from plc_link.spindle_link import Spindle
+    r, out = [], []
+    fl, link, log = link_at(q_at(HP[3]['press']))
+    sp = Spindle(link, CFG_Y)
+    sp.configure()
+    sp.reset()
+    sp.wait_servo_on()
+    sp.align()
+    sp.rack_mode(True)
+    link.wr(D.SP_D_DIST, [60000 - 65536, 0])                  # 6 vong thuan
+    sp._cmd(D.SP_CMD['TURNS'], 'TURNS')
+    link.wait(1.7)
+    log.wr, log.cmd = 0, []
+    p0 = link.status()['pos'].copy()
+    ask = lambda t: True                                      # noqa: E731
+    code = rt.unlock(link, ask, out.append)
+    r.append(('Nha khoa khi spindle con xoay: tu choi, khong ghi gi', code == 2 and log.wr == 0 and 'D505 = 4' in out[-1], out[-1]))
+    sp.stop()
+    st = sp.status()
+    log.wr = 0
+    r.append(('Rut khi D520 = 1 sau TURNS bi ngat: tu choi (spindle lech goc)', step(link, 'lift', 4)[0] == 2 and log.wr == 0 and not st['aligned'], st))
+    code = rt.unlock(link, lambda t: False, out.append)
+    r.append(('Nha khoa, khong bam yes: khong ghi gi', code == 1 and log.wr == 0 and link.rd(D.SP_D_RACKREQ)[0] == 1, code))
+    code = rt.unlock(link, ask, out.append)
+    r.append(('Nha khoa, yes: dung 1 lan ghi, D520 = 0, khong lenh robot, khong di chuyen', code == 0 and log.wr == 1 and log.cmd == []
+              and link.rd(D.SP_D_RACKREQ)[0] == 0 and np.array_equal(p0, link.status()['pos']), (code, log.wr, log.cmd)))
+    r.append(('Nha khoa lan nua: khong ghi them', rt.unlock(link, ask, out.append) == 0 and log.wr == 1, log.wr))
+    a, b_ = step(link, 'lift', 4), step(link, 'home', 4)
+    r.append(('Sau nha khoa: rut thang + ve home duoc, khong RESET', a[0] == 0 and b_[0] == 0 and np.abs(link.status()['pos']).max() <= 2
+              and D.CMD['RESET'] not in log.cmd, (a[1][-150:], b_[1][-150:])))
+    fl, link, log = link_at(q_at(HP[3]['press']))             # co chot loi: van nha khoa duoc, bao viec con lai
+    link.wr(D.SP_D_RACKREQ, [1])
+    fl.plc.bit['M110'] = False
+    link.wait(0.3)
+    out.clear()
+    code = rt.unlock(link, ask, out.append)
+    r.append(('Nha khoa khi co chot loi: duoc, van bao con phai xu ly', code == 0 and link.rd(D.SP_D_RACKREQ)[0] == 0 and any('Con phai' in x for x in out), out[-1]))
     return r
 
 
@@ -250,7 +292,7 @@ def c_cam():
 
 def main():
     sys.stdout.reconfigure(errors='replace')
-    cases = (c_f1, c_f4, c_retract, c_refuse, c_jog, c_f2, c_cam)
+    cases = (c_f1, c_f4, c_retract, c_refuse, c_unlock, c_jog, c_f2, c_cam)
     n = bad = 0
     with ProcessPoolExecutor(len(cases)) as ex:
         for f, fut in [(f, ex.submit(f)) for f in cases]:

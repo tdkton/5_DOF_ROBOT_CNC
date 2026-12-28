@@ -1,6 +1,7 @@
 """Tim phoi tren ga trang + nhan dien vat lieu (2 loai truoc mat: van ep / PVC foam) tu anh camera 2.
 
-1. Tham chieu: anh GA TRONG (save_reference) -> calibration/cam2/material_empty.png + .json (4 goc ga, pixel).
+1. Tham chieu: nhieu anh GA TRONG (save_reference, toi da REF_MAX) -> calibration/cam2/material_empty/*.png + .json (4 goc ga, pixel);
+   tu chon anh co anh sang giong nhat.
 2. Tim phoi (detect): chi xet BEN TRONG ga trang (ban go ben ngoai cung mau van go). Anh tham chieu duoc nan theo 4 goc ga hien tai
    (homography), can bang trang theo mat ga trong tham chieu, chinh do sang theo trung vi ty so tren mat ga.
    Mat na = (sai khac mau Lab > diff_thr) HOAC (canh moi: Canny anh hien tai, bo canh co san trong tham chieu) -> dong, lap lo,
@@ -20,6 +21,8 @@ from .config import CALIB_DIR, CAM2_YAML
 
 REF_PNG = CALIB_DIR / 'material_empty.png'
 REF_JSON = CALIB_DIR / 'material_empty.json'
+REF_DIR = CALIB_DIR / 'material_empty'      # nhieu anh ga trong: empty_<ngay>_<gio>.png + .json
+REF_MAX = 20
 LABELS = {'plywood': 'Ván ép', 'pvc_foam': 'PVC foam', '': 'không rõ'}
 
 
@@ -75,28 +78,106 @@ class WpResult:
 
 
 # ------------------------------------------------------------------ tham chieu ----
+# Nhieu anh ga trong (moi dieu kien sang 1-2 anh) trong REF_DIR, toi da REF_MAX; detect() tu chon anh sang giong nhat (pick_reference).
+# Anh cu material_empty.png (2026-12-23) van dung chung, khong tinh vao REF_MAX, khong bi thay.
+_thumbs = {}                              # duong dan -> (mtime, anh thu nho 1/8, goc, da do goc?)
+
+
+def reference_files():
+    """Cac anh ga trong dung duoc (.png co .json kem), cu -> moi."""
+    fs = [REF_PNG] if REF_PNG.exists() and REF_JSON.exists() else []
+    return fs + sorted(p for p in REF_DIR.glob('empty_*.png') if p.with_suffix('.json').exists())
+
+
+def _ref_info(p):
+    d = json.loads(p.with_suffix('.json').read_text(encoding='utf-8'))
+    return np.asarray(d['corners_px'], np.float32), float(d.get('mm_per_px') or 0.47), bool(d.get('measured', True))
+
+
+def _small(img):
+    import cv2
+    return cv2.resize(img, None, fx=1 / 8, fy=1 / 8, interpolation=cv2.INTER_AREA).astype(np.float32)
+
+
+def _light_diff(a, b, corners):
+    """Khac nhau ve anh sang giua 2 anh thu nho (muc xam): vanh ban quanh ga (trung vi) + mat ga (phan vi 10: phoi che toi ~90 % van dung),
+    sau khi bu do sang chung (detect cung bu) + phat nhe khi phai bu nhieu."""
+    import cv2
+    full = np.zeros(a.shape[:2], np.uint8)
+    cv2.fillConvexPoly(full, (np.asarray(corners) / 8).round().astype(np.int32), 255)
+    k = np.ones((3, 3), np.uint8)
+    ring = (cv2.dilate(full, k, iterations=8) > 0) & ~(cv2.dilate(full, k, iterations=3) > 0)
+    inner = cv2.erode(full, k, iterations=2) > 0
+    g = float(np.median(a[ring] / np.maximum(b[ring], 1.0)))
+    d = np.abs(a - np.clip(b * g, 0, 255)).mean(2)
+    return float(np.median(d[ring]) + np.percentile(d[inner], 10) + 10 * abs(np.log(max(g, 1e-3))))
+
+
+def rank_references(img):
+    """-> [(diem, duong dan)], giong nhat truoc. Chi anh cung kich thuoc."""
+    import cv2
+    a, out = _small(img), []
+    for p in reference_files():
+        mt = p.stat().st_mtime
+        if p not in _thumbs or _thumbs[p][0] != mt:
+            im = cv2.imread(str(p))
+            if im is None:
+                continue
+            _thumbs[p] = (mt, _small(im), _ref_info(p)[0])
+        _, b, c = _thumbs[p]
+        if a.shape == b.shape:
+            out.append((_light_diff(a, b, c), p))
+    return sorted(out, key=lambda t: t[0])
+
+
 def save_reference(img):
-    """Anh ga TRONG -> luu png + json goc ga. -> (ok, msg)."""
+    """Them 1 anh ga TRONG (png + json goc ga) vao REF_DIR. Du REF_MAX -> thay anh co anh sang GIONG anh moi nhat. -> (ok, msg)."""
+    import time
     import cv2
     from . import plate as pt
     r = pt.find_plate(img)
-    if not r.ok:
-        return False, f'không thấy gá trắng: {r.msg}'
-    CALIB_DIR.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(REF_PNG), img)
-    REF_JSON.write_text(json.dumps({'corners_px': np.asarray(r.corners_px).round(2).tolist(), 'mm_per_px': r.mm_per_px,
-                                    'size': [img.shape[1], img.shape[0]]}, indent=1), encoding='utf-8')
-    return True, f'đã lưu ảnh gá trống ({r.purple}/4 góc tím, khớp {r.fit_px:.1f} px)'
+    if r.ok:
+        corners, mmpp, how = np.asarray(r.corners_px), r.mm_per_px, f'{r.purple}/4 góc tím, khớp {r.fit_px:.1f} px'
+    else:                                                         # vd. marker che mep ga: muon goc cua anh gan nhat da do duoc
+        prev = [_ref_info(p) for p in reference_files()]
+        prev = [q for q in prev if q[2]]
+        if not prev:
+            return False, f'không thấy gá trắng: {r.msg}'
+        corners, mmpp, how = prev[-1][0], prev[-1][1], 'không tự nhận ra gá: dùng vị trí gá của ảnh trống trước, CHỈ đúng nếu camera / gá chưa xê dịch'
+    REF_DIR.mkdir(parents=True, exist_ok=True)
+    mine = [p for p in reference_files() if p != REF_PNG]
+    drop = next((p for _, p in rank_references(img) if p in mine), mine[0]) if len(mine) >= REF_MAX else None
+    base = REF_DIR / f'empty_{time.strftime("%Y%m%d_%H%M%S")}'
+    p, k = base.with_suffix('.png'), 1
+    while p.exists():
+        k += 1
+        p = base.with_name(f'{base.name}_{k}.png')
+    if not cv2.imwrite(str(p), img):
+        return False, f'không ghi được {p}'
+    p.with_suffix('.json').write_text(json.dumps({'corners_px': np.asarray(corners).astype(float).round(2).tolist(), 'mm_per_px': float(mmpp),
+                                                  'size': [img.shape[1], img.shape[0]], 'measured': bool(r.ok)}, indent=1), encoding='utf-8')
+    if drop is not None:                                          # xoa SAU khi anh moi da ghi xong
+        drop.unlink()
+        drop.with_suffix('.json').unlink()
+        _thumbs.pop(drop, None)
+    n = len([q for q in reference_files() if q != REF_PNG])
+    return True, (f'đã lưu {p.name} ({n}/{REF_MAX} ảnh; {how})' + (f'. Đủ {REF_MAX} ảnh: đã thay {drop.name} (ánh sáng giống nhất)' if drop else ''))
 
 
-def load_reference():
-    """-> (anh, goc (4,2), mm/px) hoac None."""
+def load_reference(img=None):
+    """-> (anh, goc (4,2), mm/px, goc do that?, ten file) hoac None. Co img -> anh trong co anh sang giong nhat, khong -> anh moi nhat."""
     import cv2
-    if not REF_PNG.exists() or not REF_JSON.exists():
-        return None
-    img = cv2.imread(str(REF_PNG))
-    d = json.loads(REF_JSON.read_text(encoding='utf-8'))
-    return img, np.asarray(d['corners_px'], np.float32), float(d.get('mm_per_px') or 0.47)
+    if img is not None:
+        rk = rank_references(img)
+        p = rk[0][1] if rk else None
+    else:
+        p = None
+    if p is None:
+        fs = reference_files()
+        if not fs:
+            return None
+        p = fs[-1]
+    return (cv2.imread(str(p)), *_ref_info(p), p.name)
 
 
 # ------------------------------------------------------------------ dac trung ----
@@ -123,11 +204,21 @@ def _maps(img_wb):
 
 
 def _feat(M, sel):
+    """Van (tex, coh) do ben vung: vet but, vet xuoc, mep con sot = diem lech > 4 lan do lech thuong -> bo (ca lan can 4 px).
+    Truoc day 1 vet but xanh tren PVC lam tex 4, coh 0,9 = 'van go' -> 'khong ro' (anh 2026-12-26). Van go that trai deu -> khong bi bo."""
+    import cv2
     a, b = M['a'][sel], M['b'][sel]
-    jxx, jyy, jxy = M['jxx'][sel].mean(), M['jyy'][sel].mean(), M['jxy'][sel].mean()
+    hp = M['hp'][sel]
+    med = np.median(hp)
+    tex = float(1.4826 * np.median(np.abs(hp - med)))
+    odd = cv2.dilate(((np.abs(M['hp'] - med) > max(4 * tex, 3.0)) & sel).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    keep = sel & ~odd
+    if keep.sum() < 0.3 * sel.sum():
+        keep = sel
+    jxx, jyy, jxy = M['jxx'][keep].mean(), M['jyy'][keep].mean(), M['jxy'][keep].mean()
     coh = float(np.sqrt((jxx - jyy) ** 2 + 4 * jxy ** 2) / max(jxx + jyy, 1e-6))   # 0 = khong huong, 1 = van song song
     return dict(L=float(np.median(M['L'][sel])), a=float(np.median(a)), b=float(np.median(b)),
-                C=float(np.median(np.hypot(a, b))), tex=float(M['hp'][sel].std()), coh=coh, n=int(sel.sum()))
+                C=float(np.median(np.hypot(a, b))), tex=tex, coh=coh, n=int(sel.sum()))
 
 
 def features(img_wb, mask):
@@ -197,19 +288,49 @@ def tile_vote(M, core, mmpp, cfg=None, tile_mm=40.0):
 
 
 # ------------------------------------------------------------------ tim phoi ----
-def detect(img, ref=None, cfg=None):
+def roi_masks(model, z, shape, cfg=None, step=4):
+    """(roi, roi_s) bool cung co anh: roi = vung khoan robot (duong xanh la tren GUI) tai mat phoi z -> noi DUY NHAT xet vat lieu;
+    roi_s = roi noi rong edge_margin + 10 mm -> do vien trong roi_s + ca mat ga (bien xanh khong bi coi nham la mep phoi)."""
+    import cv2
+    from ..vision_work import in_region
+    c = cfg or load_wp_cfg()
+    H, W = shape[:2]
+    us, vs = np.meshgrid(np.arange(0, W, step), np.arange(0, H, step))
+    k = model.W / W
+    xy = model.to_robot(np.column_stack([us.ravel(), vs.ravel()]).astype(float) * k, z)
+    ok = np.isfinite(xy).all(1)
+    out = []
+    for mg in (0.0, -(c.edge_margin_mm + 10.0)):
+        m = np.zeros(len(xy), np.uint8)
+        m[ok] = in_region(xy[ok], margin=mg)
+        out.append(cv2.resize(m.reshape(us.shape), (us.shape[1] * step, us.shape[0] * step), interpolation=cv2.INTER_NEAREST)[:H, :W] > 0)
+    return tuple(out)
+
+
+def detect(img, ref=None, cfg=None, roi=None, roi_s=None):
+    """Phoi LON NHAT (hoac WpResult ok=False). Nhieu phoi: detect_all."""
+    return detect_all(img, ref, cfg, roi, roi_s)[0]
+
+
+def detect_all(img, ref=None, cfg=None, roi=None, roi_s=None):
+    """-> list WpResult, lon truoc; moi khoi roi nhau = 1 phoi, tach vien + nhan vat lieu RIENG. Khong co phoi -> [1 ket qua ok=False].
+    Hai phoi cach nhau < ~10 mm bi dinh thanh 1 (MORPH_CLOSE 21 px).
+    roi / roi_s (roi_masks): gioi han vung xet vat lieu / vung do vien. None = khong gioi han (nhu cu)."""
     import cv2
     from . import plate as pt
     c = cfg or load_wp_cfg()
-    ref = ref if ref is not None else load_reference()
+    ref = ref if ref is not None else load_reference(img)
     if ref is None:
-        return WpResult(False, 'chưa có ảnh gá trống: bấm "Chụp gá trống" khi gá không có phôi')
-    rimg, rc, mmpp = ref
+        return [WpResult(False, 'chưa có ảnh gá trống: bấm "Chụp gá trống" khi gá không có phôi')]
+    rimg, rc, mmpp = ref[:3]
+    measured = ref[3] if len(ref) > 3 else True
     if rimg.shape != img.shape:
-        return WpResult(False, f'ảnh gá trống {rimg.shape[1]}x{rimg.shape[0]} khác ảnh hiện tại {img.shape[1]}x{img.shape[0]}')
+        return [WpResult(False, f'ảnh gá trống {rimg.shape[1]}x{rimg.shape[0]} khác ảnh hiện tại {img.shape[1]}x{img.shape[0]}')]
     note = ''
     r = pt.find_plate(img)
-    if r.ok:
+    if not measured:                                              # goc anh trong la uoc luong: khong nan anh (nan theo goc sai = lech ca anh)
+        corners, note = rc, 'ảnh gá trống không đo được góc: so thẳng, không bù xê dịch'
+    elif r.ok:
         corners = np.asarray(r.corners_px, np.float32)
         if np.abs(corners - rc).max() > 25:                       # nhan nham (phoi che ke tim) -> dung goc tham chieu
             corners, note = rc, 'góc gá lệch nhiều so với ảnh trống: dùng góc ảnh trống'
@@ -244,6 +365,9 @@ def detect(img, ref=None, cfg=None):
     # ngoai ga: chi giu khoi DAY (phoi tran ra ngoai); vien mong quanh ke tim / lech anh bi mo bo (2026-12-23 plywood_2)
     m_out = ((dE > c.diff_out_thr) & ext & ~(full > 0)).astype(np.uint8) * 255
     m_out = cv2.morphologyEx(m_out, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)))
+    if roi_s is not None:
+        ext &= roi_s | (full > 0)                                 # do vien CA MIENG tren mat ga: cat theo vung xanh roi moi khop canh -> vien lech
+        m_out[:] = 0                                              # do trang / do vat tren ban sat ga luc dinh luc khong -> vien nhay; van ep tran ra ngoai: _color_seg tu noi
     m_diff = (((dE > c.diff_thr) & sel).astype(np.uint8) * 255) | m_out
     gc = cv2.GaussianBlur(cv2.cvtColor(cur_b, cv2.COLOR_BGR2GRAY), (5, 5), 0)
     gr = cv2.GaussianBlur(cv2.cvtColor(rw_b, cv2.COLOR_BGR2GRAY), (5, 5), 0)
@@ -258,92 +382,270 @@ def detect(img, ref=None, cfg=None):
     fill[~ext] = 0
     # bo dai mong (~<40 px) dinh vao phoi (vien ke tim, mep ga lech) - khong thi minAreaRect phinh ra ca mat ga
     fill = cv2.morphologyEx(fill, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (41, 41)))
-    fill, seg = _color_seg(fill, lc, ext, full > 0)
-    cs, _ = cv2.findContours(fill, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    cs = [q for q in cs if _overlap(q, pm)]                     # chi khoi cham vao ga (vat la tren ban: bo)
     mmpp = r.mm_per_px if (r.ok and np.isfinite(r.mm_per_px)) else mmpp
-    feats_d = dict(diff_px=int((m_diff > 0).sum()), edge_px=int((m_edge > 0).sum()), color_seg=seg)
-    if not cs:
-        return WpResult(False, 'không thấy phôi trên gá (giống ảnh gá trống)', plate_px=corners, feats=feats_d, note=note)
-    cnt = max(cs, key=cv2.contourArea)
-    area_mm2 = cv2.contourArea(cnt) * mmpp ** 2
-    if area_mm2 < c.min_area_mm2:
-        return WpResult(False, f'vùng khác ảnh trống quá nhỏ ({area_mm2:.0f} mm²): không coi là phôi', plate_px=corners,
-                        feats=feats_d, note=note)
-    rect = cv2.minAreaRect(cnt)
-    # do lai canh sat: sai khac MAU (a, b) - bong do chi lam toi, khong doi mau; yeu qua thi dung dE day du
-    dab = cv2.GaussianBlur(np.linalg.norm(lc[..., 1:] - lr[..., 1:], axis=2), (0, 0), 1.5)
-    dEs = cv2.GaussianBlur(dE, (0, 0), 1.5)
-    box, shape = _fit_poly_contour(fill)                           # da giac bat ky: N canh khop ben vung tu vien mat na
-    if box is None:
-        box, shape = cv2.boxPoints(rect), 'poly'
-    # giong-phoi: gan mau trung binh cua chinh phoi (anh hien tai) -> cao trong phoi, tut o mep du nen la ga trang hay ban go
-    # (phoi tran ra ngoai ga: dab doi chieu anh trong tut o MEP GA, khong phai mep phoi). PVC trang ~ ga -> buoc nho -> dung dab/dE.
-    reg0 = np.zeros_like(m)
-    cv2.fillPoly(reg0, [box.round().astype(np.int32)], 255)
-    reg0 = cv2.erode(reg0, np.ones((3, 3), np.uint8), iterations=15)
-    sim = None
-    if (reg0 > 0).sum() > 500:
-        lcs = cv2.GaussianBlur(lc, (0, 0), 2.0)
-        mu = np.median(lcs[reg0 > 0], 0)
-        sim = np.clip(40.0 - np.linalg.norm(lcs - mu, axis=2), 0, 40)
-    sigs = ([(sim, 4.0)] if sim is not None else []) + [(dab, 0.15), (dEs, 0.15)]
-    if shape == 'poly':
-        box, nfit = _refine_poly(box, sigs, c.refine_px)          # do sat tung canh theo buoc nhay, trong +-refine_px
-    else:
-        nfit = 0                                                  # hinh tu do (canh cong): giu duong vien mat na
-    feats_d['refined_sides'] = nfit
-    feats_d['n_vertices'] = int(len(box))
-    rr = cv2.minAreaRect(np.asarray(box, np.float32))
-    w_mm, h_mm = max(rr[1]) * mmpp, min(rr[1]) * mmpp             # da giac bat ky: hop bao xoay nho nhat
-    if shape == 'poly' and len(box) == 4:
-        angs = [np.degrees(np.arccos(np.clip(np.dot(box[i - 1] - box[i], box[(i + 1) % 4] - box[i])
-                / max(np.linalg.norm(box[i - 1] - box[i]) * np.linalg.norm(box[(i + 1) % 4] - box[i]), 1e-9), -1, 1))) for i in range(4)]
-        shape_vi = 'chữ nhật' if max(abs(a - 90) for a in angs) < 6 else 'tứ giác'
-    elif shape == 'poly' and not cv2.isContourConvex(np.round(box).astype(np.int32).reshape(-1, 1, 2)):
-        shape_vi = f'đa giác lõm {len(box)} cạnh'                 # vd. chu L
-    elif shape == 'poly':
-        shape_vi = SHAPES.get(len(box), f'đa giác {len(box)} cạnh')
-    else:
-        shape_vi = 'hình tự do'
-    feats_d['shape'] = shape_vi
-    if shape_vi == 'chữ nhật':                                    # chu nhat: trung binh 2 cap canh doi (it bi phoi canh lam phinh)
-        w_mm = float(np.linalg.norm(box[1] - box[0]) + np.linalg.norm(box[3] - box[2])) / 2 * mmpp
-        h_mm = float(np.linalg.norm(box[2] - box[1]) + np.linalg.norm(box[0] - box[3])) / 2 * mmpp
-        w_mm, h_mm = max(w_mm, h_mm), min(w_mm, h_mm)
-    reg = np.zeros_like(m)
-    cv2.drawContours(reg, [cnt], -1, 255, -1)
-    k = max(3, int(round(8 / mmpp)))                             # lui vao trong ~8 mm (bo canh, bong)
-    core = cv2.erode(reg, np.ones((3, 3), np.uint8), iterations=k)
-    if (core > 0).sum() < 500:
-        core = reg
-    M = _maps(cur_b)
-    f = _feat(M, core > 0)
-    f.update(feats_d, area_mm2=float(area_mm2), fill=float(cv2.contourArea(cnt) / max(rect[1][0] * rect[1][1], 1.0)),
-             dE_med=float(np.median(dE[core > 0])))
-    mat, conf, why = classify(f, c)
-    f['p_ply'], f['p_pvc'], f['fit'] = scores(f, c)
-    tv = tile_vote(M, core, mmpp, c)
-    if tv is not None:                                            # bo phieu theo o: ket hop voi ca vung (trung binh), giam do tin neu o bat dong
-        f['tiles'], f['agree'] = tv[2], tv[3]
-        f['p_ply'] = 0.5 * f['p_ply'] + 0.5 * tv[0]
-        f['p_pvc'] = 1.0 - f['p_ply']
-        if mat:
-            conf = (f['p_ply'] if mat == 'plywood' else f['p_pvc']) * (0.5 + 0.5 * tv[3])
-            if conf < 0.6:
-                mat, why = '', f'ô không thống nhất ({tv[3] * 100:.0f}% ô đồng ý)'
-            else:
-                why += f'; {tv[3] * 100:.0f}% của {tv[2]} ô đồng ý'
-    msg = f'phôi {f["shape"]} ~{w_mm:.0f} x {h_mm:.0f} mm · {LABELS[mat]}' + (f' ({conf * 100:.0f}%, {why})' if mat else f' ({why})')
-    return WpResult(True, msg, box, cnt.reshape(-1, 2), (w_mm, h_mm), mat, conf, f, corners, note)
+
+    def piece(fill, others):                                      # 1 khoi -> 1 phoi; others = vung cac khoi khac (khong lan sang)
+        fill, seg = _color_seg(fill, lc, ext & ~others, full > 0, roi=roi, overhang=roi_s is None)
+        cs, _ = cv2.findContours(fill, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cs = [q for q in cs if _overlap(q, pm)]                     # chi khoi cham vao ga (vat la tren ban: bo)
+        feats_d = dict(diff_px=int((m_diff > 0).sum()), edge_px=int((m_edge > 0).sum()), color_seg=seg)
+        if not cs:
+            return WpResult(False, 'không thấy phôi trên gá (giống ảnh gá trống)', plate_px=corners, feats=feats_d, note=note)
+        cnt = max(cs, key=cv2.contourArea)
+        area_mm2 = cv2.contourArea(cnt) * mmpp ** 2
+        if area_mm2 < c.min_area_mm2:
+            return WpResult(False, f'vùng khác ảnh trống quá nhỏ ({area_mm2:.0f} mm²): không coi là phôi', plate_px=corners,
+                            feats=feats_d, note=note)
+        rect = cv2.minAreaRect(cnt)
+        # do lai canh sat: sai khac MAU (a, b) - bong do chi lam toi, khong doi mau; yeu qua thi dung dE day du
+        dab = cv2.GaussianBlur(np.linalg.norm(lc[..., 1:] - lr[..., 1:], axis=2), (0, 0), 1.5)
+        dEs = cv2.GaussianBlur(dE, (0, 0), 1.5)
+        box, shape = _fit_poly_contour(fill)                           # da giac bat ky: N canh khop ben vung tu vien mat na
+        if box is None:
+            box, shape = cv2.boxPoints(rect), 'poly'
+        # giong-phoi: gan mau trung binh cua chinh phoi (anh hien tai) -> cao trong phoi, tut o mep du nen la ga trang hay ban go
+        # (phoi tran ra ngoai ga: dab doi chieu anh trong tut o MEP GA, khong phai mep phoi). PVC trang ~ ga -> buoc nho -> dung dab/dE.
+        reg0 = np.zeros_like(m)
+        cv2.fillPoly(reg0, [box.round().astype(np.int32)], 255)
+        reg0 = cv2.erode(reg0, np.ones((3, 3), np.uint8), iterations=15)
+        sim = None
+        if (reg0 > 0).sum() > 500:
+            lcs = cv2.GaussianBlur(lc, (0, 0), 2.0)
+            mu = np.median(lcs[reg0 > 0], 0)
+            sim = np.clip(40.0 - np.linalg.norm(lcs - mu, axis=2), 0, 40)
+        if others.any():                                          # phoi ben canh = muc mat ga: mep no tuong phan hon -> do canh bat nham sang no
+            near = (cv2.dilate(others.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=6) > 0) & ~(fill > 0)
+            bare = sel & ~near & ~(cv2.dilate(fill, np.ones((3, 3), np.uint8), iterations=10) > 0)
+            if bare.sum() > 500:
+                for sg in (sim, dab, dEs):
+                    if sg is not None:
+                        sg[near] = np.median(sg[bare])
+        sigs = ([(sim, 4.0)] if sim is not None else []) + [(dab, 0.15), (dEs, 0.15)]
+        if shape == 'poly':
+            box, nfit = _refine_poly(box, sigs, c.refine_px)          # do sat tung canh theo buoc nhay, trong +-refine_px
+        else:
+            nfit = 0                                                  # hinh tu do (canh cong): giu duong vien mat na
+        feats_d['refined_sides'] = nfit
+        feats_d['n_vertices'] = int(len(box))
+        rr = cv2.minAreaRect(np.asarray(box, np.float32))
+        w_mm, h_mm = max(rr[1]) * mmpp, min(rr[1]) * mmpp             # da giac bat ky: hop bao xoay nho nhat
+        if shape == 'poly' and len(box) == 4:
+            angs = [np.degrees(np.arccos(np.clip(np.dot(box[i - 1] - box[i], box[(i + 1) % 4] - box[i])
+                    / max(np.linalg.norm(box[i - 1] - box[i]) * np.linalg.norm(box[(i + 1) % 4] - box[i]), 1e-9), -1, 1))) for i in range(4)]
+            shape_vi = 'chữ nhật' if max(abs(a - 90) for a in angs) < 6 else 'tứ giác'
+        elif shape == 'poly' and not cv2.isContourConvex(np.round(box).astype(np.int32).reshape(-1, 1, 2)):
+            shape_vi = f'đa giác lõm {len(box)} cạnh'                 # vd. chu L
+        elif shape == 'poly':
+            shape_vi = SHAPES.get(len(box), f'đa giác {len(box)} cạnh')
+        else:
+            shape_vi = 'hình tự do'
+        feats_d['shape'] = shape_vi
+        if shape_vi == 'chữ nhật':                                    # chu nhat: trung binh 2 cap canh doi (it bi phoi canh lam phinh)
+            w_mm = float(np.linalg.norm(box[1] - box[0]) + np.linalg.norm(box[3] - box[2])) / 2 * mmpp
+            h_mm = float(np.linalg.norm(box[2] - box[1]) + np.linalg.norm(box[0] - box[3])) / 2 * mmpp
+            w_mm, h_mm = max(w_mm, h_mm), min(w_mm, h_mm)
+        reg = np.zeros_like(m)
+        cv2.drawContours(reg, [cnt], -1, 255, -1)
+        k = max(3, int(round(8 / mmpp)))                             # lui vao trong ~8 mm (bo canh, bong)
+        core = cv2.erode(reg, np.ones((3, 3), np.uint8), iterations=k)
+        if roi is not None:                                           # vat lieu: CHI trong vung khoan robot, khong bao gio lui ve ca vung
+            core[~roi] = 0
+            if (core > 0).sum() < 500:
+                core = np.where(roi, reg, 0).astype(np.uint8)
+            if (core > 0).sum() < 500:
+                return WpResult(False, 'không thấy phôi trong vùng làm việc robot', plate_px=corners, feats=feats_d, note=note)
+        elif (core > 0).sum() < 500:
+            core = reg
+        M = _maps(cur_b)
+        bare = sel & ~(cv2.dilate(((fill > 0) | others).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=12) > 0)
+        if bare.sum() > 0.05 * sel.sum():                         # mau tinh so voi MAT GA dang thay: anh den nga vang / xanh khong doi ket qua
+            for ch in 'ab':
+                M[ch] = M[ch] - np.clip(np.median(M[ch][bare]), -8, 8)
+        f = _feat(M, core > 0)
+        f.update(feats_d, area_mm2=float(area_mm2), fill=float(cv2.contourArea(cnt) / max(rect[1][0] * rect[1][1], 1.0)),
+                 dE_med=float(np.median(dE[core > 0])), ref=ref[4] if len(ref) > 4 else '')
+        mat, conf, why = classify(f, c)
+        f['p_ply'], f['p_pvc'], f['fit'] = scores(f, c)
+        tv = tile_vote(M, core, mmpp, c)
+        if tv is not None:                                            # bo phieu theo o: ket hop voi ca vung (trung binh), giam do tin neu o bat dong
+            f['tiles'], f['agree'] = tv[2], tv[3]
+            f['p_ply'] = 0.5 * f['p_ply'] + 0.5 * tv[0]
+            f['p_pvc'] = 1.0 - f['p_ply']
+            if mat:
+                conf = (f['p_ply'] if mat == 'plywood' else f['p_pvc']) * (0.5 + 0.5 * tv[3])
+                if conf < 0.6:
+                    mat, why = '', f'ô không thống nhất ({tv[3] * 100:.0f}% ô đồng ý)'
+                else:
+                    why += f'; {tv[3] * 100:.0f}% của {tv[2]} ô đồng ý'
+        size = f'phôi {f["shape"]} ~{w_mm:.0f} x {h_mm:.0f} mm' if roi_s is None else f'phôi ~{w_mm:.0f} x {h_mm:.0f} mm (phần trên mặt gá)'
+        msg = f'{size} · {LABELS[mat]}' + (f' ({conf * 100:.0f}%, {why})' if mat else f' ({why})')
+        return WpResult(True, msg, box, cnt.reshape(-1, 2), (w_mm, h_mm), mat, conf, f, corners, note)
+
+    dab_ = cv2.GaussianBlur(np.linalg.norm(lc[..., 1:] - lr[..., 1:], axis=2), (0, 0), 1.0)
+    lab, st = _split_colors(fill, lc, c.min_area_mm2 / mmpp ** 2, (c.ply_chroma_min + c.pvc_chroma_max) / 2, dab_)
+    n = len(st)
+    if n < 2:
+        return [piece(fill, np.zeros((H_, W_), bool))]
+    out = []
+    for q in sorted(range(1, n), key=lambda q: -st[q, cv2.CC_STAT_AREA]):
+        one = lab == q
+        if n > 2 and (one & (full > 0)).sum() < 0.2 * one.sum():   # khoi phu gan nhu ngoai ga: vat la tren ban
+            continue
+        others = cv2.dilate(((lab > 0) & ~one).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=3) > 0
+        out.append(piece(one.astype(np.uint8) * 255, others & ~one))
+    if not out:
+        return [WpResult(False, 'không thấy phôi trên gá (chỉ có vật ngoài gá)', plate_px=corners, note=note)]
+    good = _drop_enclosing(sorted((q for q in out if q.ok), key=lambda q: -q.feats['area_mm2']), (H_, W_))
+    return good or out[:1]
 
 
-def _color_seg(fill, lc, ext, plate, min_chroma=10.0):
+def _drop_enclosing(rs, shape):
+    """Phoi khong the trum len phoi khac: khoi trum > 30 % mot phoi nho hon = mat ga bi nhan nham (camera chua on dinh sang / mau) -> bo khoi trum."""
+    import cv2
+    ms = []
+    for r in rs:
+        m = np.zeros((shape[0] // 4, shape[1] // 4), np.uint8)
+        cv2.fillPoly(m, [(np.asarray(r.poly_px) / 4).round().astype(np.int32)], 1)
+        ms.append(m > 0)
+    return [r for i, r in enumerate(rs)
+            if not any((ms[i] & ms[j]).sum() > 0.3 * max(ms[j].sum(), 1) for j in range(len(rs)) if ms[j].sum() < ms[i].sum())]
+
+
+def _split_gap(reg, dab, min_px, trim=False):
+    """1 vung cung loai -> cac phoi roi nhau: khe giua 2 phoi la mat ga (mau a, b nhu anh nen, ke ca khi bi bong) trong khi phoi lech mau.
+    Tach duoc khe tu ~4 mm; khong thay khe -> [reg] nguyen.
+    trim: vung vua tach khoi phoi khac loai -> luon cat bo phan khe / bong dinh theo (khong thi vien an qua khe toi 11 mm)."""
+    import cv2
+    el = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))   # noqa: E731
+    core = cv2.erode(reg.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=12) > 0
+    if core.sum() < 1000:
+        return [reg]
+    med = float(np.median(dab[core]))
+    if med < 3.0:                                                 # mau phoi ~ mau ga: khong du co so de tach
+        return [reg]
+    t = cv2.morphologyEx((reg & (dab > 0.5 * med)).astype(np.uint8), cv2.MORPH_CLOSE, el(5))
+    cs, _ = cv2.findContours(t, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    t = np.zeros_like(t)
+    cv2.drawContours(t, cs, -1, 1, -1)
+    t = cv2.morphologyEx(t, cv2.MORPH_OPEN, el(41))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(t)
+    ps = [lab == i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] >= min_px]
+    return ps if len(ps) > 1 or (trim and ps) else [reg]
+
+
+def _split_colors(fill, lc, min_px, c_mid, dab):
+    """Khoi roi nhau -> (nhan, thong ke) nhu connectedComponentsWithStats; khoi chua CA vung go (vang nau, C >= c_mid) LAN vung gan khong mau
+    (PVC) = 2 phoi khac loai dinh nhau qua bong / canh -> tach theo mau (anh 2026-12-26: van ep nuot mat PVC). Khoi 1 loai: giu nguyen."""
+    import cv2
+    n, lab, st, _ = cv2.connectedComponentsWithStats(fill)
+    b_ = cv2.GaussianBlur(lc, (0, 0), 3.0)
+    a, b = b_[..., 1] - 128, b_[..., 2] - 128
+    wood = (np.hypot(a, b) >= c_mid) & (b > 3)
+    gray = ~wood & (b > -6)                                       # b < -6: ke tim, bo
+    el = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))   # noqa: E731
+    out, m = np.zeros_like(lab), 0
+    for q in range(1, n):
+        one = lab == q
+        lim = max(min_px, 0.05 * st[q, cv2.CC_STAT_AREA])
+        parts = []
+        for cl in (wood, gray):
+            t = cv2.morphologyEx((one & cl).astype(np.uint8), cv2.MORPH_CLOSE, el(15))
+            t = cv2.morphologyEx(t, cv2.MORPH_OPEN, el(41)) & one
+            k, l2, s2, _ = cv2.connectedComponentsWithStats(t.astype(np.uint8))
+            parts.append([l2 == i for i in range(1, k) if s2[i, cv2.CC_STAT_AREA] >= lim])
+        both = bool(parts[0] and parts[1])
+        for reg in (parts[0] + parts[1] if both else [one]):
+            for sub in _split_gap(reg, dab, min_px, trim=both):
+                m += 1
+                out[sub] = m
+    stats = np.zeros((m + 1, 5), np.int32)
+    stats[:, cv2.CC_STAT_AREA] = np.bincount(out.ravel(), minlength=m + 1)
+    return out, stats
+
+
+class PieceTracker:
+    """Giu vien on dinh khi xem truc tiep: moi phoi nho 7 lan nhan dien gan nhat, hien lan DAI DIEN nhat (IoU trung binh voi cac lan khac cao nhat),
+    chi doi khi lan khac tot hon ro. Phoi bi dich that (2 lan lien tiep giong nhau, khac cai dang hien) -> theo ngay. Mat 1-2 lan: van giu.
+    Phoi moi: 2 lan lien tiep trung nhau (IoU > 0,8) moi hien."""
+
+    class Track:
+        def __init__(self, r, mask):
+            self.hist, self.shown, self.mask, self.miss, self.sure = [(r, mask)], r, mask, 0, False
+
+        @property
+        def p_ply(self):
+            """p_ply cac lan da phan loai duoc (5 lan gan nhat); rong neu qua nua so lan la khong ro."""
+            h = [r for r, _ in self.hist[-5:]]
+            v = [r.feats['p_ply'] for r in h if r.material]
+            return v if len(v) * 2 > len(h) else []
+
+        @property
+        def agree(self):
+            return float(np.mean([r.feats.get('agree', 1.0) for r, _ in self.hist[-5:]]))
+
+    def __init__(self):
+        self.tracks = []
+
+    @staticmethod
+    def _iou(a, b):
+        u = (a | b).sum()
+        return float((a & b).sum() / u) if u else 0.0
+
+    def update(self, results, shape):
+        import cv2
+        new = []
+        for r in results:
+            if r.ok:
+                m = np.zeros((shape[0] // 4, shape[1] // 4), np.uint8)
+                cv2.fillPoly(m, [(np.asarray(r.poly_px) / 4).round().astype(np.int32)], 1)
+                new.append((r, m > 0))
+        pairs = sorted(((self._iou(t.hist[-1][1], m), i, j) for i, t in enumerate(self.tracks) for j, (_, m) in enumerate(new)), reverse=True)
+        ti, nj = set(), set()
+        for v, i, j in pairs:
+            if v < 0.3 or i in ti or j in nj:
+                continue
+            ti.add(i)
+            nj.add(j)
+            self._add(self.tracks[i], *new[j])
+        for i, t in enumerate(self.tracks):
+            if i not in ti:
+                t.miss += 1
+        self.tracks = [t for t in self.tracks if t.miss <= (2 if t.sure else 0)] + [self.Track(*new[j]) for j in range(len(new)) if j not in nj]
+        self.tracks.sort(key=lambda t: -t.shown.feats['area_mm2'])
+        return [t for t in self.tracks if t.sure]
+
+    @property
+    def pending(self):
+        return any(not t.sure for t in self.tracks)
+
+    def _add(self, t, r, m):
+        t.miss = 0
+        last = t.hist[-1][1]
+        if not t.sure:
+            if self._iou(last, m) <= 0.8:                         # chua on dinh: bat dau dem lai tu lan nay
+                t.hist, t.shown, t.mask = [(r, m)], r, m
+                return
+            t.sure = True
+        if self._iou(last, m) > 0.9 and self._iou(t.mask, m) < 0.8 and self._iou(t.mask, last) < 0.8:
+            t.hist = t.hist[-1:]                                  # phoi da bi dich: quen lich su cu
+            t.mask = None
+        t.hist = (t.hist + [(r, m)])[-7:]
+        ms = [q[1] for q in t.hist]
+        sc = [np.mean([self._iou(a, b) for b in ms]) for a in ms]
+        k = int(np.argmax(sc))
+        cur = np.mean([self._iou(t.mask, b) for b in ms]) if t.mask is not None else -1.0
+        if sc[k] > cur + 0.02:
+            t.shown, t.mask = t.hist[k]
+
+
+def _color_seg(fill, lc, ext, plate, min_chroma=10.0, roi=None, overhang=True):
     """Tach lai phoi theo MAU CUA CHINH NO trong anh hien tai (khong phu thuoc anh trong -> khong so lech can bang trang).
     Chi dung khi phoi khac han nen (van ep nau tren ga trang / ban go sang); PVC trang ~ ga -> giu mat na doi chieu.
     -> (mat na moi, 'mau' | '')."""
     import cv2
     core = cv2.erode(fill, np.ones((3, 3), np.uint8), iterations=25) > 0
+    if roi is not None:                                           # mau phoi lay trong vung khoan robot: ban go khong lan vao
+        core &= roi
     if core.sum() < 2000:
         return fill, ''
     lcs = cv2.GaussianBlur(lc, (0, 0), 2.0)
@@ -351,14 +653,14 @@ def _color_seg(fill, lc, ext, plate, min_chroma=10.0):
     mu = np.median(lcs[core], 0)
     d = np.linalg.norm((lcs - mu) * w, axis=2)
     if np.hypot(mu[1] - 128, mu[2] - 128) < min_chroma:
-        return _overhang_seg(fill, d, core, ext, plate)          # phoi gan khong mau (PVC trang ~ ga): chi tach o phan tho ra NGOAI ga
+        return (fill, '') if not overhang else _overhang_seg(fill, d, core, ext, plate)          # phoi gan khong mau (PVC trang ~ ga): chi tach o phan tho ra NGOAI ga
     bg = ext & ~(cv2.dilate(fill, np.ones((3, 3), np.uint8), iterations=5) > 0)
     bgp = plate & ~core                                           # nen tren mat ga (gom ca dai ga trang ma mat na cu an vao)
     if bg.sum() < 2000:
         return fill, ''
     p_in = float(np.percentile(d[core], 50))                      # trung vi (loi co the con dinh dai ga trang -> khong dung p95)
     thr = 2.0 * p_in + 3.0                                        # (nen sat nguong bi loai nho noi vao loi + mo 41)
-    p_bg = float(np.percentile(d[bg], 5))
+    p_bg = float(np.percentile(d[bg], 5 if overhang else 25))     # khong co m_out: phan phoi tran ra ngoai ga nam trong bg -> khong lay 5 % thap nhat
     if p_bg < thr:
         return fill, ''
     m2 = ((d < thr) & ext).astype(np.uint8) * 255
@@ -609,29 +911,91 @@ def draw(img, res):
 SAMPLE_DIR = CALIB_DIR / 'material_samples'
 
 
-def save_sample(img, material):
-    """Luu anh co nhan (vat lieu DUNG, nguoi van hanh xac nhan) -> duong dan."""
+def save_sample(img, pieces, fix=False):
+    """Luu 1 mau: anh goc .png + nhan .json dinh dang LabelMe (mo / sua vien bang labelme; doi sang nhan YOLO-seg duoc).
+    pieces: [(vien (n, 2) px anh goc, 'plywood' / 'pvc_foam' / 'khac')], rong = ga khong co phoi.
+    fix=True: vien sai / sot phoi -> flags.can_sua, phai sua nhan truoc khi dung. -> duong dan png."""
     import time
     import cv2
     SAMPLE_DIR.mkdir(parents=True, exist_ok=True)
-    p = SAMPLE_DIR / f'{material}_{time.strftime("%Y%m%d_%H%M%S")}.png'
-    cv2.imwrite(str(p), img)
+    base = f'mau_{time.strftime("%Y%m%d_%H%M%S")}'
+    p, k = SAMPLE_DIR / f'{base}.png', 1
+    while p.exists():
+        k += 1
+        p = SAMPLE_DIR / f'{base}_{k}.png'
+    ok, buf = cv2.imencode('.png', img)
+    if not ok:
+        raise OSError('khong nen duoc anh png')
+    p.write_bytes(buf.tobytes())                                  # cv2.imwrite loi (o day, quyen) chi tra False -> tu ghi de bao loi
+    shapes = [{'label': m, 'points': np.asarray(q, float).round(2).tolist(), 'group_id': None, 'shape_type': 'polygon', 'flags': {}} for q, m in pieces]
+    p.with_suffix('.json').write_text(json.dumps({'version': '5.0.0', 'flags': {'can_sua': bool(fix)}, 'shapes': shapes, 'imagePath': p.name, 'imageData': None,
+                                                  'imageHeight': img.shape[0], 'imageWidth': img.shape[1]}, indent=1), encoding='utf-8')
     return p
 
 
-def evaluate_samples(cfg=None):
-    """Chay detect tren moi mau co nhan (+ material_<vat lieu>_*.png trong calibration/cam2) -> (rows, so dung, tong).
-    rows: (ten file, nhan, ket qua, conf, dung?). Do chinh xac THAT = so dung / tong, chi co nghia khi co nhieu mau."""
+def _sample_info(p):
+    """Nhan LabelMe cua mau p (png) -> dict; khong co / hong -> None."""
+    try:
+        return json.loads(p.with_suffix('.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def sample_counts():
+    """-> dict(images, fix = so anh con can sua nhan, plywood, pvc_foam, khac = so phoi)."""
+    c = dict(images=0, fix=0, plywood=0, pvc_foam=0, khac=0)
+    for p in SAMPLE_DIR.glob('*.png') if SAMPLE_DIR.exists() else []:
+        d = _sample_info(p) or {}
+        c['images'] += 1
+        c['fix'] += bool(d.get('flags', {}).get('can_sua'))
+        for q in d.get('shapes', []):
+            if q.get('label') in c:
+                c[q['label']] += 1
+    return c
+
+
+def _judge_sample(name, im, d, rs):
+    """So ket qua detect_all voi nhan -> rows. Phoi khop khi IoU >= 0.5; thay vat khong co trong nhan = sai."""
+    import cv2
+
+    def fill(q):
+        m = np.zeros(im.shape[:2], np.uint8)
+        cv2.fillPoly(m, [np.asarray(q, float).round().astype(np.int32)], 1)
+        return m > 0
+    left, rows = [(r, fill(r.poly_px)) for r in rs if r.ok], []
+    for i, q in enumerate(d['shapes'], 1):
+        a = fill(q['points'])
+        v = [(a & b).sum() / max((a | b).sum(), 1) for _, b in left]
+        r = left.pop(int(np.argmax(v)))[0] if v and max(v) >= 0.5 else None
+        got = r.material if r is not None else ''
+        rows.append((f'{name} #{i}', q['label'], got, r.conf if r is not None else 0.0, got == '' if q['label'] == 'khac' else got == q['label']))
+    rows += [(f'{name} (vật thừa)', 'nền', r.material, r.conf, False) for r, _ in left]
+    return rows or [(name, 'gá trống', '', 0.0, True)]
+
+
+def evaluate_samples(cfg=None, roi_fn=None, progress=None):
+    """Chay nhan dien tren moi mau (mau_*.png + json: tung phoi; material_<vat lieu>_*.png trong calibration/cam2: phoi lon nhat) -> (rows, so dung, tong).
+    rows: (ten, nhan, ket qua, conf, dung?). Mau con can_sua bi BO QUA (dem bang sample_counts). progress(i, n) -> False = dung som.
+    Do chinh xac THAT = so dung / tong, chi co nghia khi co nhieu mau."""
     import cv2
     files = sorted(SAMPLE_DIR.glob('*.png')) if SAMPLE_DIR.exists() else []
     files += sorted(CALIB_DIR.glob('material_plywood_*.png')) + sorted(CALIB_DIR.glob('material_pvc_*.png'))
-    ref = load_reference()
     rows = []
-    for fp in files:
+    for i, fp in enumerate(files):
+        if progress is not None and progress(i, len(files)) is False:
+            break
+        d = _sample_info(fp)
         n = fp.stem.replace('material_', '')
         lab = 'plywood' if n.startswith('plywood') else 'pvc_foam' if n.startswith('pvc') else None
-        if lab is None:
+        if (d is None or 'shapes' not in d) and lab is None or d and d.get('flags', {}).get('can_sua'):
             continue
-        r = detect(cv2.imread(str(fp)), ref, cfg)
+        im = cv2.imdecode(np.fromfile(str(fp), np.uint8), cv2.IMREAD_COLOR)
+        if im is None:
+            continue
+        roi, roi_s = roi_fn(im.shape) if roi_fn else (None, None)
+        if d and 'shapes' in d:
+            rows += _judge_sample(fp.name, im, d, detect_all(im, None, cfg, roi, roi_s))
+            continue
+        r = detect(im, None, cfg, roi, roi_s)                      # moi mau tu chon anh ga trong giong anh sang nhat
         rows.append((fp.name, lab, r.material if r.ok else '', r.conf, r.ok and r.material == lab))
     return rows, sum(r[4] for r in rows), len(rows)

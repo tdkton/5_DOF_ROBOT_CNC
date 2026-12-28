@@ -21,7 +21,7 @@ import vtk
 from qtpy import QtCore, QtWidgets
 
 from robot import camera_check as cam, planner as pl, tool_rack, yaml_cfg
-from robot import path_phase, vision_log as vlog, vision_tool as vtool
+from robot import path_phase, tool_cycle as tcy, vision_log as vlog, vision_tool as vtool
 from robot.kinematics import Robot
 
 from .view_bar import PHASE_STYLE, PLAN_OPACITY, dwell_points, phase_mesh
@@ -37,9 +37,9 @@ VI = ((r'\.nap\.', ' nạp '), (r'\.thao\.', ' nhả '), (r'\.rut nang thang rut
       ('Cho tat rung', 'Chờ tắt rung'), ('An khoan toi', 'Tiến khoan tới'), ('Rut thoat phoi', 'Rút thoát phoi'),
       ('Ve lai day lo', 'Về lại đáy lỗ'), ('Rut len mat an toan', 'Rút lên mặt an toàn'),
       ('vong thuan', 'vòng thuận'),
-      ('vong nguoc', 'vòng ngược'), (r'\(siet ren\)', '(siết ren)'), (r'\(nha ren\)', '(nhả ren)'), ('nang len', 'nâng lên'),
+      ('siet ren toi', 'siết ren tới'), ('% torque \\(cho phep', '% torque (cho phép'), ('vong nguoc', 'vòng ngược'), (r'\(siet ren\)', '(siết ren)'), (r'\(nha ren\)', '(nhả ren)'), ('nang len', 'nâng lên'),
       ('khoi dong spindle', 'khởi động spindle'), ('an khoan', 'tiến khoan'), ('mm/ph', 'mm/phút'), ('cho spindle dat toc do', 'chờ spindle đạt tốc độ'),
-      ('dung spindle', 'dừng spindle'), (r'^V\. PTP ve home', 'PTP về home'))
+      ('dung spindle', 'dừng spindle'), (r'^V\. PTP ve home', 'PTP về home'), (r'\.home PTP ve home sau khi nap', ' PTP về home sau khi nạp'), (r'\.home PTP ve home truoc khi tra mui', ' PTP về home trước khi trả mũi'))
 
 
 def vi(label):
@@ -427,13 +427,13 @@ class Operate(QtCore.QObject):
             chk = dict(stage=stage, k=k, title=title, step=len(steps) - 1, bad=bad, in_view=ok_view, off_h=ah, off_v=av, vision=vis_txt)
             checks.append(chk)
             if bad:
-                chk['proposals'] = cam.propose(stage, [c for c, _ in bad], k, (set(e_occ) | occ) - {k}, 60.0 * ty.revs / max(ty.rpm, 1.0))
+                chk['proposals'] = cam.propose(stage, [c for c, _ in bad], k, (set(e_occ) | occ) - {k}, 60.0 * ty.load_turns[k] / max(ty.rpm, 1.0))
                 raise _Stop(chk)
 
         def check_after(stage, k):
             """Sau khi nang (z = mieng + lift_mm): con thap hon diem cho -> len diem cho de camera nhin, kiem, roi VE LAI dung cho cu."""
             q0, p0 = q.copy(), np.asarray(P.tip(q), float)
-            z_cho = top + max(79.5, ty.approach_mm, ty.lift_mm)
+            z_cho = top + tcy.standby_height(k, ty)
             up = z_cho - p0[2] > 0.5
             if up:
                 add_move(P.line(q, [p0[0], p0[1], z_cho], 'len'), f'G{k + 1} lên điểm chờ cho camera (chỉ mô phỏng)', 'tool')
@@ -467,13 +467,14 @@ class Operate(QtCore.QObject):
                             nap_done = True
                 elif s.op == 'align':
                     dwell(vi(s.label), 3, min(60.0 / max(s.args['rpm'], 1.0), 3.0))
-                elif s.op == 'turns':
+                elif s.op in ('turns', 'tighten'):
+                    tn = s.args if s.op == 'turns' else dict(forward=True, revs=ty.load_turns[k], rpm=s.args['rpm'])
                     ha, oa = held, occ
                     if load and fault != 'load_fail' and k in occ:
                         ha, oa = k, occ - {k}
                     elif not load and not (fault == 'release_fail' and k == old):
                         ha, oa = -1, occ | {k}
-                    dwell(vi(s.label), 1 if s.args['forward'] else -1, s.args['revs'] * 60.0 / max(s.args['rpm'], 1.0), ha, oa)
+                    dwell(vi(s.label), 1 if tn['forward'] else -1, tn['revs'] * 60.0 / max(tn['rpm'], 1.0), ha, oa)
                     held, occ = ha, oa
                     e_held, e_occ = (k, e_occ - {k}) if load else (-1, e_occ | {k})
                 elif s.op == 'run':
@@ -484,7 +485,7 @@ class Operate(QtCore.QObject):
                     spin_ref = 0
                     dwell(vi(s.label), 0, max(yc.spindle.decel_ms / 1000.0, 0.3))
             if not change:                                               # chi thu camera voi mui dang gan
-                cho = [mouths[old, 0], mouths[old, 1], top + max(79.5, ty.approach_mm, ty.lift_mm)]
+                cho = [mouths[old, 0], mouths[old, 1], top + tcy.standby_height(old, ty)]
                 add_move(P.ptp(q, cho, 'cho'), f'Home → chờ G{old + 1} (chỉ mô phỏng)', 'ptp')
                 checkpoint('single', old)
                 add_move(P.ptp_q(q, np.zeros(4), 'V. PTP ve home', vibration=False), phase='home')

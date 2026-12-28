@@ -1,9 +1,9 @@
-"""Tab CALIBRATION (chi PLC THAT, GD3 2026-12-25): chay calibration/calib.py (che do confirm) tu GUI, dan tung diem bang nut, doc diem,
+"""Tab CALIBRATION (PLC that; "Tap thu" = PLC gia): chay calibration/calib.py (che do confirm) tu GUI, dan tung diem bang nut, doc diem,
 cuoi phien log QUY DAO DA CHINH (diem that da luu W1..W4 + chuoi --seq ptp_list) vao calibration/results/*.json.
 
 GUI chi la ban phim cho calib.py (qua --stdin-keys): moi kiem tra cua CLI giu nguyen (override_max, D325 = 3, precheck PLC);
 cau hoi 'yes' do cong chay that tra loi (gui/real_gate.py, GD2 2026-12-24). Bat "Xem truoc" -> them --gui-preview: moi lan doi
-diem (W ke, XUONG, VE HOME) hien o XEM TRUOC va cho yes; nhich X/Y/Z di thang. KHONG tu sua config.yaml. Ban truoc: _backup/calib_truoc_gui_2026-12-22/.
+diem (W ke, XUONG, VE HOME) hien o XEM TRUOC va cho yes; nhich X/Y/Z di thang. Nut "Ap dung" ghi config.yaml (hoi cu -> moi, chi ket qua THAT). Ban truoc: _backup/calib_truoc_gui_2026-12-22/.
 """
 import json
 import re
@@ -12,17 +12,17 @@ from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from gui.proc_console import ProcConsole, _is_prompt, free_plc_for_cli, plc_blocked
+from gui.point_calib_panel import TAG, apply_result, fill_points, plan_points, points_table
+from gui.proc_console import ProcConsole, free_plc_for_cli, plc_blocked
+from gui.turns_box import TurnsBox
 
 ROOT = Path(__file__).resolve().parents[1]                     # PC_Code
 CALIB = ROOT / 'calibration' / 'calib.py'
 PTP_LIST = ROOT / 'plc_link' / 'ptp_list.py'
 RESULTS = ROOT / 'calibration' / 'results'
-TRAJS = ('nap', 'nha', 'nap_nha', 'nap_test_nha')
-OVR_MAX_GUI = 0.35                                              # 2026-12-22 nguoi van hanh yeu cau nang 0.25 -> 0.35 (gia lap + that)
+TRAJS = (('Nạp mũi (siết ren)', 'nap'), ('Trả mũi (nhả ren)', 'nha'), ('Nạp rồi trả', 'nap_nha'), ('Nạp, quay thử, rồi trả', 'nap_test_nha'))
+OVR_MAX_GUI = 0.45      # 2026-12-28 nguoi van hanh yeu cau nang tran 0.35 -> 0.45 (= override_max); mac dinh van 0.35
 OVR_DEFAULT_GUI = 0.35
-RE_AT = re.compile(r'DEN (W\d)\. THAT: (.*)')
-RE_REAL = re.compile(r'THAT: (X .*)')
 RE_FILE = re.compile(r'Da ghi (.*\.json)')
 
 
@@ -50,7 +50,8 @@ class CalibPanel(QtCore.QObject):
     def __init__(self, win):
         super().__init__(win)
         self.win = win
-        self.last_file = None
+        self.last_file = self.sess_file = None                   # sess_file: file cua phien nap / nha vua chay (nut Ap dung)
+        self.st, self.busy, self.base = None, False, {}
 
     # ------------------------------------------------------------------ giao dien ----
     def build(self, sub_tabs, page, scrolled):
@@ -65,8 +66,12 @@ class CalibPanel(QtCore.QObject):
         self.con.finished.connect(lambda _c: self.load_results())
         t = sub_tabs()
         self.tabs = t
-        t.addTab(scrolled(self._page_prep(page)), 'Chuẩn bị')
-        t.addTab(scrolled(self._page_steps(page)), 'Dẫn điểm')
+        from gui.point_calib_panel import PointCalibPanel
+        self.points = PointCalibPanel(self.win)
+        t.addTab(scrolled(self.points.build()), 'Chỉnh điểm W1–W4')   # di tu do toi tung diem, khong xoay ren
+        self.points.con.finished.connect(lambda _c: self.load_results())
+        self.points.applied.connect(self.reload)
+        t.addTab(scrolled(self._page_thread(page)), 'Thử nạp/nhả (có xoay ren)')
         t.addTab(scrolled(self._page_results(page)), 'Kết quả')
         from gui.cam2_calib_panel import Cam2CalibPanel
         self.cam2 = Cam2CalibPanel(self.win)
@@ -74,17 +79,18 @@ class CalibPanel(QtCore.QObject):
         self._on_state(False)
         return t
 
-    def _page_prep(self, page):
+    def _page_thread(self, page):
+        """Mot tab: chon lo + quy dao, bang W1..W4, dan tung diem, ap dung. XOAY REN THAT o W3."""
         w, v = page()
-        g = QtWidgets.QGroupBox('Thông số lần calibration')
-        f = QtWidgets.QFormLayout(g)
+        g = QtWidgets.QGroupBox('Chọn lỗ gá và quy trình (nạp / nhả mũi THẬT, có xoay ren ở W3)')
+        f = QtWidgets.QGridLayout(g)
         self.sp_slot = QtWidgets.QSpinBox()
         self.sp_slot.setRange(1, 4)
         self.sp_slot.setValue(2)
         self.sp_slot.setPrefix('G')
         self.cb_traj = QtWidgets.QComboBox()
-        self.cb_traj.addItems(TRAJS)
-        self.cb_traj.setToolTip('nap: lấy mũi · nha: trả mũi · nap_nha · nap_test_nha: lấy, quay thử rồi trả')
+        for t, x in TRAJS:
+            self.cb_traj.addItem(t, x)
         self.sp_mz = QtWidgets.QDoubleSpinBox()
         self.sp_mz.setRange(80.0, 200.0)
         self.sp_mz.setDecimals(1)
@@ -99,81 +105,170 @@ class CalibPanel(QtCore.QObject):
         self.sp_ov.setSingleStep(0.05)
         self.sp_ov.setValue(OVR_DEFAULT_GUI)
         self.sp_ov.setToolTip(f'Tối đa {OVR_MAX_GUI:g}. Còn tự kiểm override_max trong config.ini.')
-        f.addRow('Lỗ gá:', self.sp_slot)
-        f.addRow('Quỹ đạo:', self.cb_traj)
-        f.addRow('Miệng lỗ z:', self.sp_mz)
-        f.addRow('Override:', self.sp_ov)
+        for i, (t, x) in enumerate((('Lỗ mũi:', self.sp_slot), ('Quy trình:', self.cb_traj), ('Miệng lỗ z:', self.sp_mz), ('Override:', self.sp_ov))):
+            f.addWidget(QtWidgets.QLabel(t), i // 2, 2 * (i % 2))
+            f.addWidget(x, i // 2, 2 * (i % 2) + 1)
+        f.setColumnStretch(1, 1)
+        f.setColumnStretch(3, 1)
+        self.lbl_bit = QtWidgets.QLabel()
+        self.lbl_bit.setWordWrap(True)
+        f.addWidget(self.lbl_bit, 2, 0, 1, 4)
+        self.turns = TurnsBox(self.win, self._base)
+        f.addWidget(self.turns, 3, 0, 1, 4)
         v.addWidget(g)
-
-        self.b_real = _btn('Kết nối PLC THẬT và calib', self.run_session, '#b00020',
-                           tip='Cần D325 = 3 (Xác nhận gốc ở đầu tab). Chờ yes (xem trước nếu bật). Lệnh dẫn điểm ở tab Dẫn điểm.\n'
+        hb = QtWidgets.QHBoxLayout()
+        self.b_real = _btn('Bắt đầu nạp / nhả · PLC THẬT', lambda *_: self.run_session(True), '#b00020',
+                           tip='Cần D325 = 3 (Xác nhận gốc ở đầu tab). Sau khi đồng ý, robot đi NGAY tới W1 rồi dừng chờ.\n'
                                'Bật "Xem trước": mỗi lần đổi điểm (W kế, XUỐNG, VỀ HOME) đều duyệt ở tab XEM TRƯỚC. Nhích X/Y/Z đi thẳng.')
-        v.addWidget(self.b_real)
-        note = QtWidgets.QLabel('Khi chạy THẬT: GUI tự tắt "Theo dõi PLC", JOG / Spindle thật (PLC chỉ nhận 1 kết nối MC) và bật '
-                                '"Nhận từ ptp_list" để khung 3D theo robot thật. Đóng GX Works2 monitor trước. '
-                                'Dừng: nút THOÁT (Esc) ở tab Dẫn điểm hoặc E-stop thật (cách dừng chính).')
-        note.setWordWrap(True)
-        note.setStyleSheet('color: #666; font-size: 11px')
-        v.addWidget(note)
-        v.addStretch(1)
-        return w
-
-    def _page_steps(self, page):
-        w, v = page()
+        self.b_sim = _btn('Tập thử (PLC giả)', lambda *_: self.run_session(False), '#2e7d32', tip='Cùng thao tác, không nối PLC, robot thật không chạy. Kết quả không áp dụng được.')
+        hb.addWidget(self.b_real, 2)
+        hb.addWidget(self.b_sim, 1)
+        v.addLayout(hb)
         self.lbl_mode = QtWidgets.QLabel()
         self.lbl_mode.setAlignment(QtCore.Qt.AlignCenter)
         v.addWidget(self.lbl_mode)
-        self.lbl_at = QtWidgets.QLabel('Điểm: -')
-        self.lbl_at.setStyleSheet('font-weight: bold')
-        self.lbl_real = QtWidgets.QLabel('THẬT: -')
-        self.lbl_real.setWordWrap(True)
-        self.lbl_real.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
-        v.addWidget(self.lbl_at)
-        v.addWidget(self.lbl_real)
 
-        g = QtWidgets.QGroupBox('Nhích (đường thẳng, có kiểm IK / giới hạn mềm / z_min)')
+        self.tb = points_table('Điểm', 'Việc làm ở điểm này')
+        v.addWidget(self.tb)
+        self.lbl_at = QtWidgets.QLabel()
+        self.lbl_at.setStyleSheet('font-weight: bold')
+        self.lbl_at.setWordWrap(True)
+        v.addWidget(self.lbl_at)
+
+        g = QtWidgets.QGroupBox('Chỉnh tại điểm đang đứng')
         gl = QtWidgets.QGridLayout(g)
         self.cb_step = QtWidgets.QComboBox()
         for s in ('0.2', '0.5', '1', '2', '5', '10'):
             self.cb_step.addItem(f'{s} mm', s)
-        self.cb_step.setCurrentIndex(2)
+        self.cb_step.setCurrentIndex(1)
         gl.addWidget(QtWidgets.QLabel('Bước:'), 0, 0)
-        gl.addWidget(self.cb_step, 0, 1, 1, 2)
-        self.jog_btns = []
-        for r, ax in enumerate('xyz'):
-            for c, sg in enumerate('-+'):
-                b = _btn(f'{ax.upper()}{sg}', lambda _=False, a=ax, s=sg: self.con.send(f'{a}{s}{self.cb_step.currentData()}'))
-                gl.addWidget(b, r + 1, c + 1)
-                self.jog_btns.append(b)
-            gl.addWidget(QtWidgets.QLabel(ax.upper()), r + 1, 0)
+        gl.addWidget(self.cb_step, 1, 0)
+        self.jog = {}
+        for c, ax in enumerate('XYZ'):
+            for r, sg in enumerate('+-'):
+                b = _btn(f'{ax}{sg}', lambda _=False, a=ax, s=sg: self.send(f'{a.lower()}{s}{self.cb_step.currentData()}'))
+                b.setMinimumHeight(32)
+                gl.addWidget(b, r, c + 1)
+                self.jog[ax + sg] = b
         v.addWidget(g)
 
-        g2 = QtWidgets.QGroupBox('Lệnh tại điểm')
-        hl = QtWidgets.QGridLayout(g2)
-        self.cmd_btns = [
-            _btn('READ (đọc điểm)', lambda: self.con.send('read'), tip='In điểm THẬT + lệch so với kế hoạch'),
-            _btn('TIẾP TỤC (lưu điểm)', lambda: self.con.send('TT'), '#1f4e8c', tip='Lưu điểm hiện tại cho W này rồi đi tiếp'),
-            _btn('XUỐNG (W2 → W3 vào lỗ)', lambda: self.con.send('XUONG'), '#a45a00', tip='Chỉ dùng ở W2, sau khi đã căn X/Y'),
-            _btn('VỀ HOME', lambda: self.con.send('VE HOME'), tip='Lên thẳng ra khỏi gá rồi PTP về home'),
-            _btn('BỎ QUA quay thử', lambda: self.con.send('BO QUA'), tip='nap_test_nha: không quay thử'),
-        ]
-        for k, b in enumerate(self.cmd_btns):
-            hl.addWidget(b, k // 2, k % 2)
+        hb = QtWidgets.QHBoxLayout()
+        self.b_next = _btn('', lambda *_: self.send(self._next()[1]), '#1f4e8c', tip='Lưu điểm đang đứng rồi làm bước kế ghi trên nút.')
+        self.b_home = _btn('VỀ HOME', lambda *_: self.send('VE HOME'), tip='KHÔNG lưu điểm đang đứng. Lên thẳng ra khỏi gá rồi PTP về home, kết thúc bước đang làm.')
+        self.b_skip = _btn('BỎ QUA quay thử', lambda *_: self.send('BO QUA'), tip='Chỉ dùng sau khi nạp xong ở quy trình có quay thử')
+        self.b_next.setMinimumHeight(40)
+        hb.addWidget(self.b_next, 2)
+        hb.addWidget(self.b_home, 1)
+        hb.addWidget(self.b_skip, 1)
+        v.addLayout(hb)
+        hb = QtWidgets.QHBoxLayout()
         self.ed_raw = QtWidgets.QLineEdit()
-        self.ed_raw.setPlaceholderText('lệnh gõ tay, vd. x+0.3, QUAY 20')
+        self.ed_raw.setPlaceholderText('lệnh gõ tay, vd. x+0.3, read, QUAY 20')
         self.ed_raw.returnPressed.connect(self._send_raw)
-        b_raw = _btn('Gửi', self._send_raw)
-        self.cmd_btns.append(b_raw)
-        hl.addWidget(self.ed_raw, 3, 0)
-        hl.addWidget(b_raw, 3, 1)
-        v.addWidget(g2)
+        self.b_raw = _btn('Gửi', self._send_raw)
+        self.b_apply_now = _btn('Áp dụng vào config.yaml…', self._apply_now, '#6a1b9a',
+                                tip='Sau khi phiên THẬT kết thúc: xem số cũ → mới của các điểm đã lưu rồi ghi. Thay khoan dùng số mới từ lần chạy sau.')
+        hb.addWidget(self.ed_raw, 1)
+        hb.addWidget(self.b_raw)
+        hb.addWidget(self.b_apply_now)
+        v.addLayout(hb)
 
-        self.b_stop = _btn('■ THOÁT NGAY (Esc)', self.con.stop_now, '#d50000',
+        self.b_stop = _btn('■ DỪNG NGAY (Esc)', lambda *_: self.con.stop_now(), '#d50000',
                            tip='STOP spindle + 4 trục, không di chuyển thêm, không RESET, không về home. E-stop thật vẫn là cách dừng chính.')
         self.b_stop.setMinimumHeight(44)
         v.addWidget(self.b_stop)
+        self.lbl_msg = QtWidgets.QLabel()
+        self.lbl_msg.setWordWrap(True)
+        v.addWidget(self.lbl_msg)
         v.addWidget(self.log, 1)                                 # Esc: phim tat chung trong main_window (dung moi tien trinh)
+        self._hint()
+        for x in (self.sp_slot.valueChanged, self.sp_mz.valueChanged, self.cb_traj.currentIndexChanged):
+            x.connect(self._base)
+        self._base()
         return w
+
+    # ------------------------------------------------------------------ bang W1..W4 ----
+    def _hint(self):
+        self.lbl_msg.setText('Số đã chỉnh lúc nạp (X/Y và Z của W2, W3, W4) được dùng lại cho lúc nhả. Bấm nút bước kế thì điểm đang đứng mới được lưu. '
+                             'Chưa quen: dùng "Chỉnh điểm W1–W4" trước (không xoay ren).')
+        self.lbl_msg.setStyleSheet('color: #666; font-size: 11px')
+
+    def _base(self, *_):
+        """Doc config.yaml + bo mui: 4 diem ke hoach, mo ta viec o tung diem. Goi luc doi lo / mo tab / sau khi ap dung."""
+        try:
+            from robot import vision_tool, yaml_cfg
+            y, k = yaml_cfg.load().tool_change, self.sp_slot.value() - 1
+            b = vision_tool.tool_bit(k)
+            self.base = plan_points(k, self.sp_mz.value())
+            self.bit = f'Mũi G{k + 1}: Ø{b.diameter_mm:g}, dài {b.length_mm:g} mm, nhô {b.protrusion_mm:g} mm khỏi mặt kẹp.'
+            self.revs = {'load': (f'siết tới {y.tighten_torque_pct:g} % torque (~{y.load_turns[k]:g} vòng)' if y.by_torque else f'siết {y.load_turns[k]:g} vòng'), 'unload': f'nhả {y.thread(k)[2]} vòng'}
+        except Exception as e:                                   # noqa: BLE001
+            self.base, self.bit, self.revs = {}, f'Không đọc được config / bộ mũi: {e}', {'load': 'siết', 'unload': 'nhả'}
+        self.lbl_bit.setText(self.bit)
+        self.turns.refresh(self.sp_slot.value() - 1)
+        if not self.con.running():
+            self.st = None
+        self._show()
+
+    def _stage(self):
+        return (self.st or {}).get('stage') or ('unload' if self.cb_traj.currentData() == 'nha' else 'load')
+
+    def _next(self):
+        """-> (chu tren nut, lenh) theo diem dang dung."""
+        ask, sg = (self.st or {}).get('ask'), self._stage()
+        return {'W1': ('Lưu W1 → xuống W2', 'TT'), 'W2': ('Lưu W2 → XUỐNG lỗ W3', 'XUONG'),
+                'W3': (f'Lưu W3 → XOAY REN ({self.revs[sg]}) → lên W4', 'TT'), 'W4': ('Lưu W4 → về HOME', 'TT'),
+                'HOME_TEST': ('QUAY THỬ mũi rồi nhả', 'TT'), 'HOME_NEXT': ('Bắt đầu NHẢ mũi', 'TT')}.get(ask, ('Bước kế', 'TT'))
+
+    def _show(self):
+        st, run = self.st, self.con.running()
+        ask, at, sg = (st or {}).get('ask'), (st or {}).get('at'), self._stage()
+        desc = {'W1': 'chờ trên cao, đầu mũi ở ngoài lỗ', 'W2': 'ngay trên miệng lỗ: căn X/Y ở đây',
+                'W3': f'ép trong lỗ, {self.revs[sg]} ren', 'W4': 'nâng lên, sau đó lên thẳng cao bằng W1 rồi về HOME'}
+        pts = {**self.base, **{k: tuple(p) for k, p in (st or {}).get('pts', {}).items()}}
+        fill_points(self.tb, pts, self.base, at, self.sp_mz.value(), desc)
+        for r, k in enumerate(desc):
+            self.tb.setItem(r, 0, QtWidgets.QTableWidgetItem(k + (' ✓ đã lưu' if k in (st or {}).get('saved', ()) else '')))
+        self.tb.resizeColumnToContents(0)
+        ok = run and st is not None and not self.busy
+        for n, b in self.jog.items():
+            b.setEnabled(ok and at is not None and not (at == 'W3' and n == 'Z-'))
+        self.b_next.setText(self._next()[0])
+        self.b_next.setEnabled(ok)
+        self.b_home.setEnabled(ok and at is not None)
+        self.b_skip.setEnabled(ok and ask == 'HOME_TEST')
+        self.b_raw.setEnabled(ok)
+        self.ed_raw.setEnabled(ok)
+        self.b_stop.setEnabled(run)
+        self.b_apply_now.setEnabled(not run and self.sess_file is not None and '_sim_' not in self.sess_file.name)
+        if st is not None and not run:
+            self.lbl_at.setText('Phiên đã kết thúc. Bảng giữ số đã chỉnh.')
+        elif st is not None:
+            x, y, z = st['tip']
+            self.lbl_at.setText(('Robot đang chạy…  ' if self.busy else '')
+                                + (f'Đang ở {at} ({"NHẢ" if sg == "unload" else "NẠP"})' if at else 'Đang ở HOME') + f'  ·  X {x:.2f}  Y {y:.2f}  Z {z:.2f} mm')
+        else:
+            self.lbl_at.setText('Đang kiểm tra kế hoạch, chờ đồng ý rồi đi tới W1…' if run else 'Bảng là số kế hoạch theo config.yaml.')
+
+    def send(self, cmd):
+        """Chi gui khi script dang cho lenh (co dong trang thai): bam luc robot dang chay khong xep hang."""
+        if self.busy or self.st is None or not self.con.running():
+            return
+        self.busy = True
+        self._hint()
+        self._show()
+        self.con.send(cmd)
+
+    def _apply_now(self):
+        if self.sess_file is not None and apply_result(self.win, self.sess_file):
+            self.con.say('Đã ghi config.yaml. Thay khoan dùng số mới từ lần chạy sau.')
+            self.sess_file = None
+            self.reload()
+            self.points.reload()
+
+    def reload(self):
+        self.sp_mz.setValue(_mouth_z_default())
+        self._base()
 
     def _page_results(self, page):
         w, v = page()
@@ -196,8 +291,10 @@ class CalibPanel(QtCore.QObject):
         self.b_seq_prev = _btn('Xem quỹ đạo đã chỉnh ở tab XEM TRƯỚC', self.preview_corrected,
                                tip='Chỉ lập và vẽ quỹ đạo qua 4 điểm đã lưu. Không nối PLC, không chạy robot.')
         v.addWidget(self.b_seq_prev)
-        note = QtWidgets.QLabel('Chỉ đọc. File *_sim_* là giả lập, không phải số đo. Muốn áp dụng: sửa tay config.yaml '
-                                'tool_change.hole_offset_mm / mouth_z_mm (hoặc báo Claude). z trong quỹ đạo đã chỉnh là vị trí đã '
+        self.b_apply = _btn('Áp dụng file đang chọn vào config.yaml…', self._apply_sel, tip='Chỉ kết quả chạy THẬT. Hỏi lại số cũ → mới trước khi ghi.')
+        v.addWidget(self.b_apply)
+        note = QtWidgets.QLabel('Chỉ đọc. File *_sim_* là giả lập, không phải số đo. File chạy thật: áp dụng bằng nút trên '
+                                '(file nạp/nhả ghi trước 26/12/2026 không có số để áp dụng). z trong quỹ đạo đã chỉnh là vị trí đã '
                                 'nhích tới, không phải đo chạm.')
         note.setWordWrap(True)
         note.setStyleSheet('color: #666; font-size: 11px')
@@ -207,59 +304,61 @@ class CalibPanel(QtCore.QObject):
 
     # ------------------------------------------------------------------ hanh dong ----
     def _args(self):
-        return [self.cb_traj.currentText(), 'confirm', '--slot', str(self.sp_slot.value()),
+        return [self.cb_traj.currentData(), 'confirm', '--slot', str(self.sp_slot.value()),
                 '--override', f'{self.sp_ov.value():g}', '--mouth-z', f'{self.sp_mz.value():g}']
 
     def _send_raw(self):
         t = self.ed_raw.text().strip()
-        if t:
-            self.con.send(t)
+        if t and not self.busy:
+            self.send(t)
             self.ed_raw.clear()
 
-    def run_session(self, *_):
-        traj, g = self.cb_traj.currentText(), self.sp_slot.value()
-        load = traj.startswith('nap')
-        why = self.win.gate.held_block(0 if load else g, f'Quỹ đạo "{traj}" ở G{g}') or plc_blocked(self.win)
-        if why:
-            QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
+    def run_session(self, real):
+        traj, g = self.cb_traj.currentData(), self.sp_slot.value()
+        if self.turns.dirty():
+            QtWidgets.QMessageBox.warning(self.win, 'Chưa lưu số vòng', f'Số vòng siết của G{g} đã sửa nhưng chưa bấm Lưu. Bấm Lưu (hoặc trả về số cũ) rồi chạy.')
             return
-        chuck = f'đầu kẹp spindle TRỐNG, lỗ G{g} đang giữ mũi cần nạp' if load else f'mũi G{g} đang gắn trên spindle, lỗ G{g} TRỐNG'
-        title = f'Calibration THẬT G{g} ({traj})'
-        if not self.win.gate.before_start(title, [
-                'Robot đang ở HOME (các khớp về 0)', chuck, 'Có che chắn, không ai ở gần gá',
-                'GX Works2 monitor / chương trình khác đã ngắt khỏi PLC',
-                f'Miệng lỗ z = {self.sp_mz.value():g} mm là số đúng cho gá đang lắp']):
-            return
-        ok, why = free_plc_for_cli(self.win)                        # chi doi ket noi khi nguoi van hanh da dong y
-        if not ok:
-            QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
-            return
-        args = self._args() + ['--real', '--stdin-keys']             # khong --confirm-home: CLI doi D325 = 3
-        if self.win.gate.preview_on:
-            args.append('--gui-preview')
-        if self.con.start(CALIB, args, real=True, title=title):
-            self.tabs.setCurrentIndex(1)
+        args, title = self._args(), f'Thử nạp/nhả G{g} ({traj})' + (' THẬT' if real else '')
+        if real:
+            load = traj.startswith('nap')
+            why = self.win.gate.held_block(0 if load else g, f'"{self.cb_traj.currentText()}" ở G{g}') or plc_blocked(self.win)
+            if why:
+                QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
+                return
+            chuck = f'đầu kẹp spindle TRỐNG, lỗ G{g} đang giữ mũi cần nạp' if load else f'mũi G{g} đang gắn trên spindle, lỗ G{g} TRỐNG'
+            if not self.win.gate.before_start(title, [
+                    'Robot đang ở HOME (các khớp về 0)', chuck, 'Có che chắn, không ai ở gần gá',
+                    'GX Works2 monitor / chương trình khác đã ngắt khỏi PLC',
+                    f'Miệng lỗ z = {self.sp_mz.value():g} mm là số đúng cho gá đang lắp']):
+                return
+            ok, why = free_plc_for_cli(self.win)                    # chi doi ket noi khi nguoi van hanh da dong y
+            if not ok:
+                QtWidgets.QMessageBox.warning(self.win, 'Không chạy được', why)
+                return
+            args += ['--real', '--stdin-keys'] + (['--gui-preview'] if self.win.gate.preview_on else [])     # khong --confirm-home: CLI doi D325 = 3
+        self.st, self.busy, self.sess_file = None, False, None
+        self._base()
+        self.con.start(CALIB, args, real=real, title=title)
 
     def preview_corrected(self):
         seq = self._sel_seq()
         if not seq:
             QtWidgets.QMessageBox.information(self.win, 'Chưa có', 'File chọn chưa có quỹ đạo đã chỉnh đủ 4 điểm.')
             return
+        self.st = None
         self.con.start(PTP_LIST, ['--seq', seq, '--override', f'{self.sp_ov.value():g}', '--preview'], real=False,
                        title='Lập quỹ đạo đã chỉnh để xem')
 
     # ------------------------------------------------------------------ cap nhat ----
     def _on_state(self, on):
         real = on and self.con.real
-        self.lbl_mode.setText('ĐANG CHẠY THẬT · PLC thật' if real else ('Đang lập quỹ đạo để xem' if on else 'Chưa chạy'))
+        self.busy = False
+        self.lbl_mode.setText('ĐANG CHẠY THẬT · PLC thật' if real else ('TẬP THỬ / lập quỹ đạo · PLC giả, robot thật không chạy' if on else 'Chưa chạy'))
         self.lbl_mode.setStyleSheet('color: white; font-weight: bold; padding: 3px; background: '
                                     + ('#b00020' if real else ('#2e7d32' if on else '#777')))
-        for b in self.jog_btns + self.cmd_btns + [self.b_stop]:
-            b.setEnabled(real)
-        for b in (self.b_real, self.b_seq_prev):
+        for b in (self.b_real, self.b_sim, self.b_seq_prev, self.sp_slot, self.cb_traj, self.sp_mz, self.sp_ov, self.turns):
             b.setEnabled(not on)
-        for s in (self.sp_slot, self.cb_traj, self.sp_mz, self.sp_ov):
-            s.setEnabled(not on)
+        self._show()
         ps = getattr(self.win, 'pulse', None)
         if ps is not None and hasattr(ps, 'b_live'):                  # luc dung GUI tab VAN HANH co the chua tao
             ps.b_live.setEnabled(not real)
@@ -269,19 +368,21 @@ class CalibPanel(QtCore.QObject):
                 ps.spinp.chk_real.setEnabled(not real)              # PLC chi 1 ket noi MC: khong cho bat spindle that
 
     def _on_line(self, ln):
-        m = RE_AT.search(ln)
-        if m:
-            self.lbl_at.setText(f'Đang ở {m.group(1)}')
-            self.lbl_real.setText('THẬT: ' + m.group(2))
-            return
-        m = RE_REAL.search(ln)
-        if m:
-            self.lbl_real.setText('THẬT: ' + m.group(1))
         m = RE_FILE.search(ln)
         if m:
             self.last_file = Path(m.group(1).strip())
-        if _is_prompt(ln) or 'XEM TRUOC: id' in ln:
-            self.tabs.setCurrentIndex(1)
+            if self.last_file.name.startswith('calib_G'):
+                self.sess_file = self.last_file
+        if 'TU CHOI' in ln or 'KHONG lap duoc' in ln or 'KHONG ve home' in ln:
+            self.lbl_msg.setText(ln.strip())
+            self.lbl_msg.setStyleSheet('color: #b00020; font-weight: bold')
+        if ln.startswith(TAG):
+            try:
+                self.st = json.loads(ln[len(TAG):])
+            except ValueError:
+                return
+            self.busy = False
+            self._show()
 
     def load_results(self):
         files = sorted(RESULTS.glob('calib_*.json'), key=lambda p: p.stat().st_mtime, reverse=True) if RESULTS.exists() else []
@@ -313,6 +414,12 @@ class CalibPanel(QtCore.QObject):
         self.tbl.setCurrentCell(r, 0)
         self.tbl.selectRow(r)
         self._show_detail()                                     # cap nhat ca khi dong chon khong doi chi so
+
+    def _apply_sel(self):
+        r = self.tbl.currentRow()
+        if 0 <= r < len(getattr(self, 'files', [])) and apply_result(self.win, self.files[r]):
+            self.points.reload()
+            self.reload()
 
     def _sel(self):
         r = self.tbl.currentRow()
@@ -351,4 +458,5 @@ class CalibPanel(QtCore.QObject):
         self.detail.setPlainText('\n'.join(L))
 
     def shutdown(self):
+        self.points.shutdown()
         self.con.shutdown()

@@ -1,4 +1,4 @@
-"""Thi giac camera 1 (gia dao): do duong kinh mui khoan tren spindle (3,0 / 3,5 / 5,0 / 6,0 mm, [drill_set]) va kiem lo ga co dao hay khong.
+"""Thi giac camera 1 (gia dao): do duong kinh mui khoan tren spindle (3,0 / 3,5 / 4,0 / 6,0 mm, [drill_set]) va kiem lo ga co dao hay khong.
 
 Chay tren ANH GIA LAP tu robot/sim_camera.py (khong co camera that). Tat ca tham so camera la GIA DINH (xem sim_camera.py).
 
@@ -22,7 +22,7 @@ from . import camera_check as cck
 from . import sim_camera as sc
 from .config import read_ini
 
-DIAMETERS = (3.0, 3.5, 5.0, 6.0)        # mm, bo mui khoan G1..G4 (nguoi dung 2026-12-24, = drill_materials.yaml); doi o config.ini [drill_set]
+DIAMETERS = (3.0, 3.5, 4.0, 6.0)        # mm, bo mui khoan G1..G4 (nguoi dung 2026-12-26, = drill_materials.yaml); doi o config.ini [drill_set]
 CONF_MIN = 0.35                         # duoi muc nay coi la KHONG CHAC (bao nguoi)
 MIN_CONTRAST = 50.0                     # muc xam toi thieu giua dao va nen
 

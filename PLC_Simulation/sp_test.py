@@ -8,6 +8,8 @@ tran Md.20 32 bit, sai so dung sai, qua thoi gian. KHONG kiem cu phap GX Works2 
 import sys
 from pathlib import Path
 
+import numpy as np
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 for _p in (REPO / "Shared", REPO / "PC_Code", REPO / "PC_Code" / "plc_link", HERE):
@@ -53,6 +55,128 @@ def ang_err(fl, off):
     """sai so that (don vi, co dau, quanh 0) giua goc that cua truc gia lap va goc luc giac"""
     e = (fl.sp.angle - off) % UPR
     return e - UPR if e > UPR // 2 else e
+
+
+def test_tighten():
+    """14. TIGHTEN (lenh 7): siet ren toi khi cham gioi han torque. So torque / do cung trong PLC gia la GIA DINH: chi kiem logic."""
+    def mk(turns=6.8, pct=40, load=6.5, over=5.0, **kw):
+        fl, link, sp = new(sp_kw=dict(thread_turns=turns, **kw))
+        tc = sp.cfg.tool_change
+        tc.load_turns, tc.tighten_mode, tc.tighten_torque_pct, tc.tighten_early_turns, tc.tighten_over_turns, tc.tighten_relax_deg = [load] * 4, "torque", pct, 3.0, over, 5.0
+        sp.threads.rec, sp.threads.err = {}, ""
+        sp.align()
+        sp.rack_mode(True)
+        return fl, link, sp
+
+    def run(sp, k=1):
+        try:
+            return sp.tighten(k), ""
+        except (SpindleError, SpindleRejected, TimeoutError) as e:
+            return None, str(e)
+    U = d.SP_UNIT_KEY + d.sp_buf()["cd101_torque"]
+    drv = qt.load_drive()
+
+    fl, link, sp = mk()
+    r, e = run(sp)
+    st = sp.status()
+    check("TIGHTEN cham vai 6,8 vong: dung, bao dung so vong", r and abs(r["turns"] - 6.8) < 0.06, r or e)
+    check("TIGHTEN xong: het lech, M463 = 1, D514 = goc that, Cd.101 tra ve 0",
+          r and st["aligned"] and st["state"] == 0 and abs(fl.sp.pos - fl.sp.real) < 5 and abs(fl.sp.real % UPR - r["units"]) < 5 and fl.plc.g.get(U) == 0,
+          f"lech {fl.sp.pos - fl.sp.real:.1f}, goc {r and r['units']}")
+    check("TIGHTEN: torque khong vuot gioi han 40 %", r and 30 <= r["peak"] <= 40, r and r["peak"])
+    check("TIGHTEN: buoc giu goc khong quay them (ALIGN khong chay)", r and fl.sp.pos < 7.0 * UPR, f"{fl.sp.pos / UPR:.3f} vong")
+    p0 = fl.sp.pos
+    sp.rack_mode(False)
+    sp.run(600); link.wait(0.7); sp.stop()
+    sp.configure(offset_deg=sp.release_offset(1))
+    sp.align()
+    check("Sau khi khoan (goc bat ky): ALIGN ve dung goc luc siet", abs((fl.sp.pos - p0 + UPR / 2) % UPR - UPR / 2) <= sp.cfg.spindle.tol_units, f"{(fl.sp.pos - p0) % UPR:.0f}")
+    p0 = fl.sp.pos
+    sp.turns(sp.release_revs(1, 7), forward=False)
+    check("Siet that 6,8 vong: nha 8 vong nguoc (that + 0,5 tron len), torque Pr.17", abs(p0 - fl.sp.pos - 8 * UPR) < 1 and fl.sp.limit == 300 and sp.status()["aligned"])
+
+    for turns, load, name, word in ((2.0, 6.5, "cham som (2 vong < 3,5)", "SOM"), (99, 6.5, "khong cham trong 11,5 vong", "CHUA CHAT"), (0.0, 6.5, "ket ngay tu dau", "SOM")):
+        fl, link, sp = mk(turns=turns)
+        r, e = run(sp)
+        st = sp.status()
+        check(f"TIGHTEN {name}: bao loi, M463 = 0", r is None and word in e and not st["aligned"] and sp.threads.get(1)["state"] == "loi", e[:110] or r)
+        why = 0
+        p = drv.to_pulse(np.zeros(4))
+        link.reset(); link.confirm_home(p[drv.axis_order])
+        tr = qt.demo_trajectory("ptp", 0.5)
+        fl.set_pos(drv.to_pulse(tr.q[0])[drv.axis_order])
+        link.reset(); link.confirm_home(drv.to_pulse(tr.q[0])[drv.axis_order])
+        link.load(qt.segment(tr, drv), drv.to_pulse(tr.q[0]))
+        try:
+            link.command(d.CMD["RUN"], "RUN")
+        except Rejected as ex:
+            why = ex.why
+        check(f"   {name}: PLC khong cho robot nhac (WHY 14)", why == 14, why)
+        try:
+            sp.release_offset(1); ok = False
+        except SpindleError:
+            ok = True
+        n = sp.unscrew_here(1, lambda m: None)
+        check(f"   {name}: khong nha tu dong; nha ren tai cho xong, M463 = 1", ok and sp.status()["aligned"] and sp.threads.get(1) is None and n >= 7 and fl.sp.real < UPR, f"{n} vong, truc that o {fl.sp.real / UPR:.2f} vong")
+
+    for t_, want in ((3.4, None), (3.7, 7), (6.5, 7), (11.0, 12), (11.3, 12)):    # bien duoi / tren cua khoang 3,5 .. 11,5
+        fl, link, sp = mk(turns=t_)
+        r, e = run(sp)
+        n = sp.release_revs(1, 7) if r else None
+        p0 = fl.sp.pos
+        if r:
+            sp.turns(n, forward=False)
+        check(f"Khoang 3,5..11,5 vong: cham o {t_:g} -> {'loi' if want is None else f'dat, nha {want}'}", n == want and (want or 'SOM' in e), r or e[:60])
+    fl, link, sp = mk(turns=6.9995, over=0.5)                                    # cham dung luc het quang duong toi da 7 vong
+    r, e = run(sp)
+    check("TIGHTEN cham sat cuoi quang duong: khong treo, ket thuc ro", r is not None or "CHUA CHAT" in e, r or e[:60])
+    fl, link, sp = mk(jam_back=True)
+    r, e = run(sp)
+    check("TIGHTEN khong lui duoc: trang thai 9, khong bao xong", r is None and sp.status()["state"] == 9 and not sp.status()["aligned"], e[:90])
+    sp.reset()
+    check("   RESET xong M463 van 0 (M466)", not sp.status()["aligned"])
+    fl, link, sp = mk(pct=10)                                          # nguong thap hon torque tu do 15 %
+    r, e = run(sp)
+    check("TIGHTEN nguong thap hon torque tu do: bao cham SOM, khong siet mu", r is None and "SOM" in e, e[:70])
+
+    for name, act in (("STOP", lambda fl, sp: sp.stop(wait=False)), ("mat an toan", lambda fl, sp: fl.plc.bit.__setitem__("M%d" % d.M_IN_ESTOP, False))):
+        fl, link, sp = mk()
+        t0, f = fl.t, link.check_cancel
+        done = []
+
+        def hook():
+            f()
+            if fl.t - t0 > 8 and not done:
+                done.append(1)
+                act(fl, sp)
+        link.check_cancel = hook
+        r, e = run(sp)
+        p1 = fl.sp.pos
+        link.sleep(1.0)
+        check(f"TIGHTEN bi {name} giua chung: dung han, khong tu lui, M463 = 0", r is None and done and fl.sp.pos == p1 and not sp.status()["aligned"] and fl.dev_w("D%d" % d.SP_D_TPH) == 0, e[:80])
+
+    fl, link, sp = mk()
+    for pos in (4 * UPR + 0.0, 32767 - 5000.0, 2147400000.0, -30000.0):     # word thap / cao doi dau trong luc siet
+        fl.sp.shoulder = None                                          # nhay vi tri: bo vai ren cua lan truoc
+        fl.sp.pos = fl.sp.real = float(pos)
+        link.wait(0.1)
+        sp.configure(offset_deg=0.0)
+        sp.align()
+        r, e = run(sp)
+        check(f"TIGHTEN tu Md.20 = {pos:.0f}: dung so vong", r and abs(r["turns"] - 6.8) < 0.06 and sp.status()["aligned"], r or e)
+
+    fl, link, sp = mk()
+    chk = {}
+    for name, dist, par, want in (("nguoc", -UPR, [40, 2, 0], 10), ("torque 101 %", UPR, [101, 2, 0], 16), ("torque 0", UPR, [0, 2, 0], 16), ("giu 0", UPR, [40, 0, 0], 16)):
+        link.wr(d.SP_D_DIST, qt._dint_words(dist))
+        link.wr(d.SP_D_TLIM, par)
+        chk[name] = (rej(lambda: sp._cmd(d.SP_CMD["TIGHTEN"], "TIGHTEN")), want)
+    check("TIGHTEN tham so sai bi tu choi dung ly do", all(a == b for a, b in chk.values()), chk)
+    fl.sp.thread_turns = 6.8
+    sp.has_tighten = lambda: False                                     # PLC ban cu: D559 = 0
+    p0 = fl.sp.pos
+    r, e = run(sp)
+    check("PLC ban cu: bao ro, khong gui lenh", r is None and "nap 08_P_SPINDLE" in e and fl.sp.pos == p0, e[:80])
 
 
 def main():
@@ -328,6 +452,8 @@ def main():
           f"servo={st['servo']} need_align={st['need_align']} aligned={st['aligned']}")
     sp.align()
     check("S3: ALIGN lai sau servo OFF -> ON: need_align = 0, M463 = 1", not sp.status()["need_align"] and sp.status()["aligned"])
+
+    test_tighten()
 
     n_ok = sum(ok for _, ok in RESULTS)
     print(f"\nKET LUAN: {n_ok}/{len(RESULTS)} dat")

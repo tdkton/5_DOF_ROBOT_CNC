@@ -38,13 +38,13 @@ drilling:
   # 2026-12-24, theo yêu cầu: theo docs/spindle/drill_materials.md / drill_materials.yaml, vật liệu BAKELITE (chậm nhất, thận trọng).
   # Đường khoan CŨ (tool_cycle_run --drill, demo_tool_cycle, gui/operate, drill_job) chỉ có MỘT bảng, không chọn được vật liệu.
   # Muốn vật liệu khác: chép dòng rpm của nó vào đây + F/60 vào trajectory.feed_mm_s, hoặc dùng tab Khoan (tools/drill_run.py, có chọn vật liệu).
-  default_rpm: 510         # <= max_drill_rpm 1400. (2026-12-24: 640 -> 510 = mũi 5,0 Bakelite, vì bỏ mũi 4,0) Dùng khi đường kính không có trong bảng (và làm tốc độ chạy mặc định của spindle_link)
+  default_rpm: 510         # <= max_drill_rpm 1400. (2026-12-24: 640 -> 510 = mũi 5,0 Bakelite; 2026-12-26 giữ nguyên dù bộ mũi đã đổi) Dùng khi đường kính không có trong bảng (và làm tốc độ chạy mặc định của spindle_link)
   # Tốc độ quay theo đường kính mũi (mm -> v/ph) = hàng rpm của Bakelite trong drill_materials.yaml. Mũi lớn quay chậm hơn.
-  # 2026-12-24: bộ mũi mới 3,0 / 3,5 / 5,0 / 6,0; số của 6,0 là SUY LUẬN (n x d không đổi), chưa thử cắt.
+  # 2026-12-26: bộ mũi 3,0 / 3,5 / 4,0 / 6,0; số của 6,0 là SUY LUẬN (n x d không đổi), chưa thử cắt.
   rpm_by_diameter_mm:
     3.0: 855
     3.5: 730
-    5.0: 510
+    4.0: 640
     6.0: 425
   feed_per_rev_mm: 0       # 0 = ăn dao cố định theo trajectory.feed_mm_s (F không đổi theo đường kính, đúng bảng vật liệu); > 0: F = giá trị này x rpm
   feed_max_mm_s: 4.0       # chặn trên tốc độ ăn dao tính được
@@ -75,16 +75,21 @@ tool_change:
   rack_center_y_mm: null
   rack_rotate_deg: null
   # Dịch điểm chờ từng gá G1..G4 theo (dx, dy) mm so với tâm miệng lỗ: chỉnh khi thấy robot lệch tâm gá.
-  hole_offset_mm: [[0, 0], [0, 0], [0, 0], [0, 0]]
+  hole_offset_mm: [[-2.99, 0], [-3, -0.5], [-1.6, -0.9], [0, 0]]
   # Quỹ đạo G2 người dùng chốt 2026-12-20 (mouth_z_mm = 130): chờ z=209.5, approach 147, ép 107, nhấc 157
   approach_mm: 17          # (2) điểm chờ phía trên mặt gá (z = mouth_z + 17 = 147)
   press_mm: 23             # (3) ép xuống thấp hơn mặt gá (z = mouth_z − 23 = 107; lò xo trong gá đẩy mũi khoan khi xoay). Tổng đi xuống = approach + press = 40
-  revs: 5                  # (4) số vòng xoay để nạp (và để nhả khi release_revs = null): 5 vòng thuận (người dùng chốt 2026-12-20; trước đó 7, rồi 6)
+  load_turns: [7.2, 6.5, 6.5, 6.5]   # (4) số vòng SIẾT khi nạp, riêng G1..G4, bước 0,1 (người dùng 2026-12-26: G1 6,8; G2–G4 6,5). Đổi ở CALIBRATION > Thử nạp/nhả.
+                           # Phần nguyên xoay bằng TURNS, phần lẻ bằng ALIGN thuận (PLC chỉ xoay số NGUYÊN vòng). Nhả = siết + 0,5 làm tròn LÊN vòng nguyên (6,5 -> 7; 6,8 -> 8), căn lại đúng góc lúc nạp.
+                           # KHÔNG đổi số của một lỗ khi mũi lỗ đó đang gắn trên spindle: nhả sẽ sai góc
+  tighten_mode: torque      # cách siết khi nạp: turns = đủ số vòng load_turns; torque = quay tới khi chạm giới hạn torque (cần nạp 08_P_SPINDLE bản mới vào PLC). Nhả luôn theo số vòng
+  tighten_torque_pct: 40   # chỉ dùng khi torque: % torque định mức motor spindle, 1..100. SỐ TẠM, chưa đo trên máy: bắt đầu thấp, tăng mỗi lần 5
+  tighten_early_turns: 3   # chỉ dùng khi torque: chạm sớm hơn (load_turns − số này) vòng thì báo lỗi, robot không nhấc (người dùng 2026-12-27; trước 2)
+  tighten_over_turns: 5    # chỉ dùng khi torque: quay tới (load_turns + số này) vòng mà chưa chạm thì báo lỗi, robot không nhấc (người dùng 2026-12-27; trước 0,5)
+  tighten_relax_deg: 5     # chỉ dùng khi torque: lùi mấy độ sau khi chạm để lục giác hết ép vào gá. Phải nhỏ hơn độ rơ lục giác trong gá (chưa đo)
   load_direction: forward  # forward = thuận (nạp ren), reverse = nghịch
-  load_extra_deg: 180      # góc THUẬN thêm sau `revs` vòng nguyên khi nạp (PLC chỉ cho xoay số NGUYÊN vòng, nên nửa vòng làm bằng một lệnh ALIGN tới hex_offset_deg + góc này). 180 = nạp 5,5 vòng; mũi rời gá ở góc hex_offset + 180 và lúc nhả căn lại đúng góc đó. 0 / null = không thêm
-  release_revs: 6          # số vòng NGƯỢC khi nhả (nguyên vòng; null = bằng revs). 6 vòng ngược, người dùng chốt 2026-12-20
   lift_mm: 27              # (5) nâng lên cao hơn mặt gá sau khi nạp / nhả (z = mouth_z + 27 = 157). Tổng đi lên = lift + press = 50
-  rpm: 20                  # tốc độ xoay khi nạp / nhả: CHẬM (20 v/ph từ 2026-12-20; trước đó 60 rồi 10; 5 vòng ≈ 15 s + nửa vòng ≈ 1,5 s + tăng/giảm tốc)
+  rpm: 20                  # tốc độ xoay khi nạp / nhả: CHẬM (20 v/ph từ 2026-12-20; trước đó 60 rồi 10; 6 vòng ≈ 18 s + nửa vòng ≈ 1,5 s + tăng/giảm tốc)
   dwell_after_press_s: 0.3 # chờ sau khi ép, trước khi xoay
   dwell_after_turn_s: 0.2  # chờ sau khi xoay, trước khi nâng
   align_before_descent: true   # bắt buộc căn lục giác trước mỗi lần xuống gá (cả nhả lẫn nạp)

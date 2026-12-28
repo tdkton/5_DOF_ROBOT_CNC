@@ -2,6 +2,23 @@
 from qtpy import QtCore, QtWidgets
 
 
+class NoWheel(QtCore.QObject):
+    """Loc toan ung dung: con lan chuot KHONG doi gia tri o so / o chon / thanh truot / tab (2026-12-28, tranh vo tinh doi so lieu).
+    Su kien chuyen tiep len khung cha nen trang van cuon duoc. Danh sach da bam mo, thanh cuon va zoom 3D giu nguyen."""
+    KINDS = (QtWidgets.QAbstractSpinBox, QtWidgets.QComboBox, QtWidgets.QSlider, QtWidgets.QDial, QtWidgets.QTabBar)
+
+    def eventFilter(self, obj, e):
+        if e.type() == QtCore.QEvent.Wheel and isinstance(obj, self.KINDS):
+            e.ignore()                                            # Qt gui tiep cho widget cha
+            return True
+        return False
+
+
+def block_wheel(app):
+    app._no_wheel = NoWheel(app)                                  # giu tham chieu
+    app.installEventFilter(app._no_wheel)
+
+
 def settings():
     return QtCore.QSettings('RobotCNC', 'RobotSim')
 

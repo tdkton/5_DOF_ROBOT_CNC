@@ -54,6 +54,9 @@ def i32(lo, hi):
 
 
 G_UNIT_STRIDE = 1_000_000                     # khoang cach dia chi bo nho dem giua cac module (xem PLC._addr)
+_ADDR_CACHE = {}                              # op -> (kieu, dia chi goc, Z): chi nho phan tich chuoi, khong nho gia tri Z
+_CONST_CACHE = {}                             # op -> int hang K/H hoac None
+_MISS = object()
 
 
 class PLC:
@@ -94,35 +97,59 @@ class PLC:
         base, z = m.group(1), m.group(3)
         return base, (i16(self.z.get(int(z), 0)) if z is not None else 0)
 
-    def _addr(self, op):
-        """-> (kieu, dia chi): kieu 'D' | 'G' | 'Z'"""
+    @staticmethod
+    def _addr_static(op):
+        """Phan tinh cua _addr (chi phu thuoc chuoi op): -> (kieu, dia chi goc, so thanh ghi Z hoac None). Ket qua duoc nho."""
+        r = _ADDR_CACHE.get(op)
+        if r is not None:
+            return r
         if op.upper().startswith("U"):
             mm = re.fullmatch(r"U0?([0-9A-F]+)\\G(\d+)(Z\d+)?", op.upper())
             if not mm:
                 raise ILError(f"toan hang bo nho dem la: {op}")
-            _, k = self._idx(op)
+            z = re.fullmatch(r"(.*?)(Z(\d+))?", op).group(3)              # nhu _idx(op)
             unit = int(mm.group(1), 16)
             # module khac U0A (QD75D4) -> dia chi cong them unit * 1_000_000 de bo nho dem cua 2 module khong de len nhau
-            return "G", int(mm.group(2)) + k + (0 if unit == 0xA else unit * G_UNIT_STRIDE)
-        if re.fullmatch(r"Z\d+", op):
-            return "Z", int(op[1:])
-        base, k = self._idx(op)
-        if base.startswith("D") and base[1:].isdigit():
-            return "D", int(base[1:]) + k
-        raise ILError(f"toan hang word la: {op}")
+            r = ("G", int(mm.group(2)) + (0 if unit == 0xA else unit * G_UNIT_STRIDE), None if z is None else int(z))
+        elif re.fullmatch(r"Z\d+", op):
+            r = ("Z", int(op[1:]), None)
+        else:
+            m = re.fullmatch(r"(.*?)(Z(\d+))?", op)                       # nhu _idx(op)
+            base, z = m.group(1), m.group(3)
+            if not (base.startswith("D") and base[1:].isdigit()):
+                raise ILError(f"toan hang word la: {op}")
+            r = ("D", int(base[1:]), None if z is None else int(z))
+        _ADDR_CACHE[op] = r
+        return r
+
+    def _addr(self, op):
+        """-> (kieu, dia chi): kieu 'D' | 'G' | 'Z'. Gia tri thanh ghi Z doc lai MOI lan goi (chi phan tich chuoi duoc nho)."""
+        kind, a, z = self._addr_static(op)
+        return kind, (a if z is None else a + i16(self.z.get(z, 0)))
 
     def _store(self, kind):
-        return {"D": self.w, "G": self.g, "Z": self.z}[kind]
+        return self.w if kind == "D" else (self.g if kind == "G" else self.z)
+
+    @staticmethod
+    def _const(op):
+        """Hang K / H -> int (chua cat 16 bit), khong phai hang -> None. Ket qua duoc nho."""
+        r = _CONST_CACHE.get(op, _MISS)
+        if r is _MISS:
+            r = int(op[1:], 16 if op[0] == "H" else 10) if (op[0] in "KH" and re.fullmatch(r"[KH][0-9A-F-]+", op)) else None
+            _CONST_CACHE[op] = r
+        return r
 
     def rd(self, op):
-        if op[0] in "KH" and re.fullmatch(r"[KH][0-9A-F-]+", op):
-            return i16(int(op[1:], 16 if op[0] == "H" else 10))
+        c = self._const(op)
+        if c is not None:
+            return i16(c)
         k, a = self._addr(op)
         return i16(self._store(k).get(a, 0))
 
     def rd32(self, op):
-        if op[0] in "KH" and re.fullmatch(r"[KH][0-9A-F-]+", op):
-            return int(op[1:], 16 if op[0] == "H" else 10)
+        c = self._const(op)
+        if c is not None:
+            return c
         k, a = self._addr(op)
         s = self._store(k)
         return i32(s.get(a, 0), s.get(a + 1, 0))

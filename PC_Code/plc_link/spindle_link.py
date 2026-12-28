@@ -6,19 +6,25 @@
     sp.stop()                      # dung han (cho BUSY tat)
     sp.align()                     # ve dung goc luc giac (chi chieu thuan), cho xong
     sp.turns(5)                    # xoay dung 5 vong thuan o toc do dinh vi (tool_change.rpm)
+    sp.tighten(1)                  # siet ren lo G2 toi khi cham gioi han torque (can PLC ban moi, D559 >= 2)
 
 Moi so (don vi / vong, goc, dung sai, toc do) lay tu robot/yaml_cfg.py -> config.yaml. Khong tu y dat hang so o day.
 Chua kiem tren thiet bi that: xem docs/22. Lop nay chi noi chuyen qua cung ket noi MC cua Link (PLC chi cho 1 ket noi).
 """
+import csv
+import math
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "Shared"))
 sys.path.insert(0, str(REPO / "PC_Code"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qd75_defs as d                                   # noqa: E402
 import qd75_trajectory as qt                            # noqa: E402
 from robot import yaml_cfg                              # noqa: E402
+from thread_store import ThreadStore                    # noqa: E402
 
 
 class SpindleRejected(RuntimeError):
@@ -41,9 +47,12 @@ def _w32(x):
 
 
 class Spindle:
-    def __init__(self, link, cfg=None):
+    def __init__(self, link, cfg=None, threads=None):
+        """threads: ThreadStore(real=True) khi noi PLC THAT; mac dinh ban trong bo nho (gia lap khong ghi de goc that)."""
         self.link = link
         self.cfg = cfg or yaml_cfg.load()
+        self.threads = threads or ThreadStore()
+        self.last_units = None                           # goc (don vi) cua lan siet theo torque gan nhat trong phien
 
     # ---- co ban ----
     def _cmd(self, code, name, timeout=2.0):
@@ -162,6 +171,134 @@ class Spindle:
         if not st["aligned"]:
             raise SpindleError(f"sau xoay {n} vong goc luc giac lech (sai so {st['err_units']} don vi)")
         return st
+
+    # ---- siet ren theo torque ----
+    def has_tighten(self):
+        return self.link.rd(d.SP_D_VER)[0] >= 2
+
+    def need_tighten(self):
+        """Goi TRUOC khi robot chay: PLC ban cu khong co lenh TIGHTEN thi dung ngay, khong de hong giua chung trong lo ga."""
+        if not self.has_tighten():
+            raise SpindleError(f"PLC chua co lenh siet theo torque (D{d.SP_D_VER} = 0): nap 08_P_SPINDLE.st ban moi vao GX Works2, "
+                               "hoac dat tool_change.tighten_mode = turns (siet theo so vong)")
+
+    def _tq(self):
+        """-> dict torque (%), dinh (%), pha, ket qua, vong that tu luc bat dau siet."""
+        w = self.link.rd(d.SP_D_TPH, d.SP_D_TPOS1 + 2 - d.SP_D_TPH)
+        g = lambda a: w[a - d.SP_D_TPH]                                              # noqa: E731
+        i32 = lambda a: (g(a) & 0xFFFF) | (_s16(g(a + 1)) << 16)                     # noqa: E731
+        return dict(phase=g(d.SP_D_TPH), res=g(d.SP_D_TRES), tq=_s16(g(d.SP_D_TQ)) / 10.0, peak=_s16(g(d.SP_D_TPEAK)) / 10.0,
+                    droop=_s16(g(d.SP_D_TDROOP)), turns=(i32(d.SP_D_TPOS1) - i32(d.SP_D_TPOS0)) / d.SP_UPR)
+
+    def tighten(self, k, timeout=60.0, log=None):
+        """Siet ren mui lo k (0..3) toi khi cham gioi han torque; PLC tu dung, lui het luc ep. Xong: D514 = goc moi, M463 = 1 (robot duoc nhac).
+        Cham som / het vong ma chua cham / con ket -> SpindleError, M463 van 0 (PLC khong cho robot nhac). -> dict(units, turns, peak)."""
+        tc, lk = self.cfg.tool_change, self.link
+        lo, hi = tc.tighten_window(k)
+        self.need_tighten()
+        lk.wr(d.SP_D_DIST, _w32(int(round(hi * d.SP_UPR))))
+        lk.wr(d.SP_D_TLIM, [int(tc.tighten_torque_pct), tc.TIGHTEN_HOLD, int(round(tc.tighten_relax_deg * d.SP_UPR / 360.0))])
+        self.threads.start(k)
+        rows, t0 = [], lk.now()
+        try:
+            self._cmd(d.SP_CMD["TIGHTEN"], "TIGHTEN")
+        except SpindleRejected:
+            self.threads.drop(k)                                 # PLC khong nhan: truc chua quay
+            raise
+        try:
+            while True:
+                lk.check_cancel()
+                lk.beat()
+                st, m = self.status(), self._tq()
+                rows.append((round(lk.now() - t0, 3), round(m['turns'], 3), m['tq'], m['droop']))
+                if st["state"] in (0, 9):
+                    break
+                if lk.now() - t0 > timeout:
+                    raise TimeoutError(f"spindle: qua {timeout:g} s cho siet ren")
+                lk.sleep(lk.poll)
+            m = self._tq()                                       # doc lai sau khi PLC bao xong
+            info = f"{m['turns']:.2f} vong that, dinh torque {m['peak']:.0f} % (gioi han {tc.tighten_torque_pct:g} %)"
+            if log:
+                log(f"  [siet ren G{k + 1}] {info}; ket qua PLC: {d.SP_TRES.get(m['res'], m['res'])}")
+            tail = f" ({info}). Mui con trong lo ga, robot khong nhac: dung \"Rut an toan\" > \"Nha ren tai cho\", roi kiem ren / nguong torque."
+            if st["state"] == 9 or m['res'] not in (1, 2):
+                raise SpindleError(f"siet ren G{k + 1}: {d.SP_TRES.get(m['res'], '?') if m['res'] else 'dung giua chung'}, D505 = {st['state']}" + tail)
+            if m['res'] == 2:
+                raise SpindleError(f"siet ren G{k + 1}: het {hi:g} vong ma CHUA CHAT (khong bat ren, tuot, hoac so vong dat thap)" + tail)
+            if m['turns'] < lo:
+                raise SpindleError(f"siet ren G{k + 1}: cham torque SOM, truoc {lo:g} vong (cheo ren, ep qua sau, ket, hoac nguong torque qua thap)" + tail)
+            units = lk.rd(d.SP_D_TANG)[0]
+            self._hold_angle(units)
+        except BaseException:
+            try:
+                self.threads.put(k, state='loi', turns=round(self._tq()['turns'], 3))
+            except Exception:                                    # noqa: BLE001  (mat ket noi: con 'dang_siet', cung chan nha tu dong)
+                pass
+            raise
+        finally:
+            self._save_trace(k, rows, log)
+        self.last_units = units
+        self.threads.put(k, state='ok', units=units, turns=round(m['turns'], 3), peak_pct=m['peak'], limit_pct=tc.tighten_torque_pct)
+        return dict(units=units, turns=m['turns'], peak=m['peak'])
+
+    def _hold_angle(self, units):
+        """Nhan goc dang dung lam goc can (D514, chu ky 1 vong) roi ALIGN de xoa M466. ALIGN chi quay thuan: lech qua dung sai se siet them
+        gan 1 vong, nen kiem D506 TRUOC khi gui."""
+        lk, tol = self.link, self.cfg.spindle.tol_units
+        lk.wr(d.SP_D_OFFSET, [int(units), d.SP_UPR, tol])
+        lk.sleep(0.1)
+        e = _s16(self.status()["err_units"])
+        if abs(e) > tol // 2:
+            raise SpindleError(f"goc spindle troi {e} don vi sau khi dung: KHONG gui ALIGN (se quay them gan 1 vong)")
+        self.align()
+
+    def _save_trace(self, k, rows, log=None):
+        """Vet torque theo thoi gian de chon nguong. Chi ghi khi noi PLC that; loi ghi khong anh huong viec chay."""
+        if not self.threads.real or not rows:
+            return
+        try:
+            p = REPO / "PC_Code" / "logs" / "siet_ren"
+            p.mkdir(parents=True, exist_ok=True)
+            f = p / f"G{k + 1}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+            with open(f, "w", newline="", encoding="utf-8") as h:
+                w = csv.writer(h)
+                w.writerow(("t_s", "vong_that", "torque_pct", "do_lech_don_vi"))
+                w.writerows(rows)
+            if log:
+                log(f"  vet torque: {f}")
+        except OSError:
+            pass
+
+    def release_offset(self, k):
+        """Goc can (do) de nha mui lo k: goc da luu neu siet theo torque, None = tinh tu config (siet theo so vong). Khong chac -> SpindleError."""
+        if self.threads.err:
+            raise SpindleError(self.threads.err + ": thao mui bang tay, roi xoa file do")
+        r = self.threads.get(k)
+        if r is None:
+            return None
+        if r.get('state') != 'ok':
+            raise SpindleError(f"lan siet ren G{k + 1} gan nhat chua xong / loi ({r.get('time', '?')}): khong chac goc spindle, KHONG nha tu dong. "
+                               "Dung \"Nha ren tai cho\" neu mui con trong lo ga, hoac thao mui bang tay")
+        return r['units'] * 360.0 / d.SP_UPR
+
+    def release_revs(self, k, revs):
+        """So vong nha: nhu config; siet theo torque ma quay nhieu hon thi = vong that + 0,5 lam tron LEN (cung quy tac ToolChange.thread)."""
+        r = self.threads.get(k) or {}
+        t = float(r.get('turns') or 0)
+        return max(int(revs), math.ceil(t + 0.5 - 0.02)) if t > 0 else int(revs)      # 0,02: sai so doc vi tri + goc noi
+
+    def unscrew_here(self, k, log=print):
+        """Sau khi siet loi: robot dung yen o diem ep, nha ren nguoc so vong nguyen tai cho (khong doi goc cuoi)."""
+        revs = self.release_revs(k, self.cfg.tool_change.thread(k)[2])
+        if self.status()["state"] == 9:
+            self.reset()
+        self.configure()                                         # toc do, dung sai, thoi gian
+        self._hold_angle(self.status()["angle"])
+        self.threads.put(k, state='loi', turns=(self.threads.get(k) or {}).get('turns', 0))
+        log(f"  nha ren G{k + 1}: {revs} vong nguoc tai cho")
+        self.turns(revs, forward=False)
+        self.threads.drop(k)
+        return revs
 
     def reset(self):
         self._cmd(d.SP_CMD["RESET"], "RESET")

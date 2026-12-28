@@ -2,7 +2,7 @@
 
   from robot import yaml_cfg
   y = yaml_cfg.load()              # dung cache; yaml_cfg.reload() de doc lai sau khi sua file
-  y.tool_change.revs, y.spindle.period_units, y.drill_params(2.5)
+  y.tool_change.thread(k), y.spindle.period_units, y.drill_params(2.5)
 
 Nguyen tac:
   * CHI chua tham so quy trinh. Gioi han an toan ([safety_tier], [soft_limits], [generation_limits], speed_limit_pps) o lai config.ini.
@@ -139,9 +139,13 @@ class ToolChange:
     hole_offset_mm: list = field(default_factory=lambda: [[0.0, 0.0]] * 4)
     approach_mm: float = 30.0
     press_mm: float = 10.0
-    revs: float = 5.0
+    load_turns: list = field(default_factory=lambda: [6.5] * 4)      # tong vong SIET khi nap cua G1..G4, buoc 0,1
+    tighten_mode: str = 'turns'       # 'turns' = du so vong load_turns; 'torque' = toi khi cham gioi han torque (can PLC D559 >= 2)
+    tighten_torque_pct: float = 30.0  # gioi han torque khi siet, % dinh muc HF-KP13 (1..100)
+    tighten_early_turns: float = 3.0  # cham som hon load_turns - so nay -> loi
+    tighten_over_turns: float = 5.0   # het load_turns + so nay ma chua cham -> loi
+    tighten_relax_deg: float = 5.0    # lui sau khi cham de het luc ep luc giac vao ga
     load_direction: str = 'forward'
-    release_revs: float = None
     lift_mm: float = 50.0
     rpm: float = 60.0
     dwell_after_press_s: float = 0.3
@@ -150,11 +154,22 @@ class ToolChange:
     chuck_len_mm: float = 30.0
     clearance_min_mm: float = 2.0
     mouth_z_mm: float = None          # do cao mieng lo THAT so voi mat ban (mm); None = lay tu mo hinh tool_rack (120,5)
-    load_extra_deg: float = None      # goc THUAN them sau `revs` vong nguyen khi nap (180 = nap 5,5 vong); None / 0 = khong them
+
+    def thread(self, k):
+        """Lo k (0..3) -> (revs, extra_deg, release_revs): siet = revs vong NGUYEN (TURNS) + extra_deg (ALIGN thuan); nha = vong NGUYEN
+        nguoc, lam tron LEN cua siet + 0,5 (PLC khong xoay nguoc phan le; nha thieu thi robot nhac khi ren con dinh). NOI TINH DUY NHAT."""
+        t10 = round(self.load_turns[k] * 10)
+        return t10 // 10, (t10 % 10) * 36.0, -(-(t10 + 5) // 10)
+
+    TIGHTEN_HOLD = 2                  # x 0,1 s: cham lien tuc bao lau moi dung (khong phai truong dataclass)
 
     @property
-    def release_revs_eff(self):
-        return self.revs if self.release_revs is None else self.release_revs
+    def by_torque(self):
+        return self.tighten_mode == 'torque'
+
+    def tighten_window(self, k):
+        """(som nhat, toi da) vong khi siet theo torque. So vong nha tinh lai theo so vong siet THAT neu nhieu hon (Spindle.release_revs)."""
+        return max(0.5, self.load_turns[k] - self.tighten_early_turns), self.load_turns[k] + self.tighten_over_turns
 
     @property
     def load_sign(self):
@@ -271,9 +286,10 @@ def parse(doc, path=''):
         _fail('spindle.hex_offset_deg', f'phai nho hon index_deg ({sp.index_deg:g}); lay hex_offset mod index')
 
     c = doc.get('tool_change') or {}
-    keys = ('rack_center_x_mm', 'rack_center_y_mm', 'rack_rotate_deg', 'hole_offset_mm', 'approach_mm', 'press_mm', 'revs',
-            'load_direction', 'release_revs', 'lift_mm', 'rpm', 'dwell_after_press_s', 'dwell_after_turn_s', 'align_before_descent',
-            'chuck_len_mm', 'clearance_min_mm', 'mouth_z_mm', 'load_extra_deg')
+    keys = ('rack_center_x_mm', 'rack_center_y_mm', 'rack_rotate_deg', 'hole_offset_mm', 'approach_mm', 'press_mm', 'load_turns',
+            'tighten_mode', 'tighten_torque_pct', 'tighten_early_turns', 'tighten_over_turns', 'tighten_relax_deg',
+            'load_direction', 'lift_mm', 'rpm', 'dwell_after_press_s', 'dwell_after_turn_s', 'align_before_descent',
+            'chuck_len_mm', 'clearance_min_mm', 'mouth_z_mm')
     _only(c, keys, 'tool_change')
     ho = c.get('hole_offset_mm')
     if not isinstance(ho, list) or len(ho) != 4 or any(not isinstance(p, (list, tuple)) or len(p) != 2 for p in ho):
@@ -284,24 +300,39 @@ def parse(doc, path=''):
                 _fail('tool_change.hole_offset_mm', f'{p!r}: moi so phai trong [-50, 50] mm')
     if c.get('load_direction') not in ('forward', 'reverse'):
         _fail('tool_change.load_direction', f'phai la forward hoac reverse, dang la {c.get("load_direction")!r}')
+    if c.get('tighten_mode') not in ('turns', 'torque'):
+        _fail('tool_change.tighten_mode', f'phai la turns hoac torque, dang la {c.get("tighten_mode")!r}')
+    lt = c.get('load_turns')
+    if not isinstance(lt, list) or len(lt) != 4 or any(isinstance(t, bool) or not isinstance(t, (int, float)) for t in lt):
+        _fail('tool_change.load_turns', 'phai la 4 so vong siet [G1, G2, G3, G4]')
+    for t in lt:
+        if not 1 <= t <= 11 or abs(t * 10 - round(t * 10)) > 1e-6:
+            _fail('tool_change.load_turns', f'{t!r}: phai trong 1..11 vong, buoc 0,1')
     tc = ToolChange(
         _num(c, 'rack_center_x_mm', 'tool_change', -2000, 2000, True), _num(c, 'rack_center_y_mm', 'tool_change', -2000, 2000, True),
         _num(c, 'rack_rotate_deg', 'tool_change', -360, 360, True), [[float(x) for x in p] for p in ho],
         _num(c, 'approach_mm', 'tool_change', 5, 150), _num(c, 'press_mm', 'tool_change', 0, 40),
-        _num(c, 'revs', 'tool_change', 0.5, 50), c['load_direction'], _num(c, 'release_revs', 'tool_change', 0.5, 50, True),
+        [float(t) for t in lt], c['tighten_mode'], _num(c, 'tighten_torque_pct', 'tool_change', 1, 100, integer=True),
+        _num(c, 'tighten_early_turns', 'tool_change', 0.5, 5), _num(c, 'tighten_over_turns', 'tool_change', 0.5, 5),
+        _num(c, 'tighten_relax_deg', 'tool_change', 0, 30), c['load_direction'],
         _num(c, 'lift_mm', 'tool_change', 5, 200), _num(c, 'rpm', 'tool_change', 1, 300),
         _num(c, 'dwell_after_press_s', 'tool_change', 0, 30), _num(c, 'dwell_after_turn_s', 'tool_change', 0, 30),
         _bool(c, 'align_before_descent', 'tool_change'), _num(c, 'chuck_len_mm', 'tool_change', 0, 100),
-        _num(c, 'clearance_min_mm', 'tool_change', -50, 50), _num(c, 'mouth_z_mm', 'tool_change', 50, 300, True),
-        _num(c, 'load_extra_deg', 'tool_change', 0, 359.9, True))
-    if tc.load_extra_deg and sp.index_deg != 360:
-        _fail('tool_change.load_extra_deg', f'chi dung duoc khi spindle.index_deg = 360 (dang {sp.index_deg:g})')
-    for nm in ('revs', 'release_revs'):
-        v = getattr(tc, nm)
-        if v is not None and abs(v * 2 - round(v * 2)) > 1e-9:
-            _fail(f'tool_change.{nm}', f'{v:g}: phai la boi cua 0,5 vong; de giu can goc luc xong nen dung SO NGUYEN vong')
-        if v is not None and abs(v - round(v)) > 1e-9:
-            _fail(f'tool_change.{nm}', f'{v:g}: nua vong lam spindle dung LECH goc luc xong; dung so nguyen vong')
+        _num(c, 'clearance_min_mm', 'tool_change', -50, 50), _num(c, 'mouth_z_mm', 'tool_change', 50, 300, True))
+    if tc.by_torque:
+        if tc.load_direction != 'forward' or not sp.forward_is_positive or sp.index_deg != 360:
+            _fail('tool_change.tighten_mode', 'torque chi dung duoc voi load_direction forward, forward_is_positive true, index_deg 360')
+        if tc.rpm > 60:
+            _fail('tool_change.tighten_mode', f'torque can rpm <= 60 (dang {tc.rpm:g}): nhanh hon thi do lech khi quay bi hieu nham la ket')
+        far = max(tc.tighten_window(k)[1] for k in range(4)) + 1.5
+        if far * 60.0 / tc.rpm > 55.0:
+            _fail('tool_change.tighten_over_turns', f'siet / nha toi {far:g} vong @ {tc.rpm:g} v/ph lau hon 55 s (PLC gioi han 60 s): giam so vong hoac tang rpm')
+    for k in range(4):
+        _, extra, rel = tc.thread(k)
+        if extra and sp.index_deg != 360:
+            _fail('tool_change.load_turns', f'G{k + 1} co phan le vong: chi dung duoc khi spindle.index_deg = 360 (dang {sp.index_deg:g})')
+        if rel * 60.0 / tc.rpm > 50.0:
+            _fail('tool_change.load_turns', f'G{k + 1}: nha {rel} vong @ {tc.rpm:g} v/ph lau hon 50 s (PLC gioi han 60 s)')
     if tc.lift_mm <= 0 or tc.approach_mm <= 0:
         _fail('tool_change', 'approach_mm va lift_mm phai > 0')
     if tc.rpm > sp.max_rpm:

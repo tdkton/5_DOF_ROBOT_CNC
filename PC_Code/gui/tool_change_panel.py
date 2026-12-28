@@ -3,7 +3,7 @@ mode='real' = VAN HANH > Thay khoan (PLC THAT); mode='sim' = MO PHONG > Thay kho
 
 GUI chi la ban phim (--stdin-keys): tool_cycle_run tu kiem override_max, D325 = 3 (xac nhan goc o nut chung dau tab), precheck PLC
 (M139 / M110 / M111 / M116, Servo ON), chay thu gia lap truoc; cau hoi 'yes' do cong chay that tra loi (gui/real_gate.py).
-Tham so quy trinh (approach, press, revs, rpm, mouth_z_mm)
+Tham so quy trinh (approach, press, load_turns, rpm, mouth_z_mm)
 lay tu config.yaml tool_change. Loi / STOP: CLI dung spindle + 4 truc, KHONG ve home, KHONG nha D520.
 """
 import re
@@ -11,11 +11,12 @@ from pathlib import Path
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from gui.proc_console import ProcConsole, free_plc_for_cli, plc_blocked
+from gui.proc_console import ProcConsole, free_plc_for_cli, guard_step_box, plc_blocked
+from gui.tighten_info import TightenInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'tools' / 'tool_cycle_run.py'
-OVR_MAX_GUI = 0.35                    # 2026-12-22 nguoi van hanh yeu cau nang 0.25 -> 0.35 (gia lap + that)
+OVR_MAX_GUI = 0.45      # 2026-12-28 nguoi van hanh yeu cau nang tran 0.35 -> 0.45 (= override_max); mac dinh van 0.35
 OVR_DEFAULT_GUI = 0.35
 MODES = (('load', 'NẠP mũi từ lỗ'), ('unload', 'NHẢ (trả) mũi về lỗ'), ('swap', 'ĐỔI mũi: trả về lỗ cũ rồi nạp lỗ mới'))
 RE_STEP = re.compile(r'\[(\d+)/(\d+)\] (.*)')
@@ -76,8 +77,8 @@ class ToolChangePanel(QtCore.QObject):
         self.sp_ov.setValue(OVR_DEFAULT_GUI)
         self.sp_ov.setToolTip(f'Tối đa {OVR_MAX_GUI:g}. tool_cycle_run còn tự kiểm override_max trong config.ini.')
         self.cb_step = QtWidgets.QCheckBox('Từng bước (chờ bấm "Bước tiếp" trước MỖI bước)')
-        self.cb_step.setChecked(True)
-        self.cb_step.setToolTip('--step. Nên bật cho các lần chạy thật đầu tiên.')
+        guard_step_box(self.cb_step, self.win)
+        self.cb_step.setToolTip('--step. Mặc định TẮT, bấm bật phải xác nhận. Nên bật cho các lần chạy thật đầu tiên.')
         f.addRow('Thao tác:', self.cb_mode)
         f.addRow('Lỗ mũi:', self.sp_slot)
         self.lbl_from = QtWidgets.QLabel('Trả mũi cũ về:')
@@ -94,6 +95,8 @@ class ToolChangePanel(QtCore.QObject):
                       _btn('Chạy THẬT với PLC', self.run, '#b00020',
                            tip='Lập kế hoạch, chạy thử PLC giả, kiểm PLC (D325 = 3, servo, an toàn) rồi chờ yes '
                                '(xem trước nếu bật ở đầu tab).'))
+        self.tq_info = TightenInfo(self.con, self._tq_holes, self.sim)
+        v.addWidget(self.tq_info)
         v.addWidget(self.b_run)
 
         self.lbl_mode = QtWidgets.QLabel()
@@ -190,7 +193,13 @@ class ToolChangePanel(QtCore.QObject):
             return [(self.sp_from.value() - 1, 'trả'), (g, 'nạp')]
         return [(g, 'nạp' if mode == 'load' else 'trả')]
 
+    def _tq_holes(self):
+        h = self._holes()
+        return [k + 1 for k, a in h if a == 'nạp'], [k + 1 for k, a in h if a == 'trả']
+
     def refresh_points(self, *_):
+        if hasattr(self, 'tq_info'):
+            self.tq_info.refresh()
         if not hasattr(self, 'tb_pts'):
             return
         try:
@@ -208,7 +217,7 @@ class ToolChangePanel(QtCore.QObject):
         win = self.win
         has_ik = getattr(win, 'cfg', None) is not None and getattr(win, 'robot', None) is not None
         rows, colors, bad, q = [], [], [], np.zeros(4)
-        spec = (('W1', 'standby', 'PTP', 'điểm chờ trên lỗ (cao chung)'),
+        spec = (('W1', 'standby', 'PTP', 'điểm chờ trên lỗ (đầu mũi ra hẳn khỏi lỗ)'),
                 ('W2', 'app', 'LINE', f'vị trí chờ: trên miệng {y.approach_mm:g} mm, căn lục giác, khoá D520=1'),
                 ('W3', 'press', 'LINE', f'ép: dưới miệng {y.press_mm:g} mm, xoay ren'),
                 ('W4', 'lift', 'LINE', f'nâng: trên miệng {y.lift_mm:g} mm, nhả D520=0'))
@@ -229,9 +238,10 @@ class ToolChangePanel(QtCore.QObject):
                              f'{p[2] - P["top"]:+.1f}', *qs, desc])
                 colors.append('#fff3e0' if n else None)
         self._fill(self.tb_pts, rows, colors)
-        hz = max(79.5, y.approach_mm, y.lift_mm)
+        ks = sorted({k for k, _ in self._holes()})
+        hz = ', '.join(f'G{k + 1} {tcy.standby_height(k, y):g}' for k in ks)
         mz = 'config.yaml mouth_z_mm' if y.mouth_z_mm is not None else 'mô hình CAD gá'
-        txt = (f'Miệng lỗ z = {P["top"]:.1f} mm ({mz}). W1 cao hơn miệng {hz:g} mm = max(79,5; approach; lift). '
+        txt = (f'Miệng lỗ z = {P["top"]:.1f} mm ({mz}). W1 cao hơn miệng: {hz} mm = max(79,5; approach; lift; độ nhô mũi + 15). '
                'Sau W4: LINE lên cao W1 rồi PTP về HOME. Góc q tính IK (mũi chỉ xuống), chuỗi từ HOME; '
                'là số dự tính, không phải số đo.')
         if y.mouth_z_mm is not None and abs(y.mouth_z_mm - float(tcy.tool_rack.HOLE_Z_LOCAL)) > 0.5:
@@ -241,18 +251,17 @@ class ToolChangePanel(QtCore.QObject):
             txt += f' <b style="color:#b00020">IK lỗi: {", ".join(bad)}.</b>'
         self.lbl_pts.setText(txt)
 
-        ks = sorted({k for k, _ in self._holes()})
         off = '; '.join(f'G{k + 1}: ({y.hole_offset_mm[k][0]:g}, {y.hole_offset_mm[k][1]:g})' for k in ks)
         fwd = y.load_direction == 'forward'
-        extra = y.load_extra_deg or 0
         par = [
             ('mouth_z_mm', f'{y.mouth_z_mm:g}' if y.mouth_z_mm is not None else 'None (CAD)', 'cao miệng lỗ so với mặt bàn (mm)'),
             ('approach_mm', f'{y.approach_mm:g}', 'W2 trên miệng'),
             ('press_mm', f'{y.press_mm:g}', 'W3 dưới miệng (ép lò xo)'),
             ('lift_mm', f'{y.lift_mm:g}', 'W4 trên miệng'),
-            ('h_standby', f'{hz:g}', 'W1 trên miệng = max(79,5; approach; lift)'),
-            ('revs (nạp)', f'{y.revs:g}' + (f' + {extra:g}°' if extra else ''), 'vòng siết khi nạp (+ góc thêm load_extra_deg)'),
-            ('release_revs (nhả)', f'{y.release_revs_eff:g}', 'vòng nhả khi trả mũi'),
+            ('h_standby', hz, 'W1 trên miệng = max(79,5; approach; lift; độ nhô mũi + 15)'),
+            ('load_turns (siết)', '; '.join(f'G{k + 1}: {y.load_turns[k]:g}' for k in ks), 'vòng siết khi nạp, riêng từng lỗ (đổi ở CALIBRATION > Thử nạp/nhả)'),
+            ('tighten_mode', y.tighten_mode + (f' ({y.tighten_torque_pct:g} %)' if y.by_torque else ''), 'cách siết: turns = đủ số vòng, torque = tới khi chạm giới hạn torque'),
+            ('nhả', '; '.join(f'G{k + 1}: {y.thread(k)[2]}' for k in ks), 'vòng nhả khi trả mũi = siết + 0,5, làm tròn lên vòng nguyên'),
             ('load_direction', y.load_direction, f'nạp quay {"thuận" if fwd else "ngược"}, nhả quay {"ngược" if fwd else "thuận"}'),
             ('rpm', f'{y.rpm:g}', 'tốc độ spindle khi siết / nhả'),
             ('dwell_after_press_s', f'{y.dwell_after_press_s:g}', 'chờ sau khi ép (s)'),

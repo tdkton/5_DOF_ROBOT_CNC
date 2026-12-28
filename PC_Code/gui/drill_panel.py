@@ -8,12 +8,14 @@ GUI chi la ban phim: drill_run tu kiem override_max, D325 = 3, chay thu PLC gia,
 tra loi (gui/real_gate.py, GD2 2026-12-24).
 Pixel: quy uoc OpenCV (tam pixel = so nguyen); toa do scene Qt = u + 0.5.
 """
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 from qtpy import QtCore, QtGui, QtWidgets
 
-from gui.proc_console import ProcConsole, free_plc_for_cli, plc_blocked
+from gui.proc_console import ProcConsole, free_plc_for_cli, guard_step_box, plc_blocked
+from gui.tighten_info import TightenInfo
 from robot.cam2 import drill as dr
 from robot.cam2.config import CAM2_YAML, Trim, load_cam2, load_drill, save_trim
 from robot.cam2.model import CameraModel, load_model
@@ -22,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'tools' / 'drill_run.py'
 JOB_FILE = ROOT / 'jobs' / 'cam2_job.json'
 JOB_FILE_SIM = ROOT / 'jobs' / 'cam2_sim_job.json'          # ban mo phong: khong ghi de job that
-OVR_MAX_GUI = 0.35
+OVR_MAX_GUI = 0.45      # 2026-12-28 nguoi van hanh yeu cau nang tran 0.35 -> 0.45 (= override_max); mac dinh van 0.35
+OVR_DEFAULT_GUI = 0.35
 MIME = 'application/x-thuanman-drillicon'
 COLORS = {1: '#1565c0', 2: '#2e7d32', 3: '#ef6c00', 4: '#ad1457'}
 ICON_BY_SLOT = {1: 'circle', 2: 'square', 3: 'triangle', 4: 'star'}
@@ -301,26 +304,81 @@ class DepthDialog(QtWidgets.QDialog):
             + ('<br><b style="color:#c62828">' + '<br>'.join(bad) + '</b>' if bad else ''))
 
 
+class SampleDialog(QtWidgets.QDialog):
+    """Xac nhan nhan cua 1 mau: anh + vien danh so, vat lieu tung phoi. Phoi 'khong ro' phai chon tay moi luu duoc."""
+    KINDS = (('– chọn –', ''), ('Ván ép', 'plywood'), ('PVC foam', 'pvc_foam'), ('Vật liệu khác', 'khac'), ('Không phải phôi (bỏ)', 'bo'))
+
+    def __init__(self, img, pieces, err='', parent=None):
+        super().__init__(parent)
+        import cv2
+        self.setWindowTitle('Lưu mẫu')
+        self.polys = [np.asarray(q, float) for q, _ in pieces]
+        lay = QtWidgets.QVBoxLayout(self)
+        k = 960 / img.shape[1]
+        v = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+        for i, q in enumerate(self.polys, 1):
+            cv2.polylines(v, [(q * k).round().astype(np.int32)], True, (0, 0, 255), 2)
+            cv2.putText(v, str(i), tuple(int(t) for t in (q.mean(0) * k - (8, -8)).round()), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
+        h, w = v.shape[:2]
+        pic = QtWidgets.QLabel()
+        pic.setPixmap(QtGui.QPixmap.fromImage(QtGui.QImage(np.ascontiguousarray(v).data, w, h, 3 * w, QtGui.QImage.Format_BGR888).copy()))
+        lay.addWidget(pic)
+        t = QtWidgets.QLabel(f'Nhận diện lỗi: {err}' if err else f'Thấy {len(pieces)} phôi. Kiểm tra vật liệu từng phôi:' if pieces
+                             else 'Không thấy phôi nào. Gá đang có phôi thì tích ô bên dưới.')
+        t.setWordWrap(True)
+        lay.addWidget(t)
+        form = QtWidgets.QFormLayout()
+        lay.addLayout(form)
+        self.cbs = []
+        for i, (_, m) in enumerate(pieces, 1):
+            cb = QtWidgets.QComboBox()
+            for a, b in self.KINDS:
+                cb.addItem(a, b)
+            cb.setCurrentIndex(max(0, cb.findData(m)))
+            cb.currentIndexChanged.connect(self._upd)
+            form.addRow(f'Phôi {i}:', cb)
+            self.cbs.append(cb)
+        self.cb_fix = QtWidgets.QCheckBox('Viền chưa sát hoặc còn sót phôi (cần khoanh lại sau)')
+        self.cb_fix.setChecked(bool(err))
+        lay.addWidget(self.cb_fix)
+        bb = QtWidgets.QDialogButtonBox()
+        self.b_ok = bb.addButton('Lưu', QtWidgets.QDialogButtonBox.AcceptRole)
+        bb.addButton('Hủy', QtWidgets.QDialogButtonBox.RejectRole)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self._upd()
+
+    def _upd(self, *_):
+        self.b_ok.setEnabled(all(cb.currentData() for cb in self.cbs))
+
+    def pieces(self):
+        return [(q, cb.currentData()) for q, cb in zip(self.polys, self.cbs) if cb.currentData() != 'bo']
+
+    def fix(self):
+        return self.cb_fix.isChecked()
+
+
 class _WpJob(QtCore.QThread):
     """Chay workpiece.detect o luong nen (~0,5 s / anh 1920x1080) de khong dung anh truc tiep."""
-    done = QtCore.Signal(object, object, str)            # WpResult, anh, nguon ('live' / 'still')
+    done = QtCore.Signal(object, object, str)            # [WpResult], anh, nguon ('live' / 'still')
 
-    def __init__(self, img, src, parent=None):
+    def __init__(self, img, src, rois, parent=None):
         super().__init__(parent)
-        self.img, self.src = img, src
+        self.img, self.src, self.rois = img, src, rois
 
     def run(self):
         from robot.cam2 import workpiece as wp
         try:
-            r = wp.detect(self.img)
+            r = wp.detect_all(self.img, None, None, *self.rois)
         except Exception as e:                                       # noqa: BLE001
-            r = wp.WpResult(False, f'{type(e).__name__}: {e}')
+            r = [wp.WpResult(False, f'{type(e).__name__}: {e}')]
         self.done.emit(r, self.img, self.src)
 
 
 # ------------------------------------------------------------------ panel ----
 class DrillPanel(QtCore.QObject):
-    COLS = ['#', 'Mũi', 'u (px)', 'v (px)', 'X (mm)', 'Y (mm)', 'Độ sâu', 'Nhô (mm)', 'Đáy z', 'n (v/ph)', 'F (mm/ph)', 'Trạng thái']
+    COLS = ['#', 'Mũi', 'u (px)', 'v (px)', 'X (mm)', 'Y (mm)', 'Độ sâu', 'Nhô (mm)', 'Đáy z', 'n (v/ph)', 'F (mm/ph)', 'Vật liệu', 'Trạng thái']
 
     def __init__(self, win, mode='real'):
         super().__init__(win)
@@ -330,6 +388,8 @@ class DrillPanel(QtCore.QObject):
         self.table_d = load_drill()
         self.items = []                   # PointItem, theo thu tu
         self.depths = {}                  # id(item) -> do sau
+        self.mats = {}                    # id(item) -> vat lieu chon TAY cho diem (chuot phai); khong co = tu dong
+        self.wp_mixed = False             # lan nhan dien gan nhat co >= 2 loai vat lieu: moi diem lay vat lieu theo phoi chua no
         self.model = None
         self.img_scale = 1.0              # model.W / rong anh
         self.region_item = None
@@ -348,6 +408,9 @@ class DrillPanel(QtCore.QObject):
         outer = QtWidgets.QHBoxLayout(w)
         outer.setContentsMargins(4, 4, 4, 4)
         split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        split.setChildrenCollapsible(False)
+        split.setHandleWidth(8)
+        split.setStyleSheet('QSplitter::handle { background: #c9ced6 } QSplitter::handle:hover { background: #7aa7e0 }')
         outer.addWidget(split)
 
         # --- trai: anh + bang icon
@@ -363,8 +426,8 @@ class DrillPanel(QtCore.QObject):
         pal.addStretch(1)
         self.cb_ask = QtWidgets.QCheckBox('Hỏi độ sâu khi thả')
         self.cb_ask.setChecked(True)
-        pal.addWidget(self.cb_ask)
         lv.addLayout(pal)
+        lv.addWidget(self.cb_ask)                        # dong rieng: hang icon khong ep be rong toi thieu cua nua trai
         self.view = ImageView()
         self.view.dropped.connect(self._dropped)
         self.view.hover.connect(self._hover)
@@ -377,6 +440,8 @@ class DrillPanel(QtCore.QObject):
         self.lbl_hover = QtWidgets.QLabel('–')
         self.lbl_hover.setStyleSheet('font-family: Consolas, monospace')
         lv.addWidget(self.lbl_hover)
+        for x in (self.lbl_src, self.lbl_hover):         # chu dai thay doi luc chay: khong day thanh chia
+            x.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         src = QtWidgets.QHBoxLayout()
         self.b_live = self._btn('▶ Xem trực tiếp', None, '#00695c',
                                 tip='Camera 2 THẬT (cam2_config.yaml camera.index, khóa nét / sáng, MJPG). Tự tắt khi rời tab.')
@@ -387,9 +452,11 @@ class DrillPanel(QtCore.QObject):
                                 tip='Lấy ảnh camera THẬT (trung bình average_frames khung) và GIỮ ảnh để đặt điểm khoan.\n'
                                     'Sau khi chụp KHÔNG xê dịch phôi.')
         src.addWidget(self.b_grab)
+        fit = lambda *_: self.view.fitInView(self.view.pix, QtCore.Qt.KeepAspectRatio)   # noqa: E731
         if self.sim:
             src.addWidget(self._btn('Vẽ lại ảnh giả lập', self.load_sim))
-        src.addWidget(self._btn('Vừa khung', lambda: self.view.fitInView(self.view.pix, QtCore.Qt.KeepAspectRatio)))
+        src.addWidget(self._btn('Vừa khung', fit))
+        split.splitterMoved.connect(fit)
         src.addStretch(1)
         lv.addLayout(src)
         split.addWidget(left)
@@ -408,7 +475,9 @@ class DrillPanel(QtCore.QObject):
         for k, m in self.table_d.materials.items():
             self.cb_mat.addItem(m.name, k)
         self.sp_plate = self._dsp(0, 300, 103.0, ' mm', 'Mặt gá phôi z (robot). Mặc định = mô hình camera 2 / CAD 103.')
-        self.sp_thick = self._dsp(1, 60, self.table_d.thickness, ' mm', 'Độ dày phôi (15 mm cho mọi vật liệu)')
+        self.sp_thick = self._dsp(1, 60, self.table_d.thick(self.cb_mat.currentData()), ' mm', 'Độ dày phôi của vật liệu đang chọn. Tự đổi theo vật liệu (drill_materials.yaml).\n'
+                                  'Nhiều loại phôi một lúc: phôi loại khác dùng độ dày riêng của nó.')
+        self.cb_mat.currentIndexChanged.connect(lambda *_: self.sp_thick.setValue(self.table_d.thick(self.cb_mat.currentData())))
         self.cb_held = QtWidgets.QComboBox()
         self.cb_held.addItem('Trống', 0)
         for b in self.table_d.bits:
@@ -416,10 +485,11 @@ class DrillPanel(QtCore.QObject):
         self.cb_held.setToolTip('Mũi gắn lúc đầu của lần mô phỏng.' if self.sim else 'Theo ô "Mũi đang gắn" chung ở đầu tab.')
         self.cb_held.currentIndexChanged.connect(self.refresh)
         self.cb_keep = QtWidgets.QCheckBox('Giữ mũi trên spindle sau khi khoan')
-        self.sp_ov = self._dsp(0.05, OVR_MAX_GUI, OVR_MAX_GUI, '', f'Tối đa {OVR_MAX_GUI:g}; drill_run còn kiểm override_max trong config.ini. '
+        self.sp_ov = self._dsp(0.05, OVR_MAX_GUI, OVR_DEFAULT_GUI, '', f'Tối đa {OVR_MAX_GUI:g}; drill_run còn kiểm override_max trong config.ini. '
                                'Lưu ý: tốc độ tiến khoan thực = F × override.', 2, 0.05)
         self.cb_step = QtWidgets.QCheckBox('Từng bước (chạy thật)')
-        self.cb_step.setChecked(True)
+        guard_step_box(self.cb_step, self.win)
+        self.cb_step.setToolTip('--step. Mặc định TẮT, bấm bật phải xác nhận. Nên bật cho lần khoan thật đầu tiên.')
         f.addWidget(QtWidgets.QLabel('Vật liệu:'), 0, 0)
         f.addWidget(self.cb_mat, 0, 1)
         f.addWidget(QtWidgets.QLabel('Mặt gá z:'), 0, 2)
@@ -436,13 +506,14 @@ class DrillPanel(QtCore.QObject):
                               'So ảnh đang hiện với ảnh GÁ TRỐNG: khoanh phôi trên gá trắng, gợi ý vật liệu (ván ép / PVC foam). '
                               'Chỉ GỢI Ý: kiểm tra lại ô Vật liệu (sai vật liệu = sai n, F).')
         self.b_wpref = self._btn('Chụp gá trống', self.save_wp_reference,
-                                 tip='Gá KHÔNG có phôi: lưu ảnh tham chiếu (calibration/cam2/material_empty.png). '
+                                 tip='Gá KHÔNG có phôi: THÊM 1 ảnh nền (calibration/cam2/material_empty/, tối đa 20; không ghi đè). '
+                                     'Chụp mỗi điều kiện ánh sáng 1–2 ảnh, lúc nhận diện tự chọn ảnh giống nhất. '
                                      'Chụp lại khi dời camera / đổi đèn nhiều.')
         self.cb_wp_auto = QtWidgets.QCheckBox('Tự nhận diện (sau khi chụp + ~2 s/lần khi xem trực tiếp)')
         self.cb_wp_auto.setChecked(True)
         self.b_wpsave = self._btn('Lưu mẫu', self.save_wp_sample,
-                                  tip='Lưu ảnh hiện tại làm MẪU có nhãn = vật liệu đang chọn ở ô Vật liệu (chọn ĐÚNG trước khi bấm). '
-                                      'calibration/cam2/material_samples/. Càng nhiều mẫu (vị trí, giờ trong ngày) càng đo được độ chính xác thật.')
+                                  tip='Lưu ảnh camera 2 + viền và vật liệu TỪNG phôi (xác nhận / sửa trước khi lưu) vào calibration/cam2/material_samples/. '
+                                      'Dùng để đo độ chính xác và làm dữ liệu học YOLO. Nên lưu cả ca nhận SAI, nhiều vị trí và ánh sáng khác nhau.')
         self.b_wpeval = self._btn('Kiểm độ chính xác', self.eval_wp_samples,
                                   tip='Chạy nhận diện trên mọi mẫu đã lưu -> % đúng (độ chính xác THẬT trên mẫu của máy này).')
         self.lbl_wp_big = QtWidgets.QLabel('Vật liệu: –')
@@ -460,9 +531,10 @@ class DrillPanel(QtCore.QObject):
         self.lbl_wp.setWordWrap(True)
         f.addWidget(self.lbl_wp, 7, 0, 1, 4)
         self.wp_items = []
-        self.wp_poly_px, self.wp_img_w, self.wp_zone_item = None, 0, None     # vien phoi (anh goc) + vung lam viec tren phoi
+        self.wp_pieces, self.wp_img_w, self.wp_zone_item = [], 0, None        # [(vien phoi (anh goc), vat lieu)] + vung lam viec tren phoi
         self.wp_job = None
-        self.wp_hist = []                 # p_ply cac lan gan nhat khi xem truc tiep (lam muot)
+        self.live_chk = None              # trang thai doi camera on dinh (_live_settled)
+        self.wp_track = None              # workpiece.PieceTracker khi xem truc tiep (giu vien + vat lieu on dinh)
         self.wp_last_t = 0.0
         rv.addWidget(g)
         for x in (self.cb_mat, self.sp_plate, self.sp_thick):
@@ -527,8 +599,19 @@ class DrillPanel(QtCore.QObject):
         self.con = ProcConsole(self.win, self.log, ROOT)
         self.con.state.connect(self._on_state)
         self.con.line.connect(self._on_line)
-        split.addWidget(right)
+        self.tq_info = TightenInfo(self.con, lambda: (sorted({i.slot for i in self.items}) or [1, 2, 3, 4], []), self.sim)
+        rv.insertWidget(rv.indexOf(run), self.tq_info)                # ngay tren hang nut chay
+        sc = QtWidgets.QScrollArea()                     # nua phai cuon rieng: khong ep be rong, keo thanh chia duoc het
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QtWidgets.QFrame.NoFrame)
+        sc.setMinimumSize(200, 200)
+        sc.setWidget(right)
+        split.addWidget(sc)
         split.setSizes([700, 560])
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 1)
+        if self.sim:                                     # tab mo phong xep chong voi camera_console: giu chieu cao
+            split.setMinimumHeight(720)
 
         if self.sim:                                                 # ban mo phong: khong camera that, khong ghi cau hinh that
             for x in (self.b_live, self.b_grab, self.b_wp, self.b_wpref, self.cb_wp_auto, self.b_wpsave, self.b_wpeval,
@@ -613,7 +696,8 @@ class DrillPanel(QtCore.QObject):
     def _set_image(self, bgr, kind):
         if kind != 'live' or self.img_kind != 'live':
             self._clear_wp()
-            self.wp_poly_px = None
+            self.wp_track = None
+            self.wp_pieces = []
             self._draw_wp_zone()
         self.frame, self.img_kind = bgr, kind
         self._src_label()
@@ -766,11 +850,31 @@ class DrillPanel(QtCore.QObject):
                 self.img_kind = 'live'
                 self._src_label()
         import time
-        if self.cb_wp_auto.isChecked() and time.time() - self.wp_last_t > 2.0 and (self.wp_job is None or not self.wp_job.isRunning()):
+        gap = 2.0 if self.wp_track is not None and not self.wp_track.pending else 0.5   # dang cho xac nhan: lam nhanh hon
+        if self.cb_wp_auto.isChecked() and self._live_settled(lv) and time.time() - self.wp_last_t > gap and (self.wp_job is None or not self.wp_job.isRunning()):
             from robot.cam2 import workpiece as wp
-            if wp.REF_PNG.exists():
+            if wp.reference_files():
                 self.wp_last_t = time.time()
-                self._wp_start(f.copy(), 'live')
+                self._wp_start(lv.recent(), 'live')                  # TB cac khung vua doc: bot nhieu, vien do nhay
+
+    def _live_settled(self, lv):
+        """Camera vua mo: sang / mau con troi -> ca mat ga khac anh nen -> nhan dien ra rac. Doi 2 lan so (cach 1 s) lien tiep
+        ca khung lech trung vi < 1 muc xam; qua 10 s thi thoi doi."""
+        import time
+        import cv2
+        t = time.time()
+        if self.live_chk is None or self.live_chk['lv'] is not lv:
+            self.live_chk = dict(lv=lv, t0=t, t=t, im=None, n=0, ok=False)
+            self.lbl_wp_big.setText('Đợi camera ổn định…')
+            self.lbl_wp_big.setStyleSheet('font-size: 20px; font-weight: bold; padding: 4px; border-radius: 4px; color: #777; border: 2px solid #ccc')
+        c = self.live_chk
+        if not c['ok'] and t - c['t'] >= 1.0:
+            im = cv2.resize(lv.recent(), None, fx=1 / 16, fy=1 / 16, interpolation=cv2.INTER_AREA).astype(np.float32)
+            if c['im'] is not None:
+                c['n'] = c['n'] + 1 if np.median(np.abs(im - c['im']), axis=(0, 1)).max() < 1.0 else 0
+            c['t'], c['im'] = t, im
+            c['ok'] = c['n'] >= 2 or t - c['t0'] > 10
+        return c['ok']
 
     # ---- nhan dien phoi (robot/cam2/workpiece.py)
     def _real_still(self, why):
@@ -790,10 +894,20 @@ class DrillPanel(QtCore.QObject):
         img = self._real_still('Chụp gá trống')
         if img is None:
             return
-        if QtWidgets.QMessageBox.question(self.win, 'Chụp gá trống', 'Gá đang TRỐNG (không phôi, không vật lạ trên mặt trắng)?\n'
-                                          'Lưu ảnh này làm tham chiếu nhận diện phôi.') != QtWidgets.QMessageBox.Yes:
-            return
         from robot.cam2 import workpiece as wp
+        warn = ''
+        if wp.reference_files():                                     # anh nen lan phoi -> sau nay dat phoi dung cho do se 'khong thay'
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+            try:
+                r = wp.detect(img, None, None, *self._wp_rois(img.shape))
+                warn = f'⚠ So với ảnh nền cũ đang thấy vật: {r.msg}.\nCòn phôi trên gá thì bấm No.\n\n' if r.ok else ''
+            except Exception as e:                                   # noqa: BLE001
+                warn = f'(không kiểm được gá trống: {type(e).__name__}: {e})\n\n'
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
+        if QtWidgets.QMessageBox.question(self.win, 'Chụp gá trống', warn + 'Gá đang TRỐNG (không phôi, không vật lạ trên mặt trắng)?\n'
+                                          'Thêm ảnh này vào bộ ảnh nền nhận diện phôi.') != QtWidgets.QMessageBox.Yes:
+            return
         ok, msg = wp.save_reference(img)
         self.lbl_wp.setText(('✔ ' if ok else '✖ ') + msg)
         self.lbl_wp.setStyleSheet(f'color:{"#2e7d32" if ok else "#b00020"}')
@@ -808,95 +922,152 @@ class DrillPanel(QtCore.QObject):
         img = self._real_still('Nhận diện phôi')
         if img is None:
             return
-        self.wp_hist = []
         self._wp_start(img, 'still')
+
+    def _wp_rois(self, shape):
+        """Vung xet vat lieu = vung khoan robot (net dut xanh la), theo hieu chuan + mat phoi hien tai. Chua hieu chuan -> khong gioi han."""
+        from robot.cam2 import workpiece as wp
+        if self.model is None or self.model.source != 'calib':
+            return None, None
+        return wp.roi_masks(self.model, self.job().z_top, shape)
 
     def _wp_start(self, img, src):
         if self.wp_job is not None and self.wp_job.isRunning():
             if src == 'live':
                 return
             self.wp_job.wait(3000)
-        self.wp_job = _WpJob(img, src, self)
+        self.wp_job = _WpJob(img, src, self._wp_rois(img.shape), self)
         self.wp_job.done.connect(self._wp_done)
         self.wp_job.start()
         if src == 'still':
             self.lbl_wp.setText('Đang nhận diện…')
 
-    def _wp_done(self, r, img, src):
+    @staticmethod
+    def _wp_judge(r, tr=None):
+        """1 phoi -> (vat lieu, do tin, p_ply, so lan TB). Xem truc tiep (tr = track): TB toi da 5 lan gan nhat."""
+        if tr is not None:
+            ps, agree = tr.p_ply, tr.agree
+        else:
+            ps, agree = ([r.feats['p_ply']] if r.material else []), r.feats.get('agree', 1.0)
+        n = len(tr.hist) if tr is not None else 0
+        if not ps:
+            return '', 0.0, r.feats.get('p_ply'), n
+        pp = float(np.mean(ps))
+        cand = 'plywood' if pp >= 0.5 else 'pvc_foam'
+        conf = (pp if cand == 'plywood' else 1 - pp) * (0.5 + 0.5 * agree)
+        return (cand if conf >= 0.6 else ''), conf, pp, min(n, 5)
+
+    def _wp_done(self, rs, img, src):
         from robot.cam2 import workpiece as wp
         if src == 'live' and self.img_kind != 'live':
             return                                                   # da chup giu anh khac: bo ket qua cu
-        ft = r.feats
-        if src == 'live' and r.ok and 'p_ply' in ft:                 # lam muot theo thoi gian
-            self.wp_hist = (self.wp_hist + [ft['p_ply']])[-5:]
-            pp = float(np.mean(self.wp_hist))
+        if src == 'live':
+            self.wp_track = self.wp_track or wp.PieceTracker()
+            trs = self.wp_track.update(rs, img.shape)
+            if not trs and self.wp_track.pending:                    # moi thay 1 lan: chua hien
+                self.lbl_wp_big.setText('Đang nhận diện…')
+                return
+            ok, js = [t.shown for t in trs], [self._wp_judge(t.shown, t) for t in trs]
         else:
-            if src == 'live':
-                self.wp_hist = []
-            pp = ft.get('p_ply')
-        mat, conf = r.material, r.conf
-        if r.ok and pp is not None and mat:
-            agree = 0.5 + 0.5 * ft.get('agree', 1.0)
-            cand = 'plywood' if pp >= 0.5 else 'pvc_foam'
-            conf = (pp if cand == 'plywood' else 1 - pp) * agree
-            mat = cand if conf >= 0.6 else ''
+            self.wp_track = None
+            ok = [r for r in rs if r.ok]
+            js = [self._wp_judge(r) for r in ok]
         self._clear_wp()
         k = self.view.scene().sceneRect().width() / img.shape[1]
-        col = {'plywood': '#ff8f00', 'pvc_foam': '#0091ea'}.get(mat, '#d50000')
-        name = wp.LABELS.get(mat, mat)
-        if r.ok:
-            pen = QtGui.QPen(QtGui.QColor('#ff1744'), 2)                 # vien phoi: DO (sat canh, workpiece._refine_poly)
+        cols = {'plywood': '#ff8f00', 'pvc_foam': '#2962ff'}         # vien + chu theo vat lieu: go CAM, PVC XANH DUONG; chua ro: DO
+        for i, (r, (mat, conf, _, _)) in enumerate(zip(ok, js)):
+            pen = QtGui.QPen(QtGui.QColor(cols.get(mat, '#d50000')), 3)   # vien phoi (sat canh, workpiece._refine_poly)
             pen.setCosmetic(True)
-            poly = QtGui.QPolygonF([QtCore.QPointF(x * k + 0.5, y * k + 0.5) for x, y in r.poly_px])
-            it = self.view.scene().addPolygon(poly, pen)
+            path = QtGui.QPainterPath()
+            path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(x * k + 0.5, y * k + 0.5) for x, y in r.poly_px]))
+            path.closeSubpath()
+            if self.region_item is not None and self.model.source == 'calib':   # chi VE phan trong vung khoan; wp_pieces giu nguyen (kiem mep)
+                path = path.intersected(self.region_item.path())
+            it = self.view.scene().addPath(path, pen)
             it.setZValue(6)
-            tx = self.view.scene().addSimpleText(f'{name} {conf * 100:.0f}%' if mat else 'không rõ')
-            tx.setBrush(QtGui.QColor(col))
+            tx = self.view.scene().addSimpleText((f'{i + 1}. ' if len(ok) > 1 else '') + (f'{wp.LABELS.get(mat, mat)} {conf * 100:.0f}%' if mat else 'không rõ'))
+            tx.setBrush(QtGui.QColor(cols.get(mat, '#d50000')))
             f_ = tx.font()
-            f_.setPointSize(28)
+            f_.setPointSize(28 if len(ok) == 1 else 20)
             f_.setBold(True)
             tx.setFont(f_)
-            c = r.poly_px.mean(0) * k
-            tx.setPos(c[0] - tx.boundingRect().width() / 2, c[1] - tx.boundingRect().height() / 2)
+            q = path.boundingRect().center()
+            tx.setPos(q.x() - tx.boundingRect().width() / 2, q.y() - tx.boundingRect().height() / 2)
             tx.setZValue(7)
-            self.wp_items = [it, tx]
-        self.wp_poly_px = np.asarray(r.poly_px, float).copy() if r.ok else None
+            self.wp_items += [it, tx]
+        self.wp_pieces = [(np.asarray(r.poly_px, float).copy(), j[0]) for r, j in zip(ok, js)]
         self.wp_img_w = img.shape[1]
         self._draw_wp_zone()
-        self.refresh()
-        if r.ok and mat:
-            big = f'{name}: {conf * 100:.0f}%'
+        mats = [j[0] for j in js]
+        kinds = sorted({m for m in mats if m})
+        if ok:
+            self.wp_mixed = len(kinds) > 1
+        n_avg = min((j[3] for j in js), default=0)
+        if kinds and len(kinds) == 1 and all(mats):
+            mat, conf = kinds[0], min(j[1] for j in js)
+            big = (f'{len(ok)} phôi · ' if len(ok) > 1 else '') + f'{wp.LABELS.get(mat, mat)}: {conf * 100:.0f}%'
+            col = cols.get(mat, '#d50000')
             sty = f'color: white; background: {col}; border: 2px solid {col}'
-            if src == 'still' or len(self.wp_hist) >= 3:             # truc tiep: doi it nhat 3 lan cho on dinh moi doi o Vat lieu
+            if src == 'still' or n_avg >= 3:                         # truc tiep: doi it nhat 3 lan cho on dinh moi doi o Vat lieu
                 i = self.cb_mat.findData(mat)
                 if i >= 0 and i != self.cb_mat.currentIndex() and self.cb_mat.isEnabled():
                     old = self.cb_mat.currentText()
                     self.cb_mat.setCurrentIndex(i)
                     self.say(f'Vật liệu: {old} → {self.cb_mat.currentText()} (nhận diện {conf * 100:.0f}%, KIỂM TRA LẠI).')
-        elif r.ok:
+        elif len(kinds) > 1:                                         # nhieu loai: moi diem theo phoi chua no (job()), khong doi o Vat lieu
+            big = f'{len(ok)} phôi · ' + ' + '.join(wp.LABELS.get(m, m) for m in kinds)
+            sty = 'color: white; background: #6a1b9a; border: 2px solid #6a1b9a'
+        elif ok:
             big, sty = 'Vật liệu: không rõ – chọn tay', 'color: #b00020; border: 2px solid #b00020'
         else:
             big, sty = 'Không thấy phôi', 'color: #777; border: 2px solid #ccc'
-        self.lbl_wp_big.setText(big + (f'  ·  TB {len(self.wp_hist)} lần' if src == 'live' and self.wp_hist else ''))
+        self.lbl_wp_big.setText(big + (f'  ·  TB {n_avg} lần' if src == 'live' and n_avg else ''))
         self.lbl_wp_big.setStyleSheet('font-size: 20px; font-weight: bold; padding: 4px; border-radius: 4px; ' + sty)
-        det = ''
-        if 'p_ply' in ft:
-            det = (f'ván ép {pp * 100:.0f}% · PVC {(1 - pp) * 100:.0f}%' + (f' · {ft["agree"] * 100:.0f}% của {ft["tiles"]} ô đồng ý'
-                                                                           if 'tiles' in ft else ''))
-        self.lbl_wp.setText(r.msg + (f'<br><small>{det}</small>' if det else '') + (f' ({r.note})' if r.note else ''))
-        self.lbl_wp.setStyleSheet(f'color:{"#2e7d32" if r.ok and mat else "#ef6c00" if r.ok else "#b00020"}')
+        txt = []
+        for i, r in enumerate(ok or rs[:1]):
+            ft, det = r.feats, ''
+            if r.ok and js[i][2] is not None:
+                pp = js[i][2]
+                det = (f'ván ép {pp * 100:.0f}% · PVC {(1 - pp) * 100:.0f}%' + (f' · {ft["agree"] * 100:.0f}% của {ft["tiles"]} ô đồng ý'
+                                                                               if 'tiles' in ft else ''))
+            txt.append((f'{i + 1}. ' if len(ok) > 1 else '') + r.msg + (f'<br><small>{det}</small>' if det else ''))
+        if len(kinds) > 1:
+            txt.append('<b>Nhiều loại vật liệu: mỗi điểm khoan tự lấy n, F theo phôi chứa nó (cột Vật liệu; chuột phải lên điểm để chọn tay).</b>')
+        note = rs[0].note if rs else ''
+        self.lbl_wp.setText('<br>'.join(txt) + (f' ({note})' if note else ''))
+        self.lbl_wp.setStyleSheet(f'color:{"#2e7d32" if ok and all(mats) else "#ef6c00" if ok else "#b00020"}')
+        self.refresh()
         if src == 'still':
-            fd = (f' · C {ft["C"]:.1f}, b {ft["b"]:.1f}, L {ft["L"]:.0f}, vân {ft["tex"]:.1f}, hướng {ft["coh"]:.2f}' if 'C' in ft else '')
-            self.say(f'Nhận diện phôi: {r.msg}{fd}' + (f' [{r.note}]' if r.note else ''))
+            for i, r in enumerate(ok or rs[:1]):
+                ft = r.feats
+                fd = (f' · C {ft["C"]:.1f}, b {ft["b"]:.1f}, L {ft["L"]:.0f}, vân {ft["tex"]:.1f}, hướng {ft["coh"]:.2f}' if 'C' in ft else '')
+                self.say(f'Nhận diện phôi{f" {i + 1}/{len(ok)}" if len(ok) > 1 else ""}: {r.msg}{fd}' + (f' [{r.note}]' if r.note else ''))
 
     # ---- vung lam viec tren phoi (xanh nuoc) = phoi lui vao edge_margin_mm  GIAO  vung khoan robot (in_region)  GIAO  khung anh
     def _piece_xy(self, z):
-        """Dinh da giac phoi (N dinh, anh) -> toa do robot (mm) tai mat phoi z, hoac None."""
-        if self.wp_poly_px is None or not self.wp_img_w:
-            return None
-        uv = self.wp_poly_px * (self.model.W / self.wp_img_w)
-        xy = self.model.to_robot(uv, z)
-        return xy if np.isfinite(xy).all() else None
+        """[(dinh da giac phoi, toa do robot (mm) tai mat phoi z; vat lieu)] moi phoi; rong = chua nhan dien / khong quy doi duoc."""
+        if not self.wp_pieces or not self.wp_img_w:
+            return []
+        out = [(self.model.to_robot(p * (self.model.W / self.wp_img_w), z), m) for p, m in self.wp_pieces]
+        return [(xy, m) for xy, m in out if np.isfinite(xy).all()]
+
+    def _piece_own(self, j):
+        """Nhu _piece_xy nhung moi phoi tinh o DUNG mat cua no (do day theo vat lieu). -> [(z, [(vien, vat lieu)])]."""
+        out = {}
+        for p, m in self.wp_pieces if self.wp_img_w else []:
+            z = j.plate_z + self._thick_of(j, m)
+            xy = self.model.to_robot(p * (self.model.W / self.wp_img_w), z)
+            if np.isfinite(xy).all():
+                out.setdefault(z, []).append((xy, m))
+        return list(out.items())
+
+    def _thick_of(self, j, m):
+        return self.table_d.thick(m) if self.wp_mixed and m and m != j.material else j.thickness
+
+    def _pieces_dist(self, P, pcs):
+        """(khoang cach vao trong phoi chua / gan diem nhat, chi so phoi do) cho tung diem."""
+        d = np.array([self._inside_dist(P, xy) for xy, _ in pcs])
+        return d.max(0), d.argmax(0)
 
     @staticmethod
     def _inside_dist(P, poly):
@@ -925,24 +1096,25 @@ class DrillPanel(QtCore.QObject):
         if self.wp_zone_item is not None:
             self.view.scene().removeItem(self.wp_zone_item)
             self.wp_zone_item = None
-        poly_xy = self._piece_xy(self.job().z_top) if self.model is not None else None
-        if poly_xy is None:
+        pcs = self._piece_own(self.job()) if self.model is not None else []
+        if not pcs:
             return
         try:
             import cv2
             from robot.vision_work import in_region
             step = 3
             k = self.wp_img_w / self.model.W                            # pixel mo hinh -> pixel anh
-            x0, y0 = np.floor(self.wp_poly_px.min(0)).astype(int) - 4
-            x1, y1 = np.ceil(self.wp_poly_px.max(0)).astype(int) + 4
+            x0, y0 = np.floor(np.vstack([p for p, _ in self.wp_pieces]).min(0)).astype(int) - 4
+            x1, y1 = np.ceil(np.vstack([p for p, _ in self.wp_pieces]).max(0)).astype(int) + 4
             x0, y0 = max(x0, 0), max(y0, 0)
             x1, y1 = min(x1, self.wp_img_w - 1), min(y1, int(round(self.model.H * k)) - 1)
             us, vs = np.meshgrid(np.arange(x0, x1 + 1, step), np.arange(y0, y1 + 1, step))
             uv = np.column_stack([us.ravel(), vs.ravel()]).astype(float)
-            xy = self.model.to_robot(uv / k, self.job().z_top)
-            ok = np.isfinite(xy).all(1)
-            m = np.zeros(len(xy), bool)
-            m[ok] = in_region(xy[ok], margin=0.0) & (self._inside_dist(xy[ok], poly_xy) >= self._edge_margin())
+            m = np.zeros(len(uv), bool)
+            for z, grp in pcs:
+                xy = self.model.to_robot(uv / k, z)
+                ok = np.isfinite(xy).all(1)
+                m[ok] |= in_region(xy[ok], margin=0.0) & (self._pieces_dist(xy[ok], grp)[0] >= self._edge_margin())
             mask = m.reshape(us.shape).astype(np.uint8) * 255
             cs, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             path = QtGui.QPainterPath()
@@ -962,41 +1134,72 @@ class DrillPanel(QtCore.QObject):
 
     def _piece_probs(self, j):
         """-> list van de theo diem (chuoi rong = trong vung phoi) neu da nhan dien phoi, nguoc lai None."""
-        poly_xy = self._piece_xy(j.z_top)
-        if poly_xy is None or not j.points:
+        pcs = self._piece_own(j)
+        if not j.points:
             return None
-        d = self._inside_dist(np.array([[p.x, p.y] for p in j.points]), poly_xy)
+        if not pcs:                                                  # truoc do thay nhieu loai, anh moi chua nhan dien: khong am tham dung 1 vat lieu
+            return ['' if p.material else 'chưa nhận diện lại phôi (lần trước có nhiều loại)' for p in j.points] if self.wp_mixed else None
+        P = np.array([[p.x, p.y] for p in j.points])
+        d = np.max([self._pieces_dist(P, grp)[0] for _, grp in pcs], axis=0)
         mg = self._edge_margin()
-        return ['' if v >= mg else (f'ngoài phôi ({v:.1f} mm)' if v < 0 else f'sát mép phôi {v:.1f} < {mg:g} mm') for v in d]
+        out = []
+        for v, p in zip(d, j.points):
+            w = '' if v >= mg else (f'ngoài phôi ({v:.1f} mm)' if v < 0 else f'sát mép phôi {v:.1f} < {mg:g} mm')
+            if not w and self.wp_mixed and not p.material:
+                w = 'phôi này chưa rõ vật liệu (chuột phải lên điểm → Vật liệu)'
+            out.append(w)
+        return out
 
     def save_wp_sample(self):
         img = self._real_still('Lưu mẫu')
         if img is None:
             return
-        mat = self.cb_mat.currentData()
-        if mat not in ('plywood', 'pvc_foam'):
-            QtWidgets.QMessageBox.information(self.win, 'Lưu mẫu', 'Nhận diện hiện chỉ có Ván ép và PVC foam.')
-            return
-        if QtWidgets.QMessageBox.question(self.win, 'Lưu mẫu', f'Phôi trên gá ĐÚNG là "{self.cb_mat.currentText()}"?\n'
-                                          'Ảnh được lưu làm mẫu có nhãn để đo độ chính xác.') != QtWidgets.QMessageBox.Yes:
-            return
         from robot.cam2 import workpiece as wp
-        p = wp.save_sample(img, mat)
-        n = len(list(wp.SAMPLE_DIR.glob('*.png')))
-        self.say(f'Đã lưu mẫu {p.name} ({n} mẫu).')
+        img = img.copy()                                             # vien do lai tren DUNG anh se luu (khong lay vien live cua khung khac)
+        err = ''
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            rs = [r for r in wp.detect_all(img, None, None, *self._wp_rois(img.shape)) if r.ok]
+        except Exception as e:                                       # noqa: BLE001
+            rs, err = [], f'{type(e).__name__}: {e}'
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        dlg = SampleDialog(img, [(r.poly_px, r.material) for r in rs], err, self.win)
+        if dlg.exec_() != QtWidgets.QDialog.Accepted:
+            return
+        try:
+            p = wp.save_sample(img, dlg.pieces(), dlg.fix())
+        except OSError as e:
+            self.say(f'Lưu mẫu LỖI: {e}')
+            return
+        c = wp.sample_counts()
+        self.say(f'Đã lưu mẫu {p.name}. Tổng {c["images"]} ảnh: {c["plywood"]} ván ép, {c["pvc_foam"]} PVC, {c["khac"]} khác; {c["fix"]} ảnh cần sửa nhãn.')
 
     def eval_wp_samples(self):
         from robot.cam2 import workpiece as wp
-        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        bar = QtWidgets.QProgressDialog('Đang chạy nhận diện trên các mẫu…', 'Dừng', 0, 1, self.win)
+        bar.setWindowTitle('Kiểm độ chính xác')
+        bar.setWindowModality(QtCore.Qt.WindowModal)
+        bar.setMinimumDuration(0)
+
+        def step(i, n):
+            bar.setMaximum(n)
+            bar.setValue(i)
+            QtWidgets.QApplication.processEvents()
+            return not bar.wasCanceled()
         try:
-            rows, ok, n = wp.evaluate_samples()
+            rows, ok, n = wp.evaluate_samples(roi_fn=self._wp_rois, progress=step)
+            stopped = bar.wasCanceled()
         finally:
-            QtWidgets.QApplication.restoreOverrideCursor()
+            bar.reset()
+            bar.deleteLater()
+        fix = wp.sample_counts()['fix']
         if not n:
-            self.say('Chưa có mẫu: bấm "Lưu mẫu" với từng tấm phôi (chọn đúng vật liệu trước).')
+            self.say('Chưa có mẫu dùng được: bấm "Lưu mẫu".' + (f' {fix} ảnh đang chờ sửa nhãn.' if fix else ''))
             return
         bad = [r for r in rows if not r[4]]
-        txt = (f'Độ chính xác trên {n} mẫu: {ok}/{n} = {ok / n * 100:.0f}%'
+        txt = (f'Độ chính xác trên {n} phôi mẫu: {ok}/{n} = {ok / n * 100:.0f}%' + (' (DỪNG SỚM)' if stopped else '')
+               + (f' (bỏ qua {fix} ảnh cần sửa nhãn)' if fix else '')
                + (' (ít mẫu: chưa đủ để tin; nên ≥ 10 mẫu mỗi vật liệu)' if n < 20 else ''))
         self.say(txt + ''.join(f'\n  SAI: {r[0]} nhãn {r[1]} → {r[2] or "không rõ"} ({r[3] * 100:.0f}%)' for r in bad))
         self.lbl_wp.setText(txt)
@@ -1062,7 +1265,10 @@ class DrillPanel(QtCore.QObject):
             return
         d = self.default_depth()
         if self.cb_ask.isChecked():
-            dlg = DepthDialog(self.win, slot, d, self.table_d, self.job(), apply_choices=False)
+            j = self.job()
+            uv = np.array([[(sx - 0.5) * self.img_scale, (sy - 0.5) * self.img_scale]])
+            m = self._mats_at(self.model.to_robot(uv, j.z_top), j.z_top)[0] if self.wp_mixed else ''
+            dlg = DepthDialog(self.win, slot, d, self.table_d, replace(j, material=m or j.material, thickness=self._thick_of(j, m)), apply_choices=False)
             if dlg.exec() != QtWidgets.QDialog.Accepted:
                 return
             slot, d = dlg.slot(), dlg.depth()
@@ -1071,13 +1277,15 @@ class DrillPanel(QtCore.QObject):
     def default_depth(self):
         return self.depths[id(self.items[-1])] if self.items else 8.0
 
-    def add_point(self, slot, sx, sy, depth):
+    def add_point(self, slot, sx, sy, depth, material=''):
         it = PointItem(slot, len(self.items) + 1)
         it.setPos(sx, sy)
         it.moved.connect(lambda *_: self.refresh())
         self.view.scene().addItem(it)
         self.items.append(it)
         self.depths[id(it)] = float(depth)
+        if material:
+            self.mats[id(it)] = material
         self.refresh()
         return it
 
@@ -1087,6 +1295,7 @@ class DrillPanel(QtCore.QObject):
         self.view.scene().removeItem(it)
         self.items.remove(it)
         self.depths.pop(id(it), None)
+        self.mats.pop(id(it), None)
         for k, x in enumerate(self.items, 1):
             x.num = k
             x.update()
@@ -1097,12 +1306,14 @@ class DrillPanel(QtCore.QObject):
             self.view.scene().removeItem(it)
         self.items.clear()
         self.depths.clear()
+        self.mats.clear()
         self.refresh()
 
     def edit_depth(self, it):
         if it is None:
             return
-        dlg = DepthDialog(self.win, it.slot, self.depths[id(it)], self.table_d, self.job())
+        j = self.job()
+        dlg = DepthDialog(self.win, it.slot, self.depths[id(it)], self.table_d, (lambda p: replace(j, material=j.mat(p), thickness=j.thick(p)))(j.points[self.items.index(it)]))
         if dlg.exec() != QtWidgets.QDialog.Accepted:
             return
         scope = dlg.cb_scope.currentIndex()
@@ -1124,6 +1335,12 @@ class DrillPanel(QtCore.QObject):
             for b in self.table_d.bits:
                 sub.addAction(QtGui.QIcon(icon_pixmap(b.slot, 18)), f'G{b.slot} Ø{b.diameter_mm:g}',
                               lambda s=b.slot: (setattr(it, 'slot', s), it.update(), self.refresh()))
+            sub = m.addMenu('Vật liệu')
+            cur = self.mats.get(id(it), '')
+            for k, name in [('', 'Tự động (theo phôi / ô Vật liệu)')] + [(k, x.name) for k, x in self.table_d.materials.items()]:
+                a = sub.addAction(name, lambda k=k: self._set_mat(it, k))
+                a.setCheckable(True)
+                a.setChecked(k == cur)
             m.addAction('Xóa điểm', lambda: self.delete(it))
         m.exec(gpos)
 
@@ -1157,8 +1374,31 @@ class DrillPanel(QtCore.QObject):
             uv = self._uv(it)[0]
             x, y = self.model.to_robot(uv[None], j.z_top)[0]
             j.points.append(dr.DrillPoint(it.slot, round(float(x), 3), round(float(y), 3), self.depths[id(it)],
-                                          round(float(uv[0]), 2), round(float(uv[1]), 2)))
+                                          round(float(uv[0]), 2), round(float(uv[1]), 2), self.mats.get(id(it), '')))
+        if j.points and self.wp_mixed:
+            for p, m in zip(j.points, self._mats_at([[p.x, p.y] for p in j.points], j.z_top)):
+                p.material = p.material or m
+        for it, p in zip(getattr(self, 'items', []), j.points):          # phoi loai khac: do day rieng -> X, Y tinh lai o dung mat phoi do
+            if p.material and p.material != j.material:
+                t = self.table_d.thick(p.material)
+                if abs(t - j.thickness) > 1e-6:
+                    p.thickness = t
+                    p.x, p.y = (round(float(c), 3) for c in self.model.to_robot(self._uv(it), j.z_at(p))[0])
         return j
+
+    def _mats_at(self, P, z):
+        """Vat lieu nhan dien duoc cua phoi chua / gan nhat tung diem; '' = khong ro / chua nhan dien."""
+        pcs = self._piece_xy(z)
+        if not pcs:
+            return [''] * len(P)
+        return [pcs[i][1] for i in self._pieces_dist(np.asarray(P, float), pcs)[1]]
+
+    def _set_mat(self, it, m):
+        if m:
+            self.mats[id(it)] = m
+        else:
+            self.mats.pop(id(it), None)
+        self.refresh()
 
     def refresh(self, *_):
         if not hasattr(self, 'tb'):
@@ -1171,16 +1411,25 @@ class DrillPanel(QtCore.QObject):
                 if w:
                     row['problems'] = list(row['problems']) + [w]
                     probs = list(probs) + [f'điểm {i + 1}: {w}']
+        seen = self._mats_at(self.model.to_robot(np.vstack([self._uv(it) for it in self.items]), j.z_top), j.z_top) if j.points and self.model is not None else []
+        names = {k: m.name for k, m in self.table_d.materials.items()}
         self.tb.setRowCount(len(j.points))
         for r, (p, it, row) in enumerate(zip(j.points, self.items, rows)):
+            mt = names.get(row['material'], row['material'])
+            if id(it) in self.mats:
+                mt += ' (tay' + (f'; nhận diện: {names.get(seen[r], seen[r])})' if seen[r] and seen[r] != row['material'] else ')')
+            elif self.wp_mixed and not p.material:
+                mt = '?'
             vals = [str(r + 1), f'G{p.slot} Ø{row["diameter"]:g}', f'{p.u:.1f}', f'{p.v:.1f}', f'{p.x:.2f}', f'{p.y:.2f}',
-                    f'{p.depth:g} mm', f'{row["protrusion"]:g}', f'{row["z_bottom"]:g}', f'{row["rpm"]:.0f}', f'{row["feed_mm_min"]:g}',
+                    f'{p.depth:g} mm', f'{row["protrusion"]:g}', f'{row["z_bottom"]:g}', f'{row["rpm"]:.0f}', f'{row["feed_mm_min"]:g}', mt,
                     'OK' if not row['problems'] else '; '.join(row['problems'])]
             for c, v in enumerate(vals):
                 cell = QtWidgets.QTableWidgetItem(v)
                 if c == 1:
                     cell.setIcon(QtGui.QIcon(icon_pixmap(p.slot, 16)))
-                if c == 11:
+                if c == 11 and '(tay; nhận diện' in v:
+                    cell.setForeground(QtGui.QColor('#ef6c00'))
+                if c == 12:
                     cell.setForeground(QtGui.QColor('#2e7d32' if not row['problems'] else '#c62828'))
                 if c == 6:
                     cell.setToolTip('Bấm đúp để chọn độ sâu')
@@ -1191,7 +1440,7 @@ class DrillPanel(QtCore.QObject):
                 it.update()
         n_by = {b.slot: sum(1 for p in j.points if p.slot == b.slot) for b in self.table_d.bits}
         warn = '' if self.sim or self.model.source == 'calib' else ' · <b style="color:#b00020">camera CHƯA hiệu chuẩn</b>'
-        self.lbl_sum.setText(f'{len(j.points)} điểm (' + ', '.join(f'G{k}: {v}' for k, v in n_by.items() if v) + f') · mặt phôi z = {j.z_top:g} mm'
+        self.lbl_sum.setText(f'{len(j.points)} điểm (' + ', '.join(f'G{k}: {v}' for k, v in n_by.items() if v) + f') · mặt phôi z = {" / ".join(f"{z:g}" for z in sorted({j.z_at(p) for p in j.points} or {j.z_top}))} mm'
                              + (f' · <b style="color:#c62828">{len(probs)} vấn đề</b>' if probs else (' · hợp lệ' if j.points else '')) + warn)
 
     def save_job(self, path=None):
@@ -1227,8 +1476,10 @@ class DrillPanel(QtCore.QObject):
             self.cb_held.setCurrentIndex(max(0, self.cb_held.findData(j.held)))
         self.cb_keep.setChecked(j.keep_tool)
         for p in j.points:
-            uv = np.array([[p.u, p.v]]) if p.u is not None and j.camera == self.model.source else self.model.robot_to_pixel([[p.x, p.y]], j.z_top)
-            self.add_point(p.slot, uv[0, 0] / self.img_scale + 0.5, uv[0, 1] / self.img_scale + 0.5, p.depth)
+            uv = np.array([[p.u, p.v]]) if p.u is not None and j.camera == self.model.source else self.model.robot_to_pixel([[p.x, p.y]], j.z_at(p))
+            self.add_point(p.slot, uv[0, 0] / self.img_scale + 0.5, uv[0, 1] / self.img_scale + 0.5, p.depth, p.material)
+        for s in j.thick_notes(self.table_d):
+            self.say(f'⚠ Độ dày phôi: {s}. Kiểm tra ô "Dày phôi" trước khi chạy.')
 
     # -------------------------------------------------------------- chay
     def say(self, s):
@@ -1272,7 +1523,7 @@ class DrillPanel(QtCore.QObject):
             title = f'Khoan THẬT {len(j.points)} lỗ'
             if not self.win.gate.before_start(title, [
                     'Robot đang ở HOME (các khớp về 0)', held + '; các lỗ gá còn lại chứa đúng mũi G1..G4',
-                    f'Phôi {self.cb_mat.currentText()} dày {j.thickness:g} mm đã kẹp chặt, KHÔNG xê dịch sau khi chụp ảnh',
+                    f'Phôi {" + ".join(self.table_d.materials[m].name for m in j.mats())} (dày {j.thick_text()}) đã kẹp chặt, KHÔNG xê dịch sau khi chụp ảnh',
                     'Đã chạm thử 1 điểm để đối chiếu X, Y, z (d_tool + độ nhô mũi)',
                     'Có che chắn, kính bảo hộ',
                     'GX Works2 monitor / chương trình khác đã ngắt khỏi PLC']):

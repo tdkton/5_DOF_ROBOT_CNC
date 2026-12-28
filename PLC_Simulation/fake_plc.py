@@ -149,7 +149,8 @@ class FakeQD75MH:
     Cac gia thuyet chua kiem tren thiet bi: bo cuc X/Y + bo nho dem nhu QD75D4; BUSY bat khi JOG; Md.20 cap nhat khi JOG.
     settle_err_units: sai so dung INC (don vi) de thu kiem tra dung sai o PLC."""
 
-    def __init__(self, acc_ms=1000.0, settle_err_units=0.0, speed_limit=750000.0, jog_limit=600000.0, servo_delay=0.1):
+    def __init__(self, acc_ms=1000.0, settle_err_units=0.0, speed_limit=750000.0, jog_limit=600000.0, servo_delay=0.1, thread_turns=None, free_pct=15.0,
+                 jam_back=False):
         self.servo_delay = float(servo_delay)   # tu luc Y1 (All axis servo ON) bat + Cd.100 = 0 den khi servo ON (s). Gia lap, khong do tren may
         self.servo_on, self.servo_t = False, 0.0
         self.acc_s = acc_ms / 1000.0           # = Acceleration / Deceleration time 0 trong GX Works2 (ngay 2026-12-17: 1000 ms)
@@ -165,6 +166,12 @@ class FakeQD75MH:
         self.prev_stop = False
         self.settle_err = float(settle_err_units)
         self.log = []
+        # ren gia (chi khi chay voi Cd.101 > 0, tuc lenh TIGHTEN): cham vai sau thread_turns vong (None = truoc quang duong toi da over_turns vong, tuc dung so vong dat), torque tu do free_pct %.
+        # Mo hinh THO, so torque KHONG phai so do tren may.
+        self.thread_turns, self.free_pct, self.jam_back = thread_turns, float(free_pct), bool(jam_back)
+        self.over_turns = 0.5                  # FakeLink lay tighten_over_turns cua config.yaml
+        self.real, self.shoulder, self.limit = 0.0, None, 300.0
+        self.k_sh = 0.2                        # % torque / don vi qua vai (cung: 100 % = 500 don vi = 18 do)
 
     def _g(self, plc, a):
         return plc.g.get(d.SP_UNIT_KEY + a, 0)
@@ -211,6 +218,13 @@ class FakeQD75MH:
                     self.vmax, self.mode = float(spd), "inc"
                     self.acc = self.speed_limit / self.acc_s
                     self.sgn = 1 if self.target >= self.pos else -1
+                    lim = i16(self._g(plc, b["cd101_torque"]))
+                    self.limit = float(lim) if lim > 0 else 300.0
+                    if lim <= 0:
+                        self.shoulder = None
+                    elif self.sgn > 0:
+                        dist = self.target - self.pos
+                        self.shoulder = self.real + (max(dist - self.over_turns * d.SP_UPR, 0.5 * dist) if self.thread_turns is None else self.thread_turns * d.SP_UPR)
         bit[s["start_done"]] = y
         self.prev_start = y
         stop = bool(bit.get(s["stop"], False))
@@ -222,6 +236,7 @@ class FakeQD75MH:
             self._err(plc, 108)
         elif (jf or jr) and self.mode in (None, "jog") and not bit.get(s["err"]) and not stop:
             self.mode, self.sgn = "jog", (1 if jf and not jr else -1)
+            self.shoulder, self.limit = None, 300.0
             self.vmax = float(self._g32(plc, b["cd17_jog_speed"]))
             self.acc = self.jog_limit / self.acc_s
         elif self.mode == "jog":
@@ -253,8 +268,35 @@ class FakeQD75MH:
         md26 = -1 if bit.get(s["err"]) else (21 if not self.servo_on else {"jog": 3, "inc": 8, "stop": 3}.get(self.mode, 0))
         plc.g[d.SP_UNIT_KEY + b["md26_status"]] = md26 & 0xFFFF      # Md.26 (21 = Servo OFF)
         plc.g[d.SP_UNIT_KEY + b["md108_servo"]] = (1 if bit[s["ready"]] else 0) | (2 if self.servo_on else 0)   # Md.108: b0 READY ON, b1 Servo ON
+        self._real(plc, dt)
         w = int(round(self.pos)) & 0xFFFFFFFF
         plc.g[d.SP_UNIT_KEY + b["md20_pos"]], plc.g[d.SP_UNIT_KEY + b["md20_pos"] + 1] = w & 0xFFFF, (w >> 16) & 0xFFFF
+
+    def _real(self, plc, dt):
+        """Truc that bam vi tri lenh; dang co vai ren thi dung khi torque cham gioi han -> do lech tang, b13 = 1."""
+        b, old = d.sp_buf(), self.real
+        if abs(self.pos - self.real) > 20000 and self.shoulder is None:      # phep thu dat pos truc tiep
+            self.real = old = self.pos
+        goal, tlim = self.pos, False
+        if self.shoulder is not None:
+            top = self.shoulder + (self.limit - self.free_pct) / self.k_sh if self.limit > self.free_pct else old
+            if goal > top + 0.5:
+                goal, tlim = top, True
+            if self.jam_back and old > self.shoulder:                         # ket cung: khong lui duoc
+                goal, tlim = old, abs(self.pos - old) > 20
+        if self.servo_on or self.mode is not None:
+            self.real += (goal - self.real) * min(1.0, 40.0 * dt)
+            if abs(goal - self.real) < 1.0:
+                self.real = goal
+        sp = (self.real - old) / dt if dt > 0 else 0.0
+        load = max(0.0, (self.real - self.shoulder) * self.k_sh) if self.shoulder is not None else 0.0
+        tq = self.limit if tlim else min(self.limit, load + (self.free_pct if abs(sp) > 1.0 else 0.0))
+        k = d.SP_UNIT_KEY
+        for a, v in ((b["md101_real"], int(round(self.real))), (b["md103_speed"], int(round(sp * 600.0 / d.SP_UPR)))):
+            plc.g[k + a], plc.g[k + a + 1] = v & 0xFFFF, (v >> 16) & 0xFFFF
+        plc.g[k + b["md104_current"]] = int(round(tq * 10)) & 0xFFFF
+        inpos = abs(self.pos - self.real) < 4
+        plc.g[k + b["md108_status"]] = (1 | (2 if self.servo_on else 0) | (0x1000 if inpos else 0) | (0x2000 if tlim else 0) | 0x8000) & 0xFFFF   # b15 = canh bao: thu tach bit khi so am
 
     @property
     def angle(self):
@@ -314,6 +356,11 @@ class FakeLink:
         pr8_axis = np.asarray(self.drive.vlim_pps, float)[self.drive.axis_order]
         self.qd = FakeQD75(pr8_axis)
         self.sp = FakeQD75MH(**(sp_kw or {}))                              # spindle: QD75MH4 U02 (chi co tac dung o ban ST co 08_P_SPINDLE)
+        try:
+            from robot import yaml_cfg
+            self.sp.over_turns = yaml_cfg.load().tool_change.tighten_over_turns
+        except Exception:                                                  # noqa: BLE001  (config hong: PC tu bao loi rieng)
+            pass
         progs = [(LADDER / f"{f}.txt").read_text(encoding="utf-8") for f in files] if files else load_programs(variant)
         self.plc = PLC(progs, scan_ms=scan_ms, qd75=_Both(self.qd, self.sp))
         self.scan_ms = scan_ms

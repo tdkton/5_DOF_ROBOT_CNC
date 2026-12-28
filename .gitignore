@@ -27,3 +27,9 @@ Task_Mustdonext.txt
 
 # Anh + nhat ky camera luc van hanh (sinh ra khi chay)
 PC_Code/logs/
+
+# Anh mau vat lieu (nut "Luu mau", ~2,3 MB / anh): chi o local
+PC_Code/calibration/cam2/material_samples/
+
+# Goc spindle luc siet ren theo torque (trang thai may, chi local)
+PC_Code/calibration/thread_angle.json

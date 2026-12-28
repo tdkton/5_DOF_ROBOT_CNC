@@ -16,14 +16,21 @@ import numpy as np
 from . import tool_rack
 from .planner import Move
 
+LIFT_MARGIN = 15.0          # mm, dau mui phai cao hon mieng lo ga it nhat chung nay truoc khi di ngang
 SPINDLE_R = 32.5            # mm, ban kinh spindle HTNC (D65) trong mo hinh CAD (spindle that BS52 nho hon)
 
 
 @dataclass
 class ChangeCfg:
-    h_cho: float = 79.5     # mm tren mat ga: do cao cho (cung do cao cho ca 4 lo). 2026-12-14: 79,5 (cu 40) de diem cho o z = 200 mm (mieng lo 120,5)
+    h_cho: float = 79.5     # mm tren mat ga: do cao cho TOI THIEU (mui dai hon thi cao them, clear_height). 2026-12-14: 79,5 (cu 40) de diem cho o z = 200 mm (mieng lo 120,5)
     gap: float = 20.0       # mm tren mat ga: do cao mui khi lap / thao dao (GIA DINH, phai do lai tren may that)
     dwell: float = 0.0      # s dung o do cao cam (cho tay / co cau kep dao); 0 = khong dung
+
+
+def clear_height(k):
+    """EEF (mat kep) phai cao hon mieng lo chung nay (mm) de mui cua lo k (0..3) ra han khoi lo: do nho + LIFT_MARGIN."""
+    from . import vision_tool
+    return vision_tool.tool_bit(k).protrusion_mm + LIFT_MARGIN
 
 
 def standby_insert(rc, cc):
@@ -31,7 +38,7 @@ def standby_insert(rc, cc):
     m = tool_rack.hole_mouths(rc)
     top = m[:, 2]
     cho, cam = m.copy(), m.copy()
-    cho[:, 2] = top + cc.h_cho
+    cho[:, 2] = top + np.array([max(cc.h_cho, clear_height(k)) for k in range(4)])     # mui dai: cho cao hon (2026-12-26)
     cam[:, 2] = top + cc.gap
     return cho, cam
 

@@ -336,8 +336,14 @@ class JogPanel(QtCore.QObject):
         QM = QtWidgets.QMessageBox
         if self._busy():
             return False, 'JOG đang bận'
+        from gui import proc_console
+        if proc_console.real_busy():
+            msg = 'Đang chạy THẬT (giữ kết nối MC): kết thúc hoặc DỪNG trước.'
+            QM.warning(parent, 'Xác nhận gốc', msg)
+            return False, msg
+        proc_console.release_udp(self.win)                           # cong UDP khong giu MC
         if self.p.live:
-            msg = '"Theo dõi PLC thật" / "Nhận từ ptp_list" đang giữ kết nối MC: tắt nó trước.'
+            msg = '"Theo dõi PLC thật" đang giữ kết nối MC: tắt nó trước.'
             QM.warning(parent, 'Xác nhận gốc', msg)
             return False, msg
         drive, tol = self.p.drive, 50

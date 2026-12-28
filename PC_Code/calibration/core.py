@@ -2,7 +2,7 @@
 tuy chon quay spindle (ALIGN / TURNS / nua vong) khi co Session.sp. Khong chay truc tiep: dung `calib` (xem calibration/calib.py).
 
 Cac diem (z tinh tu mieng lo; quy dao thay doi qua config.yaml tool_change):
-    W1 diem cho (mieng + 79,5)   PTP tu home
+    W1 diem cho (mieng + 79,5; mui dai thi cao hon, tcy.standby_height)   PTP tu home
     W2 vi tri cho (mieng + approach_mm)   duong thang xuong      <- can tam lo X/Y o day
     W3 ep (mieng - press_mm)     duong thang xuong, can go XUONG
     W4 nang (mieng + lift_mm)    duong thang len
@@ -92,6 +92,17 @@ class KeyLine:
                     print(ch, end='', flush=True)
         threading.Thread(target=loop, daemon=True).start()
         return self
+
+
+TAG = 'DIEM: '                  # dong trang thai cho GUI (json)
+KEYS = ('W1', 'W2', 'W3', 'W4')
+
+
+def state_line(S, ask, pts, saved=(), stage='', log=print):
+    """Bao GUI: dang CHO lenh o `ask` (W1..W4 | HOME_TEST | HOME_NEXT); GUI chi mo nut khi co dong nay."""
+    _, p = S.tip_actual()
+    r = lambda v: [round(float(c), 2) for c in v]
+    log(TAG + json.dumps(dict(ask=ask, at=ask if ask in KEYS else None, tip=r(p), pts={k: r(v) for k, v in pts.items()}, saved=list(saved), stage=stage)))
 
 
 class Session:
@@ -250,28 +261,34 @@ def log_angle(S, label, log=print):
         f'({err * 360 / 10000:+.2f} do) | aligned = {st["aligned"]}')
 
 
-def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=False):
-    """mode 'load': nap (xoay `revs` vong THUAN). mode 'unload': nha (xoay `release_revs` vong NGUOC), cung cac diem W1..W4.
+def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=False, z_start=None):
+    """mode 'load': nap (xoay thuan `load_turns[k]` vong). mode 'unload': nha (xoay nguoc, y.thread(k)), cung cac diem W1..W4.
     xy_start: (x, y) bat dau thay cho tam mieng ke hoach (vd. X/Y da can o lan nap).
+    z_start: {W2, W3, W4: z} da chinh o lan nap: chang nha di dung cac do cao do (khong co: theo config.yaml).
     ask_first: duyet ca doan toi W1 (chang thu 2 tro di; chang dau da duyet o cau 'yes' luc bat dau).
     TT / XUONG / VE HOME: lap doan ke TRUOC, duyet (S.approve), roi moi luu diem / quay / khoa ga va chay DUNG Move da duyet."""
     y = cfg_y.tool_change
     unload = mode == 'unload'
-    revs = y.release_revs_eff if unload else y.revs
+    n_load, extra, n_rel = y.thread(k)                             # extra = phan le (do): mui roi ga o goc base + extra; nha can lai dung goc do
+    revs = n_rel if unload else n_load
     fwd = (y.load_direction == 'forward') != unload                # nha = nguoc chieu nap
     verb = 'nha ren' if unload else 'nap ren'
     base_deg = cfg_y.spindle.hex_offset_deg
-    extra = y.load_extra_deg or 0.0                                # nap them nua vong: mui roi ga o goc base + extra; nha can lai dung goc do
     end_deg = (base_deg + extra) % 360.0
+    rel = dict(release_k=k) if unload else {}                      # execute: dung goc da luu neu mui siet theo torque
     align_deg = end_deg if unload else None                        # goc ALIGN truoc khi vao lo (None = hex_offset_deg)
     P = tcy.hole_points(k, None, y)
     xy0 = P['mouth'][:2].copy()                                 # tam mieng ke hoach (da cong hole_offset_mm hien tai)
     top = mouth_top(a, y)
-    z_st = top + max(79.5, y.approach_mm, y.lift_mm)
+    z_st = top + tcy.standby_height(k, y)
     wps = [dict(key='W1', name='diem cho', z=z_st, how='ptp'),
            dict(key='W2', name='vi tri cho (app)', z=top + y.approach_mm, how='line'),
            dict(key='W3', name='ep (press)', z=top - y.press_mm, how='line', word='XUONG'),
            dict(key='W4', name='nang (lift)', z=top + y.lift_mm, how='line')]
+    for w in wps:
+        w['z0'] = w['z']                                         # ke hoach (config.yaml); z = do cao se di toi
+        if w['key'] != 'W1':
+            w['z'] = float((z_start or {}).get(w['key'], w['z']))
     log(f'G{k + 1}: mieng lo ke hoach X {xy0[0]:.2f} Y {xy0[1]:.2f} (hole_offset_mm hien tai {y.hole_offset_mm[k]}), z mieng {top:g} mm'
         f', z cho {z_st:g}, app {wps[1]["z"]:g}, press {wps[2]["z"]:g}, lift {wps[3]["z"]:g}'
         + (f' | CHE DO {mode.upper()}, CO quay spindle: {revs:g}{"+" + format(extra / 360, "g") if extra and not unload else ""} vong {"thuan" if fwd else "nguoc"} @ {y.rpm:g} v/ph' if S.sp is not None else ''))
@@ -294,7 +311,7 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=Fal
         if S.sp is not None and w['key'] == 'W3' and m is not None and not bad:
             log('\n[spindle] CAN GOC (dung o hex_offset_deg, dau tron nen vo hai) roi KHOA cum ga (D520 = 1) truoc khi vao lo')
             sy = S.cfg_y.spindle
-            if not S.spin_step(tcy.Step('spindle', 'can goc', op='align', args=dict(rpm=sy.align_rpm, offset_deg=align_deg))):
+            if not S.spin_step(tcy.Step('spindle', 'can goc', op='align', args=dict(rpm=sy.align_rpm, offset_deg=align_deg, **rel))):
                 return rec, False
             log_angle(S, 'sau ALIGN', log)
             if not S.set_rack(True):
@@ -311,13 +328,16 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=Fal
             if not S.set_rack(False):                              # chuck da ra khoi lo: nha khoa D520
                 return rec, False
         q, p = S.tip_actual()
-        plan_pt = np.array([xy0[0], xy0[1], w['z']])
+        plan_pt = np.array([xy0[0], xy0[1], w['z0']])
         anchor = plan_pt.copy()
         log(f'  DEN {w["key"]}. THAT: {fmt(p)} | lech ke hoach: dX {p[0] - plan_pt[0]:+.2f} dY {p[1] - plan_pt[1]:+.2f} dZ {p[2] - plan_pt[2]:+.2f}')
         log('  lenh: x+2 | y-0.5 | z-1 | read | TIEP TUC' + (' (XUONG de vao lo)' if w.get('word') is None and i == 1 else '')
             + ' | VE HOME | STOP')
         nxt = None
         while nxt is None:
+            q, p = S.tip_actual()
+            done = {r['key']: r['measured'] for r in rec if r.get('saved')}
+            state_line(S, w['key'], {v['key']: done.get(v['key'], p if v is w else (p[0], p[1], v['z'])) for v in wps}, done, mode, log)
             line = S.ask()
             if line is None:
                 log('\nHUY (STOP / Esc). Robot dung nguyen cho, KHONG tu ve home.')
@@ -367,7 +387,7 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=Fal
                     log('  XUONG chi dung o W2 (de vao lo).')
                     continue
                 q, p = S.tip_actual()
-                spin_txt = f'XOAY {revs:g} vong {"thuan" if fwd else "nguoc"} ({verb}) roi ' if S.sp is not None and w['key'] == 'W3' else ''
+                spin_txt = f'SIET toi {y.tighten_torque_pct:g} % torque roi ' if y.by_torque and not unload and S.sp is not None and w['key'] == 'W3' else f'XOAY {revs:g} vong {"thuan" if fwd else "nguoc"} ({verb}) roi ' if S.sp is not None and w['key'] == 'W3' else ''
                 if i + 1 < len(wps):
                     wn = wps[i + 1]
                     nm, nbad = S.plan(wn['how'], q, np.array([p[0], p[1], wn['z']]), f'{wn["key"]} {wn["name"]}', h_out if wn['key'] == 'W4' else h_in)
@@ -398,17 +418,23 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=Fal
                 log(f'  LUU {w["key"]}: {fmt(p)}')
                 cur_xy = p[:2].copy()                             # giu X/Y vua can, di tiep chi doi z
                 if S.sp is not None and w['key'] == 'W3':
-                    log(f'\n[spindle] XOAY {revs:g} vong {"thuan" if fwd else "nguoc"} @ {y.rpm:g} v/ph ({verb}). STOP + Enter / Esc = dung.')
-                    if not S.spin_step(tcy.Step('spindle', f'xoay {verb}', op='turns', args=dict(revs=revs, forward=fwd, rpm=y.rpm, offset_deg=align_deg))):
+                    tq = y.by_torque and not unload
+                    log(f'\n[spindle] ' + (f'SIET toi {y.tighten_torque_pct:g} % torque @ {y.rpm:g} v/ph. STOP + Enter / Esc = dung.' if tq else f'XOAY {revs:g} vong {"thuan" if fwd else "nguoc"} @ {y.rpm:g} v/ph ({verb}). STOP + Enter / Esc = dung.'))
+                    step = (tcy.tighten_step(y, k) if tq else
+                            tcy.Step('spindle', f'xoay {verb}', op='turns', args=dict(revs=revs, forward=fwd, rpm=y.rpm, offset_deg=align_deg, **(rel or dict(load_k=k)))))
+                    if not S.spin_step(step):
                         return rec, False
                     S.link.wait(y.dwell_after_turn_s)
                     log('  xoay xong.')
                     log_angle(S, f'sau khi {verb}', log)
-                    if not unload and extra:
-                        log(f'[spindle] NUA VONG: ALIGN thuan toi {end_deg:g} do (nap {revs + extra / 360:g} vong tong cong)')
-                        if not S.spin_step(tcy.Step('spindle', 'nua vong', op='align', args=dict(rpm=y.rpm, offset_deg=end_deg))):
+                    if tq:
+                        r = S.sp.threads.get(k)
+                        log(f'  da siet {r["turns"]:.2f} vong, dinh torque {r["peak_pct"]:.0f} % (gioi han {r["limit_pct"]:g} %), goc {S.sp.last_units * 0.036:.1f} do')
+                    if not unload and extra and not tq:
+                        log(f'[spindle] PHAN LE: ALIGN thuan them {extra:g} do, toi {end_deg:g} do (nap {revs + extra / 360:g} vong tong cong)')
+                        if not S.spin_step(tcy.Step('spindle', 'phan le vong', op='align', args=dict(rpm=y.rpm, offset_deg=end_deg))):
                             return rec, False
-                        log_angle(S, 'sau nua vong', log)
+                        log_angle(S, 'sau phan le vong', log)
                 nxt = True
             else:
                 log('  lenh la: x+2 | y-0.5 | z-1 | read | TIEP TUC | XUONG | VE HOME | STOP')
@@ -417,7 +443,50 @@ def session(S, a, cfg_y, k, log=print, mode='load', xy_start=None, ask_first=Fal
     return rec, go_home(S, home_moves, log)
 
 
-def summary(rec, cfg_y, k, a, log=print, mode='load'):
+Z_MIN_OUT = 2.0                 # mm: W2 / W4 phai cao hon mieng lo it nhat chung nay (chua can goc / da nha khoa D520)
+SNAP = 0.05                     # mm: lech nho hon = nhieu xung, coi nhu khong chinh (buoc nhich nho nhat 0,2)
+
+
+def saved_z(rec, y, top, log=print):
+    """z THAT da luu cua W2..W4 luc nap, de chang nha dung lai. Ngoai gioi han (W2 / W4 khong tren mieng; W3 khong nam trong lo hoac qua sau)
+    -> bo, chang nha dung so config.yaml."""
+    lim, out = y.chuck_len_mm - y.clearance_min_mm, {}
+    for r in rec:
+        if r.get('saved') and r['key'] != 'W1':
+            z = float(r['measured'][2])
+            h = z - top
+            if (0 < -h <= lim + SNAP) if r['key'] == 'W3' else h >= Z_MIN_OUT:
+                out[r['key']] = z
+            else:
+                log(f'  {r["key"]} da chinh toi z {z:.2f} (mieng lo {top:g}): ngoai gioi han, luc nha dung so config.yaml.')
+    return out
+
+
+def apply_values(rec, y, k, top, log=print):
+    """Gia tri tuyet doi cho config.yaml tool_change (cung khoa voi diem.Points.apply_values) tu cac diem da LUU; diem chua luu giu so
+    config. rec gom ca chang nap + nha: lan luu sau cung thang. -> dict hoac None (chua du de ap dung)."""
+    sv = {r['key']: np.asarray(r['measured'], float) for r in rec if r.get('saved')}
+    src = sv.get('W3', sv.get('W2'))
+    if src is None:
+        return None
+    cur = np.array(y.hole_offset_mm[k], float)
+    d = src[:2] - np.array(tcy.hole_points(k, None, y)['mouth'][:2], float)
+    off = [round(float(c + (v if abs(v) > SNAP else 0.0)), 2) + 0.0 for c, v in zip(cur, d)]
+
+    def z(key, conf, sign):
+        v = sign * (sv[key][2] - top) if key in sv else conf
+        return round(float(v if abs(v - conf) > SNAP else conf), 2)
+    out = dict(slot=k + 1, hole_offset=off, mouth_z_mm=round(float(top), 2), approach_mm=z('W2', y.approach_mm, 1), press_mm=z('W3', y.press_mm, -1),
+               lift_mm=z('W4', y.lift_mm, 1))
+    lim = y.chuck_len_mm - y.clearance_min_mm
+    if not 0 < out['press_mm'] <= lim or out['approach_mm'] < Z_MIN_OUT or out['lift_mm'] < Z_MIN_OUT:
+        log(f'KHONG ap dung duoc: W3 phai duoi mieng 0..{lim:g} mm, W2 va W4 phai tren mieng >= {Z_MIN_OUT:g} mm ({out}).')
+        return None
+    return out
+
+
+def summary(rec, cfg_y, k, a, log=print, mode='load', before=()):
+    """before: cac diem cua chang truoc (nap) trong cung phien, de `apply` giu ca so da chinh o do."""
     y = cfg_y.tool_change
     saved = {r['key']: r for r in rec if r.get('saved')}
     real = bool(getattr(a, 'real', False))
@@ -425,6 +494,11 @@ def summary(rec, cfg_y, k, a, log=print, mode='load'):
                time=time.strftime('%Y-%m-%d %H:%M:%S'),
                note='planned = ke hoach luc chay; hole_offset_mm hien tai ' + str(y.hole_offset_mm[k])
                + ('' if real else ' | GIA LAP: khong phai so do tren may'))
+    allrec = list(before) + list(rec)
+    ap = apply_values(allrec, y, k, out['mouth_z_used'], log)
+    if ap:
+        out['apply'] = ap
+        out['visited'] = [w for w in KEYS if any(r.get('saved') and r['key'] == w for r in allrec)]
     ct = corrected_traj(rec)
     if ct:
         out['corrected_traj'] = ct
@@ -450,7 +524,7 @@ def summary(rec, cfg_y, k, a, log=print, mode='load'):
         log(f'Da ghi {path}')
     except OSError as e:
         log(f'Khong ghi duoc file ket qua: {e}')
-    log('Chua sua config.yaml. Cap nhat hole_offset_mm / approach_mm / press_mm bang tay (hoac bao Claude) khi da chac.')
+    log('Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.')
 
 
 def corrected_traj(rec):
@@ -486,7 +560,7 @@ def nominal_moves(planner, cfg_y, k, mouth_z):
     y = cfg_y.tool_change
     P = tcy.hole_points(k, None, y)
     xy = P['mouth'][:2]
-    z_st = mouth_z + max(79.5, y.approach_mm, y.lift_mm)
+    z_st = mouth_z + tcy.standby_height(k, y)
     pts = [('ptp', z_st, 'W1 diem cho'), ('line', mouth_z + y.approach_mm, 'W2 vi tri cho'), ('line', mouth_z - y.press_mm, 'W3 ep'),
            ('line', mouth_z + y.lift_mm, 'W4 nang'), ('line', z_st, 'V.1 len thang ra khoi ga')]
     q, moves, problems = np.zeros(4), [], []

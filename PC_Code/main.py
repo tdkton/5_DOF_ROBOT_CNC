@@ -17,6 +17,7 @@ os.environ.setdefault('QT_API', 'pyside6')
 from qtpy import QtCore, QtWidgets  # noqa: E402
 
 from gui.main_window import MainWindow  # noqa: E402
+from gui.widgets import block_wheel  # noqa: E402
 from robot import config  # noqa: E402
 
 
@@ -49,6 +50,7 @@ def main():
     args = ap.parse_args()
 
     app = QtWidgets.QApplication(sys.argv)
+    block_wheel(app)
     win = MainWindow(ensure_assets(app))
     win.showMaximized()                              # mo phong to; F11 = toan man hinh that
     if args.screenshot:

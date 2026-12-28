@@ -10,7 +10,7 @@ Thuat toan (ANH THAT, nen dua tren mau + hinh dang, khong dung anh ve mo phong):
   2. Giu cau truc thep MANH, DAI, thang (bo cac mang phan chieu rong), mot dau phai co dai kep toi => do la mui khoan, tim goc va mui.
   3. Do rong mui o 25..65% chieu dai nhin thay (doan than, tranh phan sat dai kep va rang xoan o mui), lay trung vi -> pixel.
   4. Ti le: lay be rong dai kep (vung toi) vuong goc truc mui = NUT_D (24 mm, GIA DINH) -> duong kinh mui (mm) uoc tinh,
-     phan loai ve mui gan nhat trong bo [drill_set] (config.ini, hien 3,0 / 3,5 / 5,0 / 6,0), kem do tin cay.
+     phan loai ve mui gan nhat trong bo [drill_set] (config.ini, hien 3,0 / 3,5 / 4,0 / 6,0), kem do tin cay.
 GIOI HAN: chua hieu chuan ong kinh (meo, FOV), ti le dua tren dai kep co the lech neu dai kep khac co / nhin xien;
 anh sang phan chieu tren go co the lam hong mat na (da loc theo hinh dang); do chinh xac ~ +-1 pixel tren be rong mui.
 """
@@ -32,7 +32,7 @@ try:                                 # mm, theo [drill_set] trong config.ini (tr
     from robot.vision_tool import load_diameters
     DRILL_SET = tuple(load_diameters())
 except Exception:                    # noqa: BLE001
-    DRILL_SET = (3.0, 3.5, 5.0, 6.0)
+    DRILL_SET = (3.0, 3.5, 4.0, 6.0)
 OUT_DIR = os.path.join(os.path.dirname(HERE), 'logs')
 
 

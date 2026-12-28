@@ -118,11 +118,11 @@ def t_drift(m, img, cc):
     cc.fixed_ids = list(range(8))
     cal.drift_reference(m, img, cc)
     d0, _, _ = cal.drift_check(m, img, cc)
-    shifted = cv2.warpAffine(img, np.float32([[1, 0, 3], [0, 1, 0]]), (img.shape[1], img.shape[0]), borderValue=90)
+    shifted = cv2.warpAffine(img, np.float32([[1, 0, 5], [0, 1, 0]]), (img.shape[1], img.shape[0]), borderValue=90)
     d1, _, miss = cal.drift_check(m, shifted, cc)
-    exp = 3 * m.mm_per_px(103.0)
-    check('troi camera (anh dich 3 px)', d0 < 0.05 and abs(d1 - exp) < 0.3 and d1 > cc.drift_max_mm,
-          f'khong dich {d0:.3f} mm; dich 3 px -> {d1:.2f} mm (ky vong ~{exp:.2f}) > nguong {cc.drift_max_mm:g} -> bao hieu chuan lai')
+    exp = 5 * m.mm_per_px(103.0)
+    check('troi camera (anh dich 5 px)', d0 < 0.05 and abs(d1 - exp) < 0.3 and d1 > cc.drift_max_mm,
+          f'khong dich {d0:.3f} mm; dich 5 px -> {d1:.2f} mm (ky vong ~{exp:.2f}) > nguong {cc.drift_max_mm:g} -> bao hieu chuan lai')
 
 
 def synth_texture(kind, rng, n=96, gain=1.0, tint=(1, 1, 1)):

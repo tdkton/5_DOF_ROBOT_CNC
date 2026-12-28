@@ -25,7 +25,7 @@ calibration:
   ransac_px: 3.0             # điểm chạm lệch hơn chừng này (px) bị loại khi tính
   affine_min_points: 8       # đủ chừng này điểm thì tính thêm bù affine dư trên mặt phẳng
   max_error_mm: 1.5          # sai số kiểm tra lớn hơn -> báo KHÔNG ĐẠT (2026-12-22 nới từ 1,0 theo yêu cầu: phần cứng hiện tại khó đạt)
-  drift_max_mm: 0.5          # marker cố định lệch hơn -> báo camera bị xê dịch, phải hiệu chuẩn lại
+  drift_max_mm: 1.5          # marker cố định lệch hơn -> báo camera bị xê dịch, phải hiệu chuẩn lại (2026-12-26 nới từ 0,5 theo yêu cầu: lỗ khoan có thể lệch tới mức này mà không báo)
 
 # Mặt gá phôi (z, mm). null = lấy theo điểm chạm khi hiệu chuẩn (trung vị z các điểm chạm, trừ độ dày giấy);
 # chưa hiệu chuẩn thì dùng 103 (CAD Ga_phoi1).

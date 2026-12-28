@@ -170,7 +170,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.split.addWidget(self._build_panel())        # bang dieu khien (tab): keo thanh chia sang phai de thu nho / an
         self.split.setStretchFactor(0, 1)
         self.split.setStretchFactor(1, 0)
-        self.split.setCollapsible(0, False)
+        self.split.widget(0).setMinimumWidth(120)        # keo het sang trai: an ca khung robot (120: VTK loi khi khung ~1 px)
+        self.split.setCollapsible(0, True)
         self.split.setCollapsible(1, True)
         self.split.setSizes([1100 - PANEL_W, PANEL_W])
         self.split.setToolTip('')
@@ -1101,7 +1102,7 @@ class MainWindow(QtWidgets.QMainWindow):
             cb.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
             cb.setMinimumContentsLength(5)
         self.tabs = tabs
-        self.gate.bind_override([self.calib.sp_ov, self.toolp.sp_ov, self.drillp.sp_ov])   # E5: override chung
+        self.gate.bind_override([self.calib.points.sp_ov, self.calib.sp_ov, self.toolp.sp_ov, self.drillp.sp_ov])   # E5: override chung
         tabs.currentChanged.connect(self._tab_changed)
         show_bit = lambda: self.strip.set_bit(held_text(self.gate.held), self.gate.held is not None)   # noqa: E731
         self.gate.changed.connect(show_bit)
