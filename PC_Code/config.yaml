@@ -103,6 +103,6 @@ tool_change:
 jog:
   steps_mm: [0.2, 0.5, 1, 2, 5, 10, 20, 50]   # các bước chọn trong ô bên phải nút (0,2 mm ... 5 cm). 2026-12-22 thêm 0,2 / 0,5 / 1 mm để chạm marker khi hiệu chuẩn camera 2; robot/jog.py chỉ nhận 0,2..50 mm
   default_step_mm: 10
-  override: 0.35                 # hệ số tốc độ khi chạy bước jog (bị chặn bởi [safety_tier] override_max)
+  override: 0.4                  # hệ số tốc độ khi chạy bước jog (bị chặn bởi [safety_tier] override_max)
   line: true                     # chỉ hỗ trợ true (nội suy đường thẳng Descartes); false bị từ chối
   max_total_offset_mm: 200       # tổng dịch tích lũy tối đa so với điểm bắt đầu phiên jog (chống bấm nhầm liên tục)

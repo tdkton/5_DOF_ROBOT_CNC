@@ -57,7 +57,7 @@ plate:
   purple_s_min: 80
   purple_v_min: 35
 
-# Nhận diện phôi trên gá trắng (robot/cam2/workpiece.py, tab VẬN HÀNH › Khoan: "Chụp gá trống" + "🔍 Nhận diện phôi").
+# Nhận diện phôi trên gá trắng (robot/cam2/workpiece.py, tab VẬN HÀNH › Khoan: "Tự nhận diện vật liệu"; ảnh gá trống: CALIBRATION › Camera 2, bước 6).
 # So ảnh hiện tại với ảnh GÁ TRỐNG (calibration/cam2/material_empty.png), cân bằng trắng theo mặt gá.
 # Ngưỡng đặt 2026-12-23 từ ảnh gá trống + phôi giả: CHƯA chỉnh bằng phôi thật, cần chụp ván ép / PVC foam thật rồi chỉnh.
 workpiece:

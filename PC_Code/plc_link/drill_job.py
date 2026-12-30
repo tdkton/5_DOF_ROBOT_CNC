@@ -26,7 +26,7 @@ def main():
     ap.add_argument('--held0', type=int, default=-1, help='mui dang gan luc dau: -1 trong, 0..2 = G1..G3')
     ap.add_argument('--fault', default='none', choices=['none', 'release_fail', 'load_fail', 'new_empty', 'wrong_tool'],
                     help='chen loi gia lap vao lan thay khoan dau tien phu hop')
-    ap.add_argument('--override', type=float, default=0.35)
+    ap.add_argument('--override', type=float, default=0.4)
     ap.add_argument('--variant', choices=['il', 'st'], default='st')
     ap.add_argument('--no-collision', action='store_true')
     ap.add_argument('--no-tools', action='store_true', help='bo qua camera 1')

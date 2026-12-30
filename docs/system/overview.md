@@ -35,10 +35,11 @@ PC_Code/                     robot/ gui/ plc_link/ tools/ jobs/ logs/(generated)
 Mitsubishi_Code/             st/ (used) ladder/ (reference) gen_plc.py *.gxw
 PLC_Simulation/              fake PLC + il_test.py
 Shared/                      qd75_defs.py (single source of PLC constants)
-Hardware/ Robot_Operation/ Matlab_Simulation/ media/
+Matlab_Simulation/
+docs/                        documentation; also Robot_Operation/, hardware/ (images, driver files), media/, reference_report/
 man (1)/                     CAD in use (ROBOT_2.STEP, not in git)
 CAD_Design/                  old CAD + rack (tool_rack reads)
-un_use/ _backup/ _trash/     unused/backup (read-blocked)
+_backup/ _trash/             unused/backup (read-blocked)
 ```
 Code-loaded paths never move/rename: `man (1)/ROBOT_2.STEP`, `CAD_Design/Assem_Ga_Dao_4c.STEP`, `Shared/`, `PLC_Simulation/`, `Mitsubishi_Code/`, `PC_Code/`, `Matlab_Simulation/`, `PC_Code/logs/`.
 

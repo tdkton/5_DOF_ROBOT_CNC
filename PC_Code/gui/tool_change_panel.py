@@ -17,8 +17,8 @@ from gui.tighten_info import TightenInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'tools' / 'tool_cycle_run.py'
-OVR_MAX_GUI = 0.45      # 2026-12-28 nguoi van hanh yeu cau nang tran 0.35 -> 0.45 (= override_max); mac dinh van 0.35
-OVR_DEFAULT_GUI = 0.35
+OVR_MAX_GUI = 0.45      # 2026-12-28 nguoi van hanh yeu cau nang tran 0.35 -> 0.45 (= override_max); mac dinh 0.4
+OVR_DEFAULT_GUI = 0.4
 MODES = (('load', 'NẠP mũi từ lỗ'), ('unload', 'NHẢ (trả) mũi về lỗ'), ('swap', 'ĐỔI mũi: trả về lỗ cũ rồi nạp lỗ mới'))
 RE_STEP = re.compile(r'\[(\d+)/(\d+)\] (.*)')
 
@@ -320,7 +320,7 @@ class ToolChangePanel(QtCore.QObject):
             if not self.win.gate.before_start(title, [
                     'Robot đang ở HOME (các khớp về 0)', state,
                     'Có che chắn, không ai ở gần gá',
-                    'GX Works2 monitor / chương trình khác đã ngắt khỏi PLC',
+                    'Không có chương trình dòng lệnh nào khác đang nối PLC (GX Works2 qua USB thì được)',
                     'mouth_z_mm trong config.yaml đúng với gá đang lắp']):
                 return
             ok, why = free_plc_for_cli(self.win)                    # chi doi ket noi khi nguoi van hanh da dong y

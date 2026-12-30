@@ -649,7 +649,7 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument('--slot', type=int, default=2, choices=range(1, N_SLOT + 1), help='lo ga 1..3 (mac dinh 2)')
     ap.add_argument('--mouth-z', type=float, default=None, help='do cao mieng lo THAT (mm); mac dinh config.yaml tool_change.mouth_z_mm (130)')
-    ap.add_argument('--override', type=float, default=0.35)
+    ap.add_argument('--override', type=float, default=0.4)
     ap.add_argument('--preview', action='store_true', help='chi lap quy dao ke hoach + ghi cho tab XEM TRUOC cua GUI roi THOAT (khong noi PLC, khong chay)')
     ap.add_argument('--real', action='store_true', help='noi PLC THAT (mac dinh: gia lap); tu ghi XEM TRUOC truoc khi hoi yes)')
     ap.add_argument('--confirm-home', action='store_true', help='--real: gui CONFIRM (nguoi van hanh xac nhan robot o goc); khong co: PLC phai SAN SANG (D325 = 3)')

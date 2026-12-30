@@ -1,0 +1,80 @@
+{
+ "material": "plywood",
+ "plate_z": 108.9,
+ "thickness": 20.0,
+ "points": [
+  {
+   "slot": 1,
+   "x": 33.027,
+   "y": 413.137,
+   "depth": 8.0,
+   "u": 1075.02,
+   "v": 574.67,
+   "material": "",
+   "thickness": null
+  },
+  {
+   "slot": 1,
+   "x": -32.631,
+   "y": 418.483,
+   "depth": 8.0,
+   "u": 1087.65,
+   "v": 714.57,
+   "material": "",
+   "thickness": null
+  },
+  {
+   "slot": 1,
+   "x": -29.601,
+   "y": 461.295,
+   "depth": 8.0,
+   "u": 1174.12,
+   "v": 704.86,
+   "material": "",
+   "thickness": null
+  },
+  {
+   "slot": 1,
+   "x": -53.028,
+   "y": 460.107,
+   "depth": 8.0,
+   "u": 1172.18,
+   "v": 754.4,
+   "material": "",
+   "thickness": null
+  },
+  {
+   "slot": 2,
+   "x": 22.957,
+   "y": 447.851,
+   "depth": 8.0,
+   "u": 1145.95,
+   "v": 594.1,
+   "material": "",
+   "thickness": null
+  },
+  {
+   "slot": 2,
+   "x": 2.309,
+   "y": 423.701,
+   "depth": 8.0,
+   "u": 1097.37,
+   "v": 639.76,
+   "material": "",
+   "thickness": null
+  },
+  {
+   "slot": 2,
+   "x": 2.959,
+   "y": 460.632,
+   "depth": 8.0,
+   "u": 1172.18,
+   "v": 635.87,
+   "material": "",
+   "thickness": null
+  }
+ ],
+ "held": 0,
+ "keep_tool": false,
+ "camera": "calib"
+}

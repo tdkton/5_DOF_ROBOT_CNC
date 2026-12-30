@@ -16,8 +16,8 @@ calib.bat <quy_dao> <che_do> [tuy chon]
 ## 2. Hai tham so bat buoc
 | quy_dao | lam gi |
 |---|---|
-| `nap` | chi nap: ALIGN, 5 vong thuan, ALIGN them 180 do (= 5,5 vong) |
-| `nha` | chi nha: ALIGN ve 180 do, 6 vong nguoc |
+| `nap` | chi nap: ALIGN, xoay thuan `load_turns` cua lo do (G1 6,8; G2-G3 6,5): vong nguyen + phan le bang ALIGN |
+| `nha` | chi nha: ALIGN ve goc luc nap, xoay nguoc siet + 0,5 lam tron len (G1 8; G2-G3 7) |
 | `nap_nha` | nap roi nha, khong quay thu |
 | `nap_test_nha` | nap -> quay thu o home (JOG thuan 100 v/ph, 50 vong, dung o goc bat ky) -> nha. Kiem ALIGN luc nha co ve dung goc luc nap |
 
@@ -26,7 +26,7 @@ calib.bat <quy_dao> <che_do> [tuy chon]
 | `confirm` (mac dinh) | dung o tung diem W1..W4, cho lenh, duoc nhich x/y/z, read, luu diem |
 | `no_confirm` | chay lien tuc het quy dao, khong dung o diem, khong nhich duoc |
 
-So vong / toc do lay tu `PC_Code/config.yaml` muc `tool_change` (revs, load_extra_deg, release_revs, rpm).
+So vong / toc do lay tu `PC_Code/config.yaml` muc `tool_change` (load_turns, rpm); so vong tung lo doi o tab Thu nap/nha.
 
 ## 3. Tuy chon
 | tuy chon | y nghia | mac dinh |

@@ -1,0 +1,69 @@
+{
+ "slot": 2,
+ "mode": "load",
+ "real": false,
+ "mouth_z_arg": 130.0,
+ "mouth_z_used": 130.0,
+ "points": [
+  {
+   "key": "W1",
+   "saved": true,
+   "planned": [
+    450.0,
+    -26.5,
+    209.5
+   ],
+   "measured": [
+    449.99973302921416,
+    -26.49981126596357,
+    209.5007952285737
+   ],
+   "q_deg": [
+    77.16929999999999,
+    -57.460319999999996,
+    40.84092,
+    16.6194
+   ]
+  },
+  {
+   "key": "W2",
+   "saved": false,
+   "planned": [
+    450.0,
+    -26.5,
+    147.0
+   ],
+   "measured": [
+    449.99815439523934,
+    -26.50017081242977,
+    147.00061523036072
+   ]
+  }
+ ],
+ "time": "2026-12-22 17:22:58",
+ "note": "planned = ke hoach luc chay; hole_offset_mm hien tai [0.0, 0.0] | GIA LAP: khong phai so do tren may",
+ "corrected_traj": {
+  "points": [
+   {
+    "key": "W1",
+    "xyz": [
+     450.0,
+     -26.5,
+     209.5
+    ],
+    "planned": [
+     450.0,
+     -26.5,
+     209.5
+    ],
+    "q_deg": [
+     77.169,
+     -57.46,
+     40.841,
+     16.619
+    ]
+   }
+  ],
+  "complete": false
+ }
+}

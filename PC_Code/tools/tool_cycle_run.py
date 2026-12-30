@@ -417,7 +417,7 @@ def parse_args(argv=None):
     ap.add_argument('--dia', type=float, default=None, help='mac dinh = duong kinh mui cua ga --slot (drill_materials.yaml); khac -> loi')
     ap.add_argument('--ztop', type=float, default=100.0)
     ap.add_argument('--depth', type=float, default=8.0)
-    ap.add_argument('--override', type=float, default=0.35)
+    ap.add_argument('--override', type=float, default=0.4)
     ap.add_argument('--until', type=int, default=None, help='chi chay N buoc dau roi ve home (khong dung luc khoa cum ga)')
     ap.add_argument('--step', action='store_true', help='--real: cho Enter truoc moi buoc')
     ap.add_argument('--real', action='store_true', help='noi PLC THAT (mac dinh: chi gia lap)')

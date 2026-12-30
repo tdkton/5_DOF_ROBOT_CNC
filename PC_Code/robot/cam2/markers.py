@@ -70,6 +70,38 @@ def charuco_board(ch, dict_name='DICT_4X4_50'):
                                   get_dict(dict_name))
 
 
+def charuco_corners(img, board, dict_name='DICT_4X4_50'):
+    """Goc o co cua bang ChArUco -> (corners (n, 1, 2) | None, ids | None, so marker lac bi loai).
+    Marker cham roi (id 0-11) trung id voi bang: cv2 detectBoard thay 1 cai trung la tra 0 goc. O day giu cac marker
+    nam dung cho tren bang (homography RANSAC), loai cai lac, roi moi noi suy goc."""
+    cv2 = _cv2()
+    g = gray(img)
+    cs, ids, _ = cv2.aruco.ArucoDetector(get_dict(dict_name)).detectMarkers(g)
+    if ids is None:
+        return None, None, 0
+    where = {int(i): np.asarray(p, float)[:, :2] for i, p in zip(np.ravel(board.getIds()), board.getObjPoints())}
+    cand = [(int(i), c.reshape(4, 2).astype(float)) for i, c in zip(ids.ravel(), cs) if int(i) in where]
+    if len(cand) < 4:
+        return None, None, 0
+    obj, pix = np.vstack([where[i] for i, _ in cand]), np.vstack([c for _, c in cand])
+    side = float(np.median([np.linalg.norm(c - np.roll(c, 1, 0), axis=1).mean() for _, c in cand]))
+    H, _ = cv2.findHomography(obj, pix, cv2.RANSAC, max(3.0, 0.2 * side))   # nguong rong: con meo ong kinh
+    if H is None:
+        return None, None, 0
+    err = np.linalg.norm(cv2.perspectiveTransform(obj[None], H)[0] - pix, axis=1).reshape(-1, 4).max(1)
+    best = {}
+    for k, (i, _) in enumerate(cand):
+        if err[k] < max(4.0, 0.4 * side) and (i not in best or err[k] < err[best[i]]):
+            best[i] = k
+    if len(best) < 4:
+        return None, None, 0
+    keep = sorted(best.values())
+    mc = [cand[k][1].astype(np.float32).reshape(1, 4, 2) for k in keep]
+    mi = np.array([[cand[k][0]] for k in keep], np.int32)
+    c, i, _, _ = cv2.aruco.CharucoDetector(board).detectBoard(g, markerCorners=mc, markerIds=mi)
+    return c, i, len(cand) - len(keep)
+
+
 def charuco_image(ch, dpi=300, dict_name='DICT_4X4_50'):
     px = dpi / 25.4
     size = (int(ch['squares_x'] * ch['square_mm'] * px), int(ch['squares_y'] * ch['square_mm'] * px))

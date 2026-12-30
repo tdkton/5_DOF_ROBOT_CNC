@@ -43,6 +43,8 @@ class WpCfg:
     ext_mm: float = 60.0              # tim phoi ca NGOAI mep ga toi muc nay (phoi tho ra ngoai ga)
     diff_out_thr: float = 12.0        # nguong dE ngoai ga (nen ban go co van -> cao hon trong ga)
     refine_px: int = 30               # do lai canh: tim trong +- muc nay quanh canh da khop tu vien mat na
+    yolo_model: str = ''              # duong dan .onnx (tinh tu PC_Code); '' = TAT. Co: vat lieu do YOLO quyet dinh (robot/cam2/yolo.py)
+    yolo_conf: float = 0.5            # nguong tin cay cua YOLO
     edge_margin_mm: float = 10.0      # vung lam viec tren phoi: cach mep phoi toi thieu
 
 
@@ -313,6 +315,16 @@ def detect(img, ref=None, cfg=None, roi=None, roi_s=None):
 
 
 def detect_all(img, ref=None, cfg=None, roi=None, roi_s=None):
+    """Nhu _detect_classic (vien do bang anh ga trong); neu cau hinh yolo_model thi vat lieu lay tu YOLO."""
+    c = cfg or load_wp_cfg()
+    rs = _detect_classic(img, ref, c, roi, roi_s)
+    if c.yolo_model:
+        from . import yolo
+        rs = yolo.apply(img, rs, c)
+    return rs
+
+
+def _detect_classic(img, ref=None, cfg=None, roi=None, roi_s=None):
     """-> list WpResult, lon truoc; moi khoi roi nhau = 1 phoi, tach vien + nhan vat lieu RIENG. Khong co phoi -> [1 ket qua ok=False].
     Hai phoi cach nhau < ~10 mm bi dinh thanh 1 (MORPH_CLOSE 21 px).
     roi / roi_s (roi_masks): gioi han vung xet vat lieu / vung do vien. None = khong gioi han (nhu cu)."""
@@ -321,7 +333,7 @@ def detect_all(img, ref=None, cfg=None, roi=None, roi_s=None):
     c = cfg or load_wp_cfg()
     ref = ref if ref is not None else load_reference(img)
     if ref is None:
-        return [WpResult(False, 'chưa có ảnh gá trống: bấm "Chụp gá trống" khi gá không có phôi')]
+        return [WpResult(False, 'chưa có ảnh gá trống: chụp ở CALIBRATION › Camera 2, bước 6')]
     rimg, rc, mmpp = ref[:3]
     measured = ref[3] if len(ref) > 3 else True
     if rimg.shape != img.shape:

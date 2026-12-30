@@ -1077,7 +1077,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.pulse.jogp = JogPanel(self.pulse)
         self.pulse.spinp = SpindleTestPanel(self.pulse)
         t_real = sub_tabs()
-        t_real.addTab(wrapped(self.pulse._build_real()), 'Kết nối PLC')
+        real_body = QtWidgets.QWidget()                              # dong trang thai PLC + tab con (tab "Ket noi PLC" da an 2026-12-28)
+        rl = QtWidgets.QVBoxLayout(real_body)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(0)
+        rl.addWidget(self.pulse._build_real())
+        rl.addWidget(t_real, 1)
         t_real.addTab(stack(self.pulse.jogp.build(), self.pulse.spinp.build()), 'JOG + Spindle')     # 2026-12-28: gop Spindle vao JOG
         self.toolp = ToolChangePanel(self)                           # chon mui + nap / nha / doi qua tool_cycle_run (that)
         t_real.addTab(wrapped(self.toolp.build()), 'Thay khoan')
@@ -1091,7 +1096,7 @@ class MainWindow(QtWidgets.QMainWindow):
         f11 = QtWidgets.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_F11), self)   # F11: bat / tat toan man hinh that
         f11.setContext(QtCore.Qt.ApplicationShortcut)
         f11.activated.connect(self.toggle_fullscreen)
-        tabs.addTab(mother('THỰC TẾ · PLC thật (1 kết nối MC)', REAL, t_real, real_bar=True), 'VẬN HÀNH')
+        tabs.addTab(mother('THỰC TẾ · PLC thật (1 kết nối MC)', REAL, real_body, real_bar=True), 'VẬN HÀNH')
         tabs.tabBar().setExpanding(True)
         tabs.setObjectName('mainTabs')                               # style chi cho thanh tab me, khong lan sang tab con
         tabs.setStyleSheet('QTabWidget#mainTabs > QTabBar::tab { padding: 5px 4px; font-weight: bold; color: #44546a; '
@@ -1104,7 +1109,7 @@ class MainWindow(QtWidgets.QMainWindow):
             cb.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
             cb.setMinimumContentsLength(5)
         self.tabs = tabs
-        self.gate.bind_override([self.calib.points.sp_ov, self.calib.sp_ov, self.toolp.sp_ov, self.drillp.sp_ov])   # E5: override chung
+        self.gate.bind_override([self.calib.sp_ov, self.toolp.sp_ov, self.drillp.sp_ov])   # E5: override chung
         tabs.currentChanged.connect(self._tab_changed)
         show_bit = lambda: self.strip.set_bit(held_text(self.gate.held), self.gate.held is not None)   # noqa: E731
         self.gate.changed.connect(show_bit)

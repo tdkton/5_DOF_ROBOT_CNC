@@ -1,19 +1,29 @@
 {
   "permissions": {
     "deny": [
-
       "Read(./Matlab_Simulation/meshes/**)",
       "Read(./PC_Code/.venv/**)",
       "Read(./PC_Code/assets/cache/**)",
       "Read(./PC_Code/assets/meshes/**)",
-      "Read(./PC_Code/legacy_matplotlib/**)",
+      "Read(./PC_Code/logs/**)",
       "Read(./_trash/**)",
+      "Read(./_backup/**)",
+      "Read(./un_use/**)",
+      "Read(./man (1)/**)",
+      "Read(./CAD_Design/**)",
       "Read(./**/*.gif)",
       "Read(./**/*.stl)",
-
+      "Read(./**/*.STL)",
       "Read(./**/*.glb)",
       "Read(./**/*.vtp)",
-      "Read(./**/*.drawio)"
+      "Read(./**/*.drawio)",
+      "Read(./**/*.step)",
+      "Read(./**/*.STEP)",
+      "Read(./**/*.SLDPRT)",
+      "Read(./**/*.SLDASM)",
+      "Read(./**/*.zip)",
+      "Read(./**/*.mp4)",
+      "Read(./**/*.pkl)"
     ]
   }
 }

@@ -6,9 +6,6 @@ __pycache__/
 # Tai lieu / code cu khong dung, ban sao luu cuc bo
 _trash/
 _backup/
-# un_use/: giu README + file nho da git mv; CAD / zip nang chi o local
-un_use/CAD_cu/
-un_use/**/*.zip
 
 # Cau hinh IDE
 .vscode/
@@ -33,3 +30,23 @@ PC_Code/calibration/cam2/material_samples/
 
 # Goc spindle luc siet ren theo torque (trang thai may, chi local)
 PC_Code/calibration/thread_angle.json
+
+# Anh xuat de huan luyen (Roboflow): chi o local
+PC_Code/dataset/
+
+# Huan luyen YOLO: moi truong rieng, du lieu, ket qua, model
+PC_Code/.venv_yolo/
+PC_Code/yolo/cache/
+PC_Code/yolo/data/
+PC_Code/yolo/runs/
+PC_Code/yolo/weights/
+PC_Code/yolo/models/
+
+# CAD: chi day file ma code nap
+man (1)/*
+!man (1)/ROBOT_2.STEP
+!man (1)/Ga_dao.STEP
+
+# Tai lieu tham khao cua nguoi khac, anh tam: khong day len repo cong khai
+docs/reference_report/
+PC_Code/x.png

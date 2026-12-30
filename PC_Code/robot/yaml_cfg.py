@@ -180,7 +180,7 @@ class ToolChange:
 class Jog:
     steps_mm: list = field(default_factory=lambda: [0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0])
     default_step_mm: float = 10.0
-    override: float = 0.35
+    override: float = 0.4
     line: bool = True
     max_total_offset_mm: float = 200.0
 

@@ -1,5 +1,5 @@
 """Phien CHINH DIEM W1..W4 (calib diem): di TU DO toi tung diem cua 1 lo ga, nhich X/Y/Z, luu ket qua. KHONG xoay ren (khong bao gio goi TURNS).
-Khong chay truc tiep: `calib diem [--slot k] [--mounted]`; GUI: tab CALIBRATION > Chinh diem W1-W4 (gui/point_calib_panel.py).
+Khong chay truc tiep: `calib diem [--slot k] [--mounted]`. Tab GUI da bo 2026-12-28.
 
 Mo hinh diem (dung nhu config.yaml luu duoc): 1 cap X/Y CHUNG cho ca cot W1..W4 cua lo (hole_offset_mm), z rieng W2 / W3 / W4
 (approach / press / lift, CHUNG 4 lo). z cua W1 tinh tu cong thuc (mieng + tcy.standby_height): khong luu duoc rieng.

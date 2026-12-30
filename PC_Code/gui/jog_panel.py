@@ -99,7 +99,7 @@ class JogPanel(QtCore.QObject):
         self.chk_real.setStyleSheet('color:#a00000; font-weight:normal')
         self.chk_real.setToolTip('Mặc định TẮT. Bật: hỏi tick + yes MỘT lần, sau đó mỗi bước jog gửi thẳng xuống PLC. '
                                  'Rời tab VẬN HÀNH hoặc tắt ô thì phải yes lại. Override bị chặn ở [safety_tier], cần D325 = 3 '
-                                 '(đã xác nhận gốc). Không dùng cùng lúc với "Theo dõi PLC thật" (PLC chỉ cho 1 kết nối).')
+                                 '(đã xác nhận gốc). Bật thì GUI tạm ngừng nghe nút RESET (PLC chỉ cho 1 kết nối).')
         self.chk_real.toggled.connect(self._real_toggled)
         g.addWidget(self.chk_real, 4, 0, 1, 3)
         self.b_home = QtWidgets.QPushButton('Xác nhận gốc')               # an: nut chung o dai dau tab (RealBar)
@@ -287,7 +287,7 @@ class JogPanel(QtCore.QObject):
             self.chk_real.blockSignals(True)
             self.chk_real.setChecked(False)
             self.chk_real.blockSignals(False)
-            self._alarm('"Theo dõi PLC thật" / "Nhận từ ptp_list" đang giữ kết nối MC: tắt nó trước (PLC chỉ cho 1 kết nối).')
+            self._alarm('PLC đang bị giữ kết nối (có lệnh đang chạy, hoặc GUI đang theo dõi): chờ lệnh xong, hoặc bỏ tích "Nghe nút RESET" ở đầu tab.')
             return
         sp_ = getattr(self.p, 'spinp', None)
         if on and sp_ is not None and sp_.real_active():
@@ -347,7 +347,7 @@ class JogPanel(QtCore.QObject):
         proc_console.release_udp(self.win)                           # cong UDP khong giu MC
         self.win.btn_watch.release()
         if self.p.live:
-            msg = '"Theo dõi PLC thật" đang giữ kết nối MC: tắt nó trước.'
+            msg = 'PLC đang bị giữ kết nối (có lệnh đang chạy, hoặc GUI đang theo dõi): chờ lệnh xong, hoặc bỏ tích "Nghe nút RESET" ở đầu tab.'
             QM.warning(parent, 'Xác nhận gốc', msg)
             return False, msg
         drive, tol = self.p.drive, 50
@@ -486,7 +486,7 @@ class JogPanel(QtCore.QObject):
 
     def _jog_real(self, pl_, key, step):
         if self.p.live:
-            return self._alarm('đang giữ kết nối MC bởi chế độ theo dõi: tắt "Theo dõi PLC thật" / "Nhận từ ptp_list" trước.')
+            return self._alarm('PLC đang bị giữ kết nối (có lệnh đang chạy, hoặc GUI đang theo dõi): chờ lệnh xong, hoặc bỏ tích "Nghe nút RESET" ở đầu tab.')
         try:
             q = self._real_status()
         except Exception as e:                                       # noqa: BLE001
@@ -658,7 +658,7 @@ class JogPanel(QtCore.QObject):
         real = self.chk_real.isChecked()
         if real:
             if self.p.live:
-                self._alarm('đang giữ kết nối MC bởi chế độ theo dõi: tắt "Theo dõi PLC thật" / "Nhận từ ptp_list" trước.')
+                self._alarm('PLC đang bị giữ kết nối (có lệnh đang chạy, hoặc GUI đang theo dõi): chờ lệnh xong, hoặc bỏ tích "Nghe nút RESET" ở đầu tab.')
                 return 'kết nối MC đang bị giữ'
             try:
                 q = self._real_status()

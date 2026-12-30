@@ -1,0 +1,995 @@
+=== 2026-12-26 17:18:00 · Calibration THẬT G2 (nap) · override 0.35 · xem trước bật · mã thoát 2 (DỪNG / LỖI)
+    XEM TRUOC: id 171759-a739 (6 chuyen dong, ~41 s) -> mo tab 'XEM TRUOC' trong GUI (C:\Users\ADMIN\AppData\Local\Temp\thuanman_robotcnc_preview.npz). Kiem tra id trong GUI trung voi id nay.
+    Connected to PLC 192.168.250.52:5010
+    
+    --- TRANG THAI PLC THAT (chi doc) ---
+    M139 (loi chot) = 1   [chot dang ON: M120 E-stop, M121 cua mo, M122 alarm driver 1]
+    M100 = 1  M110 (E-stop OK) = 1  M111 (cua dong) = 1  M116 = 1  M103 (mat heartbeat) = 1
+    D210 = 0  D212..D215 = [0, 0, 0, 0]  M217 = 0  D324 = 0  D325 = 9
+    QD75MH4: X020 READY = 1  Y020 PLC READY = 1  Y021 Servo ON = 0  Md.26 (D523) = 21 (Servo OFF)
+    
+    KHONG chay:
+      - D325 = 9 (LOI), chua SAN SANG: xac nhan goc truoc (nut "Xac nhan goc" tren GUI, hoac chay lai voi --confirm-home khi robot DANG O GOC)
+      - M139 = 1 (loi chot): chay tools\plc_reset.py --check roi plc_reset.py, khong chay khi con loi
+      - Servo spindle chua ON (Y021 = 0, Md.26 = 21)
+    Disconnected
+    --- kết thúc, mã thoát 2 ---
+=== 2026-12-26 17:18:53 · Nạp mũi G1 THẬT · override 0.35 · xem trước bật · mã thoát 2 (DỪNG / LỖI)
+    XEM TRUOC: id 171852-49d8 (8 chuyen dong, ~44 s) -> mo tab 'XEM TRUOC' trong GUI (C:\Users\ADMIN\AppData\Local\Temp\thuanman_robotcnc_preview.npz). Kiem tra id trong GUI trung voi id nay.
+    Connected to PLC 192.168.250.52:5010
+    
+    --- TRANG THAI PLC THAT (chi doc) ---
+    M139 (loi chot) = 1   [chot dang ON: M120 E-stop, M121 cua mo, M122 alarm driver 1]
+    M100 = 1  M110 (E-stop OK) = 1  M111 (cua dong) = 1  M116 = 1  M103 (mat heartbeat) = 1
+    D210 = 0  D212..D215 = [0, 0, 0, 0]  M217 = 0  D324 = 0  D325 = 9
+    QD75MH4: X020 READY = 1  Y020 PLC READY = 1  Y021 Servo ON = 0  Md.26 (D523) = 21 (Servo OFF)
+    
+    KHONG chay:
+      - D325 = 9 (LOI), chua SAN SANG: xac nhan goc truoc (nut "Xac nhan goc" tren GUI, hoac chay lai voi --confirm-home khi robot DANG O GOC)
+      - M139 = 1 (loi chot): chay tools\plc_reset.py --check roi plc_reset.py, khong chay khi con loi
+      - Servo spindle chua ON (Y021 = 0, Md.26 = 21)
+    Disconnected
+    --- kết thúc, mã thoát 2 ---
+=== 2026-12-26 17:25:41 · Chỉnh điểm G1 THẬT · override 0.35 · xem trước bật · mã thoát 1 (DỪNG / LỖI)
+    Traceback (most recent call last):
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\calib.py", line 403, in <module>
+        sys.exit(main())
+                 ^^^^^^
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\calib.py", line 370, in main
+        with QPlc() as plc:
+             ^^^^^^
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\plc_link\plc_comm.py", line 74, in __enter__
+        self.connect()
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\plc_link\plc_comm.py", line 66, in connect
+        self.plc.connect(self.ip, self.port)
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\.venv\Lib\site-packages\pymcprotocol\type3e.py", line 124, in connect
+        self._sock.connect((ip, port))
+    TimeoutError: timed out
+    --- kết thúc, mã thoát 1 ---
+=== 2026-12-26 17:27:19 · Chỉnh điểm G1 THẬT · override 0.35 · xem trước bật · mã thoát 2 (DỪNG / LỖI)
+    XEM TRUOC: id 172719-2936 (6 chuyen dong, ~43 s) -> mo tab 'XEM TRUOC' trong GUI (C:\Users\ADMIN\AppData\Local\Temp\thuanman_robotcnc_preview.npz). Kiem tra id trong GUI trung voi id nay.
+    Connected to PLC 192.168.250.52:5010
+    
+    --- TRANG THAI PLC THAT (chi doc) ---
+    M139 (loi chot) = 1   [chot dang ON: M120 E-stop, M121 cua mo, M122 alarm driver 1]
+    M100 = 1  M110 (E-stop OK) = 1  M111 (cua dong) = 1  M116 = 1  M103 (mat heartbeat) = 1
+    D210 = 0  D212..D215 = [0, 0, 0, 0]  M217 = 0  D324 = 0  D325 = 9
+    QD75MH4: X020 READY = 1  Y020 PLC READY = 1  Y021 Servo ON = 0  Md.26 (D523) = 21 (Servo OFF)
+    
+    KHONG chay:
+      - D325 = 9 (LOI), chua SAN SANG: xac nhan goc truoc (nut "Xac nhan goc" tren GUI, hoac chay lai voi --confirm-home khi robot DANG O GOC)
+      - M139 = 1 (loi chot): chay tools\plc_reset.py --check roi plc_reset.py, khong chay khi con loi
+      - Servo spindle chua ON (Y021 = 0, Md.26 = 21)
+    Disconnected
+    --- kết thúc, mã thoát 2 ---
+=== 2026-12-26 17:34:50 · Chỉnh điểm G1 THẬT · override 0.35 · xem trước bật · mã thoát 2 (DỪNG / LỖI)
+    XEM TRUOC: id 173449-ca1f (6 chuyen dong, ~43 s) -> mo tab 'XEM TRUOC' trong GUI (C:\Users\ADMIN\AppData\Local\Temp\thuanman_robotcnc_preview.npz). Kiem tra id trong GUI trung voi id nay.
+    Connected to PLC 192.168.250.52:5010
+    
+    --- TRANG THAI PLC THAT (chi doc) ---
+    M139 (loi chot) = 1   [chot dang ON: M120 E-stop, M121 cua mo, M122 alarm driver 1]
+    M100 = 1  M110 (E-stop OK) = 1  M111 (cua dong) = 1  M116 = 1  M103 (mat heartbeat) = 1
+    D210 = 0  D212..D215 = [0, 0, 0, 0]  M217 = 0  D324 = 0  D325 = 9
+    QD75MH4: X020 READY = 1  Y020 PLC READY = 1  Y021 Servo ON = 0  Md.26 (D523) = 21 (Servo OFF)
+    
+    KHONG chay:
+      - D325 = 9 (LOI), chua SAN SANG: xac nhan goc truoc (nut "Xac nhan goc" tren GUI, hoac chay lai voi --confirm-home khi robot DANG O GOC)
+      - M139 = 1 (loi chot): chay tools\plc_reset.py --check roi plc_reset.py, khong chay khi con loi
+      - Servo spindle chua ON (Y021 = 0, Md.26 = 21)
+    Disconnected
+    --- kết thúc, mã thoát 2 ---
+=== 2026-12-26 17:42:49 · Chỉnh điểm G1 THẬT · override 0.35 · xem trước bật · mã thoát 3 (DỪNG / LỖI)
+    >> yes  · người vận hành đồng ý (GUI)
+    > yes
+    Ve home xong, xung lech toi da 0
+    DIEM: {"at": null, "tip": [125.77, 159.82, 396.24], "in_hole": false, "pts": {"W1": [450.0, -76.5, 209.5], "W2": [450.0, -76.5, 147.0], "W3": [450.0, -76.5, 107.0], "W4": [450.0, -76.5, 157.0]}, "seen": ["W1", "W2", "W3", "W4"], "dirty": false}
+    >> DEN W1
+    > DEN W1
+    XEM TRUOC: id 174220-f121 (1 chuyen dong, ~14 s)
+    HOME -> W1: di toi (450.00, -76.50, 209.50). KHONG xoay ren. Go yes de tiep tuc: 
+    >> THOAT
+    > THOAT
+    
+    HUY (STOP / Esc). Robot dung nguyen cho.
+    MUI DANG GAN: TRONG
+    Disconnected
+    --- kết thúc, mã thoát 3 ---
+=== 2026-12-26 17:46:14 · Calibration THẬT G2 (nap) · override 0.35 · xem trước bật · mã thoát 0 (xong)
+    
+    QUY DAO DA CHINH (diem THAT da luu):
+      W1: X   450.00  Y   -26.50  Z   209.50 mm
+      W2: X   450.00  Y   -26.50  Z   147.00 mm
+      W3: X   450.00  Y   -26.50  Z   107.00 mm
+    
+    DE XUAT hole_offset_mm[G2] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G2_load_20261226_174613.json
+    Chua sua config.yaml. Cap nhat hole_offset_mm / approach_mm / press_mm bang tay (hoac bao Claude) khi da chac.
+    MUI DANG GAN: G2
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:15:38 · Thử nạp/nhả G2 (nap) THẬT · override 0.35 · xem trước bật · mã thoát 1 (DỪNG / LỖI)
+    Traceback (most recent call last):
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\calib.py", line 412, in <module>
+        sys.exit(main())
+                 ^^^^^^
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\calib.py", line 379, in main
+        with QPlc() as plc:
+             ^^^^^^
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\plc_link\plc_comm.py", line 74, in __enter__
+        self.connect()
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\plc_link\plc_comm.py", line 66, in connect
+        self.plc.connect(self.ip, self.port)
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\.venv\Lib\site-packages\pymcprotocol\type3e.py", line 124, in connect
+        self._sock.connect((ip, port))
+    TimeoutError: timed out
+    --- kết thúc, mã thoát 1 ---
+=== 2026-12-26 18:16:51 · Thử nạp/nhả G3 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 1 (DỪNG / LỖI)
+    Traceback (most recent call last):
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\calib.py", line 412, in <module>
+        sys.exit(main())
+                 ^^^^^^
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\calib.py", line 379, in main
+        with QPlc() as plc:
+             ^^^^^^
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\plc_link\plc_comm.py", line 74, in __enter__
+        self.connect()
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\plc_link\plc_comm.py", line 66, in connect
+        self.plc.connect(self.ip, self.port)
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\.venv\Lib\site-packages\pymcprotocol\type3e.py", line 124, in connect
+        self._sock.connect((ip, port))
+    TimeoutError: timed out
+    --- kết thúc, mã thoát 1 ---
+=== 2026-12-26 18:18:33 · Thử nạp/nhả G3 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y    23.50  Z   147.00 mm
+      W3: X   450.00  Y    23.50  Z   107.00 mm
+      W4: X   449.99  Y    23.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,23.50,209.50; L 450.00,23.50,147.00; L 450.00,23.50,107.00; L 449.99,23.50,157.00; L 449.99,23.50,209.50"
+    
+    DE XUAT hole_offset_mm[G3] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G3_load_20261226_181833.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G3
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:20:54 · Thử nạp/nhả G4 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 3 (DỪNG / LỖI)
+      vi tri khop sau STOP (do): [64.71, -68.85, 28.03, 40.81] | D520 = 1 (1 = cum ga con KHOA)
+      KHONG tu ve home, KHONG nha D520. Dau kep co the dang trong lo ga: dua robot ra khoi ga bang tay / jog dung huong, kiem tra Md.20. Rut ra: tools/retract.py (GUI: nut "Rut an toan") hoac JOG.
+    
+    QUY DAO DA CHINH (diem THAT da luu):
+      W1: X   450.00  Y    73.50  Z   220.00 mm
+      W2: X   450.00  Y    73.50  Z   147.00 mm
+      W3: X   450.00  Y    73.50  Z   107.00 mm
+    
+    DE XUAT hole_offset_mm[G4] = [0.00, 0.00]  (hien tai [0.0, 0.0], them dX +0.00 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G4_load_20261226_182054.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    Disconnected
+    --- kết thúc, mã thoát 3 ---
+=== 2026-12-26 18:22:15 · Thử nạp/nhả G4 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 3 (DỪNG / LỖI)
+    NAP (confirm) G4, override 0.35, mieng lo 130 mm, ke hoach ~44 s. SPINDLE SE QUAY THAT: ALIGN @ 20, NAP 5+0.5 vong thuan @ 20 v/ph. ALIGN / TURNS / JOG va chieu "thuan" CHUA TUNG CHAY tren may that; G2 o tier D (Pr.12/13 chua xac nhan); chuck_len_mm = 30 chua do. Robot tu HOME, dau kep TRONG, lo dang giu mui can nap, tay canh E-stop, che chan, khong ai o gan ga. Dung ngay: THOAT + Enter hoac Esc. Go yes de tiep tuc: 
+    >> yes  · người vận hành đồng ý (GUI)
+    >>> THAT. THOAT + Enter (hoac Esc) = dung ngay, KHONG RESET / ve home / nha D520. E-stop that la cach dung chinh.
+    G4: mieng lo ke hoach X 450.00 Y 73.50 (hole_offset_mm hien tai [0.0, 0.0]), z mieng 130 mm, z cho 220, app 147, press 107, lift 157 | CHE DO LOAD, CO quay spindle: 5+0.5 vong thuan @ 20 v/ph
+    
+    [W1] diem cho: toi (450.00, 73.50, 220.00), T = 11.4 s
+    
+    === DUNG: Rejected: PLC tu choi lenh RUN: ly do 11 - vi tri hien tai lech vi tri mong doi
+      vi tri khop sau STOP (do): [64.71, -68.85, 28.03, 40.81]
+      KHONG tu ve home. Kiem tra robot, RESET (plc_reset.py) truoc khi chay lai.
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G4_load_20261226_182214.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: TRONG
+    Disconnected
+    --- kết thúc, mã thoát 3 ---
+=== 2026-12-26 18:26:04 · Đọc trạng thái (rút an toàn) · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+    === THẬT: Đọc trạng thái (rút an toàn)
+    Connected to PLC 192.168.250.52:5010
+    Vi tri that: X 450.0 Y 73.5 Z 107.0 mm (mat kep) | khop [64.71, -68.85, 28.03, 40.81] do
+    D325 = 3 | M139 = 0 | D520 = 0 | mui: G4
+    Duoc phep rut. Buoc tiep: 1 (rut thang toi z mat kep 220 mm).
+    Disconnected
+    MUI DANG GAN: G4
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:26:28 · Rút thẳng ra · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+    --- kết thúc, mã thoát 0 ---
+    === THẬT: Rút thẳng ra
+    Connected to PLC 192.168.250.52:5010
+    Vi tri that: X 450.0 Y 73.5 Z 107.0 mm (mat kep) | khop [64.71, -68.85, 28.03, 40.81] do
+    D325 = 3 | M139 = 0 | D520 = 0 | mui: G4
+    Rut 1: thang doc truc spindle: z mat kep 107.0 -> 220.0 mm, nghieng 0.0 do, 13.3 s, override 0.2.
+    XEM TRUOC: id 182610-6bd2
+    Rut 1: thang doc truc spindle: z mat kep 107.0 -> 220.0 mm, nghieng 0.0 do, 13.3 s, override 0.2. Da biet vi sao robot dung, KHONG phai do va cham? Go yes de tiep tuc: 
+    >> yes  · người vận hành đồng ý (GUI)
+    >>> DANG RUT THAT. STOP + Enter / Esc = dung tai cho. E-stop that van la cach dung chinh.
+    XONG Rut 1: thang doc truc spindle: X 450.0 Y 73.5 Z 220.0 mm. Lam tiep buoc 2 (ve HOME).
+    Disconnected
+    MUI DANG GAN: G4
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:27:13 · Rút: về HOME · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+    --- kết thúc, mã thoát 0 ---
+    === THẬT: Rút: về HOME
+    Connected to PLC 192.168.250.52:5010
+    Vi tri that: X 450.0 Y 73.5 Z 220.0 mm (mat kep) | khop [64.71, -58.16, 48.36, 9.8] do
+    D325 = 3 | M139 = 0 | D520 = 0 | mui: G4
+    Rut 2: PTP ve HOME: tu z mat kep 220.0 mm, 19.9 s, override 0.2.
+    XEM TRUOC: id 182649-df5b
+    Rut 2: PTP ve HOME: tu z mat kep 220.0 mm, 19.9 s, override 0.2. Da biet vi sao robot dung, KHONG phai do va cham? Go yes de tiep tuc: 
+    >> yes  · người vận hành đồng ý (GUI)
+    >>> DANG RUT THAT. STOP + Enter / Esc = dung tai cho. E-stop that van la cach dung chinh.
+    XONG Rut 2: PTP ve HOME: X 125.8 Y 159.8 Z 396.2 mm.
+    Disconnected
+    MUI DANG GAN: G4
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:31:09 · Thử nạp/nhả G4 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y    73.50  Z   147.00 mm
+      W3: X   450.00  Y    73.50  Z   107.00 mm
+      W4: X   450.00  Y    73.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,73.50,220.00; L 450.00,73.50,147.00; L 450.00,73.50,107.00; L 450.00,73.50,157.00; L 450.00,73.50,220.00"
+    
+    DE XUAT hole_offset_mm[G4] = [0.00, 0.00]  (hien tai [0.0, 0.0], them dX +0.00 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G4_load_20261226_183109.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G4
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:33:41 · Thử nạp/nhả G1 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 1 (DỪNG / LỖI)
+    Traceback (most recent call last):
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\calib.py", line 412, in <module>
+        sys.exit(main())
+                 ^^^^^^
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\calib.py", line 379, in main
+        with QPlc() as plc:
+             ^^^^^^
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\plc_link\plc_comm.py", line 74, in __enter__
+        self.connect()
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\plc_link\plc_comm.py", line 66, in connect
+        self.plc.connect(self.ip, self.port)
+      File "D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\.venv\Lib\site-packages\pymcprotocol\type3e.py", line 124, in connect
+        self._sock.connect((ip, port))
+    TimeoutError: timed out
+    --- kết thúc, mã thoát 1 ---
+=== 2026-12-26 18:38:01 · Thử nạp/nhả G1 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.01  Y   -76.50  Z   147.00 mm
+      W3: X   450.00  Y   -76.50  Z   107.00 mm
+      W4: X   450.00  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 450.01,-76.50,147.00; L 450.00,-76.50,107.00; L 450.00,-76.50,157.00; L 450.00,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [0.00, 0.00]  (hien tai [0.0, 0.0], them dX +0.00 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_load_20261226_183801.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G1
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:40:10 · Thử nạp/nhả G3 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y    24.00  Z   147.00 mm
+      W3: X   450.00  Y    24.00  Z   107.00 mm
+      W4: X   450.00  Y    24.00  Z   157.00 mm
+      ptp_list --seq "P 450.00,23.50,209.50; L 450.00,24.00,147.00; L 450.00,24.00,107.00; L 450.00,24.00,157.00; L 450.00,24.00,209.50"
+    
+    DE XUAT hole_offset_mm[G3] = [-0.00, 0.50]  (hien tai [0.0, 0.0], them dX -0.00 dY +0.50, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G3_load_20261226_184009.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G3
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:48:45 · Thử nạp/nhả G2 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y   -26.50  Z   147.00 mm
+      W3: X   450.00  Y   -26.50  Z   107.00 mm
+      W4: X   450.00  Y   -26.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-26.50,209.50; L 450.00,-26.50,147.00; L 450.00,-26.50,107.00; L 450.00,-26.50,157.00; L 450.00,-26.50,209.50"
+    
+    DE XUAT hole_offset_mm[G2] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G2_load_20261226_184844.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G2
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:50:25 · Thử nạp/nhả G2 (nha) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y   -26.50  Z   147.00 mm
+      W3: X   450.00  Y   -26.50  Z   107.00 mm
+      W4: X   450.00  Y   -26.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-26.50,209.50; L 450.00,-26.50,147.00; L 450.00,-26.50,107.00; L 450.00,-26.50,157.00; L 450.00,-26.50,209.50"
+    
+    DE XUAT hole_offset_mm[G2] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G2_unload_20261226_185025.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: TRONG
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:52:08 · Thử nạp/nhả G1 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y   -76.50  Z   147.00 mm
+      W3: X   450.00  Y   -76.50  Z   107.00 mm
+      W4: X   450.00  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 450.00,-76.50,147.00; L 450.00,-76.50,107.00; L 450.00,-76.50,157.00; L 450.00,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_load_20261226_185208.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G1
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:53:53 · Thử nạp/nhả G1 (nha) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y   -76.50  Z   147.00 mm
+      W3: X   450.00  Y   -76.50  Z   107.00 mm
+      W4: X   450.00  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 450.00,-76.50,147.00; L 450.00,-76.50,107.00; L 450.00,-76.50,157.00; L 450.00,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_unload_20261226_185352.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: TRONG
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:56:00 · Thử nạp/nhả G3 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   449.99  Y    23.80  Z   147.00 mm
+      W3: X   450.00  Y    23.80  Z   107.00 mm
+      W4: X   450.00  Y    23.80  Z   157.00 mm
+      ptp_list --seq "P 450.00,23.50,209.50; L 449.99,23.80,147.00; L 450.00,23.80,107.00; L 450.00,23.80,157.00; L 450.00,23.80,209.50"
+    
+    DE XUAT hole_offset_mm[G3] = [-0.00, 0.30]  (hien tai [0.0, 0.0], them dX -0.00 dY +0.30, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G3_load_20261226_185600.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G3
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 18:58:19 · Thử nạp/nhả G3 (nha) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y    23.80  Z   147.00 mm
+      W3: X   450.00  Y    23.80  Z   107.00 mm
+      W4: X   450.00  Y    23.80  Z   157.00 mm
+      ptp_list --seq "P 450.00,23.80,209.50; L 450.00,23.80,147.00; L 450.00,23.80,107.00; L 450.00,23.80,157.00; L 450.00,23.80,209.50"
+    
+    DE XUAT hole_offset_mm[G3] = [0.00, 0.30]  (hien tai [0.0, 0.3], them dX +0.00 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G3_unload_20261226_185818.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: TRONG
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:01:12 · Thử nạp/nhả G3 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.40  Y    23.60  Z   147.00 mm
+      W3: X   450.40  Y    23.60  Z   107.00 mm
+      W4: X   450.40  Y    23.60  Z   157.00 mm
+      ptp_list --seq "P 450.00,23.80,209.50; L 450.40,23.60,147.00; L 450.40,23.60,107.00; L 450.40,23.60,157.00; L 450.40,23.60,209.50"
+    
+    DE XUAT hole_offset_mm[G3] = [0.40, 0.10]  (hien tai [0.0, 0.3], them dX +0.40 dY -0.20, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G3_load_20261226_190111.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G3
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:03:15 · Thử nạp/nhả G3 (nha) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.40  Y    23.60  Z   147.00 mm
+      W3: X   450.41  Y    23.60  Z   107.00 mm
+      W4: X   450.41  Y    23.60  Z   157.00 mm
+      ptp_list --seq "P 450.40,23.60,209.50; L 450.40,23.60,147.00; L 450.41,23.60,107.00; L 450.41,23.60,157.00; L 450.41,23.60,209.50"
+    
+    DE XUAT hole_offset_mm[G3] = [0.41, 0.10]  (hien tai [0.4, 0.1], them dX +0.01 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G3_unload_20261226_190315.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: TRONG
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:13:40 · Thử nạp/nhả G1 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y   -76.50  Z   147.00 mm
+      W3: X   450.00  Y   -76.50  Z   107.00 mm
+      W4: X   450.00  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 450.00,-76.50,147.00; L 450.00,-76.50,107.00; L 450.00,-76.50,157.00; L 450.00,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_load_20261226_191339.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G1
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:15:54 · Thử nạp/nhả G1 (nha) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y   -76.50  Z   147.00 mm
+      W3: X   450.00  Y   -76.50  Z   107.00 mm
+      W4: X   450.00  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 450.00,-76.50,147.00; L 450.00,-76.50,107.00; L 450.00,-76.50,157.00; L 450.00,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_unload_20261226_191554.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: TRONG
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:18:01 · Thử nạp/nhả G1 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y   -76.50  Z   147.00 mm
+      W3: X   450.00  Y   -76.50  Z   107.00 mm
+      W4: X   450.00  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 450.00,-76.50,147.00; L 450.00,-76.50,107.00; L 450.00,-76.50,157.00; L 450.00,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_load_20261226_191801.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G1
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:20:00 · Thử nạp/nhả G1 (nha) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y   -76.50  Z   147.00 mm
+      W3: X   450.00  Y   -76.50  Z   107.00 mm
+      W4: X   450.00  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 450.00,-76.50,147.00; L 450.00,-76.50,107.00; L 450.00,-76.50,157.00; L 450.00,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_unload_20261226_191959.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: TRONG
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:22:44 · Thử nạp/nhả G1 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.50  Y   -76.50  Z   147.00 mm
+      W3: X   450.50  Y   -76.50  Z   107.00 mm
+      W4: X   450.50  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 450.50,-76.50,147.00; L 450.50,-76.50,107.00; L 450.50,-76.50,157.00; L 450.50,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [0.50, 0.00]  (hien tai [0.0, 0.0], them dX +0.50 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_load_20261226_192243.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G1
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:27:31 · Thử nạp/nhả G1 (nha) THẬT · override 0.35 · xem trước tắt · mã thoát 2 (DỪNG / LỖI)
+    Tong thoi gian ke hoach (robot + cho): 47 s | mieng lo 130 mm | khe ho than spindle - dinh ga 7.0 mm (chuck_len_mm = 30, GIA DINH, chua do)
+    CHAY THU GIA LAP: DAT - robot ve home (lech 0 xung), D520 = 0, thoi gian PLC gia 73 s
+    XEM TRUOC: id 192731-d71f (6 chuyen dong, ~43 s) -> mo tab 'XEM TRUOC' trong GUI (C:\Users\ADMIN\AppData\Local\Temp\thuanman_robotcnc_preview.npz). Kiem tra id trong GUI trung voi id nay.
+    Connected to PLC 192.168.250.52:5010
+    
+    --- TRANG THAI PLC THAT (chi doc) ---
+    M139 (loi chot) = 0   [chot dang ON: khong chot nao]
+    M100 = 1  M110 (E-stop OK) = 1  M111 (cua dong) = 1  M116 = 1  M103 (mat heartbeat) = 1
+    D210 = 0  D212..D215 = [0, 0, 0, 0]  M217 = 0  D324 = 0  D325 = 3
+    QD75MH4: X020 READY = 1  Y020 PLC READY = 1  Y021 Servo ON = 1  Md.26 (D523) = 21 (Servo OFF)
+    
+    KHONG chay:
+      - Servo spindle chua ON (Y021 = 1, Md.26 = 21)
+    Disconnected
+    --- kết thúc, mã thoát 2 ---
+=== 2026-12-26 19:29:46 · Thử nạp/nhả G1 (nha) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y   -76.50  Z   147.00 mm
+      W3: X   450.00  Y   -76.50  Z   107.00 mm
+      W4: X   450.00  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 450.00,-76.50,147.00; L 450.00,-76.50,107.00; L 450.00,-76.50,157.00; L 450.00,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_unload_20261226_192945.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: TRONG
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:31:25 · Thử nạp/nhả G1 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   450.00  Y   -76.50  Z   147.00 mm
+      W3: X   450.00  Y   -76.50  Z   107.00 mm
+      W4: X   450.00  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 450.00,-76.50,147.00; L 450.00,-76.50,107.00; L 450.00,-76.50,157.00; L 450.00,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-0.00, -0.00]  (hien tai [0.0, 0.0], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_load_20261226_193125.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G1
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:34:25 · Thử nạp/nhả G1 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   447.01  Y   -76.50  Z   147.00 mm
+      W3: X   447.01  Y   -76.50  Z   107.00 mm
+      W4: X   447.01  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 450.00,-76.50,209.50; L 447.01,-76.50,147.00; L 447.01,-76.50,107.00; L 447.01,-76.50,157.00; L 447.01,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-2.99, 0.00]  (hien tai [0.0, 0.0], them dX -2.99 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ -0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_load_20261226_193424.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G1
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:36:39 · Thử nạp/nhả G1 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   447.01  Y   -76.50  Z   147.00 mm
+      W3: X   447.01  Y   -76.50  Z   107.00 mm
+      W4: X   447.01  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 447.01,-76.50,209.50; L 447.01,-76.50,147.00; L 447.01,-76.50,107.00; L 447.01,-76.50,157.00; L 447.01,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-2.99, 0.00]  (hien tai [-2.99, 0.0], them dX -0.00 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_load_20261226_193638.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G1
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:40:18 · Thử nạp/nhả G2 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   447.00  Y   -27.00  Z   147.00 mm
+      W3: X   447.00  Y   -27.00  Z   107.00 mm
+      W4: X   447.01  Y   -27.00  Z   157.00 mm
+      ptp_list --seq "P 450.00,-26.50,209.50; L 447.00,-27.00,147.00; L 447.00,-27.00,107.00; L 447.01,-27.00,157.00; L 447.01,-27.00,209.50"
+    
+    DE XUAT hole_offset_mm[G2] = [-3.00, -0.50]  (hien tai [0.0, 0.0], them dX -3.00 dY -0.50, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G2_load_20261226_194017.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G2
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:43:23 · Thử nạp/nhả G3 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   448.40  Y    22.60  Z   147.00 mm
+      W3: X   448.40  Y    22.60  Z   107.00 mm
+      W4: X   448.40  Y    22.60  Z   157.00 mm
+      ptp_list --seq "P 450.40,23.60,209.50; L 448.40,22.60,147.00; L 448.40,22.60,107.00; L 448.40,22.60,157.00; L 448.40,22.60,209.50"
+    
+    DE XUAT hole_offset_mm[G3] = [-1.60, -0.90]  (hien tai [0.4, 0.1], them dX -2.00 dY -1.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G3_load_20261226_194323.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G3
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 19:58:41 · Khoan THẬT 5 lỗ · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+    [96/106] G2.thao.1 PTP -> diem cho tren lo (cao 80 mm)
+    [97/106] G2.thao.2 xuong vi tri cho (tren mat ga 17 mm)
+    [98/106] G2.thao.3 can goc luc giac (bao dam spindle dung o boi so 360 do)
+    [99/106] G2.thao.4 khoa lien dong cum ga (D520 = 1)
+    [100/106] G2.thao.5 ha xuong ep (duoi mat ga 23 mm)
+    [101/106] G2.thao.5w cho lo xo on dinh
+    [102/106] G2.thao.6 xoay 7 vong nguoc (nha ren)
+    [103/106] G2.thao.6w cho
+    [104/106] G2.thao.7 nang len (tren mat ga 27 mm)
+    [105/106] G2.thao.8 nha khoa lien dong cum ga (D520 = 0)
+    [106/106] V. PTP ve home
+    Disconnected
+    XONG (PLC THAT): 106 buoc, 5 lo, robot ve home.
+    MUI DANG GAN: TRONG
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-26 20:13:13 · Khoan THẬT 7 lỗ · override 0.35 · xem trước tắt · mã thoát 3 (DỪNG / LỖI)
+    Spindle SE QUAY THAT. Tay canh nut dung khan, che chan, kinh bao ho.
+    Robot DANG O GOC (cac khop ve 0)? PLC da SAN SANG (D325 = 3), khong gui CONFIRM. Go yes de tiep tuc: 
+    >> yes  · người vận hành đồng ý (GUI)
+    >>> DANG CHAY THAT. Go STOP + Enter hoac Esc de HUY (dung spindle + robot, KHONG tu ve home). E-stop that van la cach dung chinh.
+    [1/114] G1.nap.1 PTP -> diem cho tren lo (cao 80 mm)
+       >>> Enter = chay buoc nay | STOP + Enter hoac Esc = huy
+    >> THOAT
+    > THOAT
+    
+    === DUNG: nguoi van hanh huy (STOP / Esc)
+      buoc dang chay: [1/114] G1.nap.1 PTP -> diem cho tren lo (cao 80 mm) (move)
+      vi tri khop sau STOP (do): [0.0, 0.0, 0.0, 0.0] | D520 = 0 (1 = cum ga con KHOA)
+      KHONG tu ve home, KHONG nha D520. Dau kep co the dang trong lo ga: dua robot ra khoi ga bang tay / jog dung huong, kiem tra Md.20. Rut ra: tools/retract.py (GUI: nut "Rut an toan") hoac JOG.
+    Disconnected
+    --- kết thúc, mã thoát 3 ---
+=== 2026-12-26 20:27:00 · Khoan THẬT 7 lỗ · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+    [104/114] G2.thao.1 PTP -> diem cho tren lo (cao 80 mm)
+    [105/114] G2.thao.2 xuong vi tri cho (tren mat ga 17 mm)
+    [106/114] G2.thao.3 can goc luc giac (bao dam spindle dung o boi so 360 do)
+    [107/114] G2.thao.4 khoa lien dong cum ga (D520 = 1)
+    [108/114] G2.thao.5 ha xuong ep (duoi mat ga 23 mm)
+    [109/114] G2.thao.5w cho lo xo on dinh
+    [110/114] G2.thao.6 xoay 7 vong nguoc (nha ren)
+    [111/114] G2.thao.6w cho
+    [112/114] G2.thao.7 nang len (tren mat ga 27 mm)
+    [113/114] G2.thao.8 nha khoa lien dong cum ga (D520 = 0)
+    [114/114] V. PTP ve home
+    Disconnected
+    XONG (PLC THAT): 114 buoc, 7 lo, robot ve home.
+    MUI DANG GAN: TRONG
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 13:07:21 · Thử nạp/nhả G2 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 2 (DỪNG / LỖI)
+    XEM TRUOC: id 130721-b082 (6 chuyen dong, ~41 s) -> mo tab 'XEM TRUOC' trong GUI (C:\Users\ADMIN\AppData\Local\Temp\thuanman_robotcnc_preview.npz). Kiem tra id trong GUI trung voi id nay.
+    Connected to PLC 192.168.250.52:5010
+    
+    --- TRANG THAI PLC THAT (chi doc) ---
+    M139 (loi chot) = 1   [chot dang ON: M120 E-stop, M121 cua mo]
+    M100 = 1  M110 (E-stop OK) = 1  M111 (cua dong) = 1  M116 = 1  M103 (mat heartbeat) = 1
+    D210 = 0  D212..D215 = [0, 0, 0, 0]  M217 = 0  D324 = 0  D325 = 9
+    QD75MH4: X020 READY = 1  Y020 PLC READY = 1  Y021 Servo ON = 0  Md.26 (D523) = 21 (Servo OFF)
+    
+    KHONG chay:
+      - D325 = 9 (LOI), chua SAN SANG: xac nhan goc truoc (nut "Xac nhan goc" tren GUI, hoac chay lai voi --confirm-home khi robot DANG O GOC)
+      - M139 = 1 (loi chot): chay tools\plc_reset.py --check roi plc_reset.py, khong chay khi con loi
+      - Servo spindle chua ON (Y021 = 0, Md.26 = 21)
+    Disconnected
+    --- kết thúc, mã thoát 2 ---
+=== 2026-12-28 13:08:05 · Thử nạp/nhả G2 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 2 (DỪNG / LỖI)
+    XEM TRUOC: id 130804-ef1f (6 chuyen dong, ~41 s) -> mo tab 'XEM TRUOC' trong GUI (C:\Users\ADMIN\AppData\Local\Temp\thuanman_robotcnc_preview.npz). Kiem tra id trong GUI trung voi id nay.
+    Connected to PLC 192.168.250.52:5010
+    
+    --- TRANG THAI PLC THAT (chi doc) ---
+    M139 (loi chot) = 1   [chot dang ON: M120 E-stop, M121 cua mo]
+    M100 = 1  M110 (E-stop OK) = 1  M111 (cua dong) = 1  M116 = 1  M103 (mat heartbeat) = 1
+    D210 = 0  D212..D215 = [0, 0, 0, 0]  M217 = 0  D324 = 0  D325 = 9
+    QD75MH4: X020 READY = 1  Y020 PLC READY = 1  Y021 Servo ON = 0  Md.26 (D523) = 21 (Servo OFF)
+    
+    KHONG chay:
+      - D325 = 9 (LOI), chua SAN SANG: xac nhan goc truoc (nut "Xac nhan goc" tren GUI, hoac chay lai voi --confirm-home khi robot DANG O GOC)
+      - M139 = 1 (loi chot): chay tools\plc_reset.py --check roi plc_reset.py, khong chay khi con loi
+      - Servo spindle chua ON (Y021 = 0, Md.26 = 21)
+    Disconnected
+    --- kết thúc, mã thoát 2 ---
+=== 2026-12-28 13:08:33 · Thử nạp/nhả G2 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 2 (DỪNG / LỖI)
+    XEM TRUOC: id 130832-ff91 (6 chuyen dong, ~41 s) -> mo tab 'XEM TRUOC' trong GUI (C:\Users\ADMIN\AppData\Local\Temp\thuanman_robotcnc_preview.npz). Kiem tra id trong GUI trung voi id nay.
+    Connected to PLC 192.168.250.52:5010
+    
+    --- TRANG THAI PLC THAT (chi doc) ---
+    M139 (loi chot) = 1   [chot dang ON: M120 E-stop, M121 cua mo]
+    M100 = 1  M110 (E-stop OK) = 1  M111 (cua dong) = 1  M116 = 1  M103 (mat heartbeat) = 1
+    D210 = 0  D212..D215 = [0, 0, 0, 0]  M217 = 0  D324 = 0  D325 = 9
+    QD75MH4: X020 READY = 1  Y020 PLC READY = 1  Y021 Servo ON = 0  Md.26 (D523) = 21 (Servo OFF)
+    
+    KHONG chay:
+      - D325 = 9 (LOI), chua SAN SANG: xac nhan goc truoc (nut "Xac nhan goc" tren GUI, hoac chay lai voi --confirm-home khi robot DANG O GOC)
+      - M139 = 1 (loi chot): chay tools\plc_reset.py --check roi plc_reset.py, khong chay khi con loi
+      - Servo spindle chua ON (Y021 = 0, Md.26 = 21)
+    Disconnected
+    --- kết thúc, mã thoát 2 ---
+=== 2026-12-28 13:10:55 · Thử nạp/nhả G2 (nap) THẬT · override 0.35 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   447.00  Y   -27.00  Z   147.00 mm
+      W3: X   447.00  Y   -27.00  Z   107.00 mm
+      W4: X   446.99  Y   -27.00  Z   157.00 mm
+      ptp_list --seq "P 447.00,-27.00,209.50; L 447.00,-27.00,147.00; L 447.00,-27.00,107.00; L 446.99,-27.00,157.00; L 446.99,-27.00,209.50"
+    
+    DE XUAT hole_offset_mm[G2] = [-3.00, -0.50]  (hien tai [-3.0, -0.5], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G2_load_20261228_131055.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G2
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 13:16:21 · Thử nạp/nhả G2 (nap) THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   447.00  Y   -27.00  Z   147.00 mm
+      W3: X   447.00  Y   -27.00  Z   107.00 mm
+      W4: X   446.99  Y   -27.00  Z   157.00 mm
+      ptp_list --seq "P 447.00,-27.00,209.50; L 447.00,-27.00,147.00; L 447.00,-27.00,107.00; L 446.99,-27.00,157.00; L 446.99,-27.00,209.50"
+    
+    DE XUAT hole_offset_mm[G2] = [-3.00, -0.50]  (hien tai [-3.0, -0.5], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G2_load_20261228_131621.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G2
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 13:18:16 · Thử nạp/nhả G2 (nha) THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   447.00  Y   -27.00  Z   147.00 mm
+      W3: X   447.00  Y   -27.00  Z   107.00 mm
+      W4: X   446.99  Y   -27.00  Z   157.00 mm
+      ptp_list --seq "P 447.00,-27.00,209.50; L 447.00,-27.00,147.00; L 447.00,-27.00,107.00; L 446.99,-27.00,157.00; L 446.99,-27.00,209.50"
+    
+    DE XUAT hole_offset_mm[G2] = [-3.00, -0.50]  (hien tai [-3.0, -0.5], them dX -0.00 dY -0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ -0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ -0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G2_unload_20261228_131815.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: TRONG
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 13:20:14 · Thử nạp/nhả G1 (nap) THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   447.01  Y   -76.50  Z   147.00 mm
+      W3: X   447.01  Y   -76.50  Z   107.00 mm
+      W4: X   447.01  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 447.01,-76.50,209.50; L 447.01,-76.50,147.00; L 447.01,-76.50,107.00; L 447.01,-76.50,157.00; L 447.01,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-2.99, 0.00]  (hien tai [-2.99, 0.0], them dX -0.00 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_load_20261228_132013.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G1
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 13:50:18 · Thử nạp/nhả G1 (nap) THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   447.01  Y   -76.50  Z   147.00 mm
+      W3: X   447.01  Y   -76.50  Z   107.00 mm
+      W4: X   447.01  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 447.01,-76.50,209.50; L 447.01,-76.50,147.00; L 447.01,-76.50,107.00; L 447.01,-76.50,157.00; L 447.01,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-2.99, 0.00]  (hien tai [-2.99, 0.0], them dX -0.00 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_load_20261228_135017.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: G1
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 13:52:53 · Thử nạp/nhả G1 (nha) THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+      W2: X   447.01  Y   -76.50  Z   147.00 mm
+      W3: X   447.01  Y   -76.50  Z   107.00 mm
+      W4: X   447.01  Y   -76.50  Z   157.00 mm
+      ptp_list --seq "P 447.01,-76.50,209.50; L 447.01,-76.50,147.00; L 447.01,-76.50,107.00; L 447.01,-76.50,157.00; L 447.01,-76.50,209.50"
+    
+    DE XUAT hole_offset_mm[G1] = [-2.99, 0.00]  (hien tai [-2.99, 0.0], them dX -0.00 dY +0.00, tu W3)
+      W2: z THAT 147.00 so voi ke hoach 147.00 (dZ +0.00 mm)
+      W3: z THAT 107.00 so voi ke hoach 107.00 (dZ +0.00 mm)
+      W4: z THAT 157.00 so voi ke hoach 157.00 (dZ +0.00 mm)
+    Da ghi D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\calibration\results\calib_G1_unload_20261228_135253.json
+    Chua sua config.yaml. Ket qua chay THAT: bam "Ap dung vao config.yaml" trong tab CALIBRATION de ghi.
+    MUI DANG GAN: TRONG
+    Robot o home, xung lech toi da 0; D520 = 0
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:05:02 · Nạp mũi G1 THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    [4/12] G1.nap.4 khoa lien dong cum ga (D520 = 1)
+    [5/12] G1.nap.5 ha xuong ep (duoi mat ga 23 mm)
+    [6/12] G1.nap.5w cho lo xo on dinh
+    [7/12] G1.nap.6 siet ren toi 40 % torque (cho phep 4.2..12.2 vong)
+      [siet ren G1] 6.41 vong that, dinh torque 40 % (gioi han 40 %); ket qua PLC: da cham (siet chat)
+      vet torque: D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\logs\siet_ren\G1_20261228_140440.csv
+    [8/12] G1.nap.6w cho
+    [9/12] G1.nap.7 nang len (tren mat ga 27 mm)
+    [10/12] G1.nap.8 nha khoa lien dong cum ga (D520 = 0)
+    [11/12] G1.rut nang thang rut mui khoi lo (dau mui -15 -> +38 mm so voi mieng)
+    [12/12] V. PTP ve home
+    Disconnected
+    XONG (PLC THAT): 12 buoc, robot ve home.
+    MUI DANG GAN: G1
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:07:19 · Đổi mũi G1 → G3 THẬT · override 0.4 · xem trước tắt · mã thoát 3 (DỪNG / LỖI)
+    [12/22] G3.nap.2 xuong vi tri cho (tren mat ga 17 mm)
+    [13/22] G3.nap.3 can goc luc giac (bao dam spindle dung o boi so 360 do)
+    [14/22] G3.nap.4 khoa lien dong cum ga (D520 = 1)
+    [15/22] G3.nap.5 ha xuong ep (duoi mat ga 23 mm)
+    [16/22] G3.nap.5w cho lo xo on dinh
+    [17/22] G3.nap.6 siet ren toi 40 % torque (cho phep 3.5..11.5 vong)
+      [siet ren G3] 0.33 vong that, dinh torque 40 % (gioi han 40 %); ket qua PLC: khong xoa duoc do lech (con ket)
+      vet torque: D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\logs\siet_ren\G3_20261228_140717.csv
+    
+    === DUNG: SpindleError: siet ren G3: khong xoa duoc do lech (con ket), D505 = 9 (0.33 vong that, dinh torque 40 % (gioi han 40 %)). Mui con trong lo ga, robot khong nhac: dung "Rut an toan" > "Nha ren tai cho", roi kiem ren / nguong torque.
+      buoc dang chay: [17/22] G3.nap.6 siet ren toi 40 % torque (cho phep 3.5..11.5 vong) (spindle)
+      vi tri khop sau STOP (do): [70.85, -67.82, 23.41, 44.4] | D520 = 1 (1 = cum ga con KHOA)
+      KHONG tu ve home, KHONG nha D520. Dau kep co the dang trong lo ga: dua robot ra khoi ga bang tay / jog dung huong, kiem tra Md.20. Rut ra: tools/retract.py (GUI: nut "Rut an toan") hoac JOG.
+    Disconnected
+    --- kết thúc, mã thoát 3 ---
+=== 2026-12-28 14:07:56 · Đọc trạng thái (rút an toàn) · override 0.4 · xem trước tắt · mã thoát 2 (DỪNG / LỖI)
+    === THẬT: Đọc trạng thái (rút an toàn)
+    Connected to PLC 192.168.250.52:5010
+    Vi tri that: X 448.4 Y 22.6 Z 107.0 mm (mat kep) | khop [70.85, -67.82, 23.41, 44.4] do
+    D325 = 3 | M139 = 0 | D520 = 1 | mui: KHONG RO -> tinh theo mui dai nhat
+    KHONG duoc rut (khong ghi gi xuong PLC):
+      - D520 = 1: cum ga dang KHOA, dau kep co the con an ren voi mui trong lo. Nhin ren tan noi, roi moi dung nut "Nha khoa ga (D520)" (--step unlock)
+    Disconnected
+    --- kết thúc, mã thoát 2 ---
+=== 2026-12-28 14:08:32 · Nhả ren tại chỗ · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    --- kết thúc, mã thoát 2 ---
+    === THẬT: Nhả ren tại chỗ
+    Connected to PLC 192.168.250.52:5010
+    NHA REN TAI CHO G3: SPINDLE QUAY NGUOC 7 vong @ 20 v/ph, robot dung yen. Dau kep phai dang ep trong dung lo ga, khong lech, khong ai cham vao spindle. Go yes de tiep tuc: 
+    >> yes  · người vận hành đồng ý (GUI)
+    >>> DANG RUT THAT. STOP + Enter / Esc = dung tai cho. E-stop that van la cach dung chinh.
+      nha ren G3: 7 vong nguoc tai cho
+    XONG: da nha ren G3. D520 van = 1. Nhin ren da roi HAN roi bam "Nha khoa ga", sau do rut thang ra (dau kep TRONG).
+    MUI DANG GAN: TRONG
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:08:41 · Nhả khóa gá (D520 = 0) · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    --- kết thúc, mã thoát 0 ---
+    === THẬT: Nhả khóa gá (D520 = 0)
+    Connected to PLC 192.168.250.52:5010
+    D520 = 1 | D505 = 0 (dung (ranh)) | D325 = 3 | M139 = 0
+    NHA KHOA CUM GA: chi ghi D520 = 0. Robot va spindle KHONG chay, ren KHONG duoc nha. Sau buoc nay PLC cho robot chay du spindle chua can goc: ren phai da roi HAN, hoac da an CHAC de mui di len cung spindle. Go yes de tiep tuc: 
+    >> yes  · người vận hành đồng ý (GUI)
+    XONG: D520 = 0, cum ga da nha khoa. Robot chua di chuyen.
+    Lam tiep buoc 1 (rut thang ra).
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:09:03 · Rút thẳng ra · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    --- kết thúc, mã thoát 0 ---
+    === THẬT: Rút thẳng ra
+    Connected to PLC 192.168.250.52:5010
+    Vi tri that: X 448.4 Y 22.6 Z 107.0 mm (mat kep) | khop [70.85, -67.82, 23.41, 44.4] do
+    D325 = 3 | M139 = 0 | D520 = 0 | mui: KHONG RO -> tinh theo mui dai nhat
+    Rut 1: thang doc truc spindle: z mat kep 107.0 -> 220.0 mm, nghieng 0.0 do, 13.1 s, override 0.2.
+    XEM TRUOC: id 140846-0bb1
+    Rut 1: thang doc truc spindle: z mat kep 107.0 -> 220.0 mm, nghieng 0.0 do, 13.1 s, override 0.2. Da biet vi sao robot dung, KHONG phai do va cham? Go yes de tiep tuc: 
+    >> yes  · người vận hành đồng ý (GUI)
+    >>> DANG RUT THAT. STOP + Enter / Esc = dung tai cho. E-stop that van la cach dung chinh.
+    XONG Rut 1: thang doc truc spindle: X 448.4 Y 22.6 Z 220.0 mm. Lam tiep buoc 2 (ve HOME).
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:09:34 · Rút: về HOME · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    --- kết thúc, mã thoát 0 ---
+    === THẬT: Rút: về HOME
+    Connected to PLC 192.168.250.52:5010
+    Vi tri that: X 448.4 Y 22.6 Z 220.0 mm (mat kep) | khop [70.85, -56.39, 42.43, 13.97] do
+    D325 = 3 | M139 = 0 | D520 = 0 | mui: KHONG RO -> tinh theo mui dai nhat
+    Rut 2: PTP ve HOME: tu z mat kep 220.0 mm, 20.8 s, override 0.2.
+    XEM TRUOC: id 140908-0a0f
+    Rut 2: PTP ve HOME: tu z mat kep 220.0 mm, 20.8 s, override 0.2. Da biet vi sao robot dung, KHONG phai do va cham? Go yes de tiep tuc: 
+    >> yes  · người vận hành đồng ý (GUI)
+    >>> DANG RUT THAT. STOP + Enter / Esc = dung tai cho. E-stop that van la cach dung chinh.
+    XONG Rut 2: PTP ve HOME: X 125.8 Y 159.8 Z 396.2 mm.
+    Disconnected
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:11:23 · Nạp mũi G3 THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    [4/12] G3.nap.4 khoa lien dong cum ga (D520 = 1)
+    [5/12] G3.nap.5 ha xuong ep (duoi mat ga 23 mm)
+    [6/12] G3.nap.5w cho lo xo on dinh
+    [7/12] G3.nap.6 siet ren toi 40 % torque (cho phep 3.5..11.5 vong)
+      [siet ren G3] 6.81 vong that, dinh torque 40 % (gioi han 40 %); ket qua PLC: da cham (siet chat)
+      vet torque: D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\logs\siet_ren\G3_20261228_141102.csv
+    [8/12] G3.nap.6w cho
+    [9/12] G3.nap.7 nang len (tren mat ga 27 mm)
+    [10/12] G3.nap.8 nha khoa lien dong cum ga (D520 = 0)
+    [11/12] G3.rut nang thang rut mui khoi lo (dau mui -29 -> +24 mm so voi mieng)
+    [12/12] V. PTP ve home
+    Disconnected
+    XONG (PLC THAT): 12 buoc, robot ve home.
+    MUI DANG GAN: G3
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:13:36 · Đổi mũi G3 → G2 THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    [14/22] G2.nap.4 khoa lien dong cum ga (D520 = 1)
+    [15/22] G2.nap.5 ha xuong ep (duoi mat ga 23 mm)
+    [16/22] G2.nap.5w cho lo xo on dinh
+    [17/22] G2.nap.6 siet ren toi 40 % torque (cho phep 3.5..11.5 vong)
+      [siet ren G2] 4.86 vong that, dinh torque 40 % (gioi han 40 %); ket qua PLC: da cham (siet chat)
+      vet torque: D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\logs\siet_ren\G2_20261228_141314.csv
+    [18/22] G2.nap.6w cho
+    [19/22] G2.nap.7 nang len (tren mat ga 27 mm)
+    [20/22] G2.nap.8 nha khoa lien dong cum ga (D520 = 0)
+    [21/22] G2.rut nang thang rut mui khoi lo (dau mui -23 -> +30 mm so voi mieng)
+    [22/22] V. PTP ve home
+    Disconnected
+    XONG (PLC THAT): 22 buoc, robot ve home.
+    MUI DANG GAN: G2
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:15:44 · Đổi mũi G2 → G1 THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    [14/22] G1.nap.4 khoa lien dong cum ga (D520 = 1)
+    [15/22] G1.nap.5 ha xuong ep (duoi mat ga 23 mm)
+    [16/22] G1.nap.5w cho lo xo on dinh
+    [17/22] G1.nap.6 siet ren toi 40 % torque (cho phep 4.2..12.2 vong)
+      [siet ren G1] 6.41 vong that, dinh torque 40 % (gioi han 40 %); ket qua PLC: da cham (siet chat)
+      vet torque: D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\logs\siet_ren\G1_20261228_141522.csv
+    [18/22] G1.nap.6w cho
+    [19/22] G1.nap.7 nang len (tren mat ga 27 mm)
+    [20/22] G1.nap.8 nha khoa lien dong cum ga (D520 = 0)
+    [21/22] G1.rut nang thang rut mui khoi lo (dau mui -15 -> +38 mm so voi mieng)
+    [22/22] V. PTP ve home
+    Disconnected
+    XONG (PLC THAT): 22 buoc, robot ve home.
+    MUI DANG GAN: G1
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:18:24 · Đổi mũi G1 → G2 THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    [14/22] G2.nap.4 khoa lien dong cum ga (D520 = 1)
+    [15/22] G2.nap.5 ha xuong ep (duoi mat ga 23 mm)
+    [16/22] G2.nap.5w cho lo xo on dinh
+    [17/22] G2.nap.6 siet ren toi 40 % torque (cho phep 3.5..11.5 vong)
+      [siet ren G2] 4.91 vong that, dinh torque 40 % (gioi han 40 %); ket qua PLC: da cham (siet chat)
+      vet torque: D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\logs\siet_ren\G2_20261228_141802.csv
+    [18/22] G2.nap.6w cho
+    [19/22] G2.nap.7 nang len (tren mat ga 27 mm)
+    [20/22] G2.nap.8 nha khoa lien dong cum ga (D520 = 0)
+    [21/22] G2.rut nang thang rut mui khoi lo (dau mui -23 -> +30 mm so voi mieng)
+    [22/22] V. PTP ve home
+    Disconnected
+    XONG (PLC THAT): 22 buoc, robot ve home.
+    MUI DANG GAN: G2
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:20:41 · Đổi mũi G2 → G3 THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    [14/22] G3.nap.4 khoa lien dong cum ga (D520 = 1)
+    [15/22] G3.nap.5 ha xuong ep (duoi mat ga 23 mm)
+    [16/22] G3.nap.5w cho lo xo on dinh
+    [17/22] G3.nap.6 siet ren toi 40 % torque (cho phep 3.5..11.5 vong)
+      [siet ren G3] 6.83 vong that, dinh torque 40 % (gioi han 40 %); ket qua PLC: da cham (siet chat)
+      vet torque: D:\2_Work\1.project\02.5DOF_RobotCNC\PC_Code\logs\siet_ren\G3_20261228_142020.csv
+    [18/22] G3.nap.6w cho
+    [19/22] G3.nap.7 nang len (tren mat ga 27 mm)
+    [20/22] G3.nap.8 nha khoa lien dong cum ga (D520 = 0)
+    [21/22] G3.rut nang thang rut mui khoi lo (dau mui -29 -> +24 mm so voi mieng)
+    [22/22] V. PTP ve home
+    Disconnected
+    XONG (PLC THAT): 22 buoc, robot ve home.
+    MUI DANG GAN: G3
+    --- kết thúc, mã thoát 0 ---
+=== 2026-12-28 14:22:24 · Nhả mũi về G3 THẬT · override 0.4 · xem trước tắt · mã thoát 0 (xong)
+    [2/11] G3.thao.2 xuong vi tri cho (tren mat ga 17 mm)
+    [3/11] G3.thao.3 can goc luc giac (bao dam spindle dung o boi so 360 do)
+      goc luu luc siet G3: 299.1 do
+    [4/11] G3.thao.4 khoa lien dong cum ga (D520 = 1)
+    [5/11] G3.thao.5 ha xuong ep (duoi mat ga 23 mm)
+    [6/11] G3.thao.5w cho lo xo on dinh
+    [7/11] G3.thao.6 xoay 7 vong nguoc (nha ren)
+    [8/11] G3.thao.6w cho
+    [9/11] G3.thao.7 nang len (tren mat ga 27 mm)
+    [10/11] G3.thao.8 nha khoa lien dong cum ga (D520 = 0)
+    [11/11] V. PTP ve home
+    Disconnected
+    XONG (PLC THAT): 11 buoc, robot ve home.
+    MUI DANG GAN: TRONG
+    --- kết thúc, mã thoát 0 ---

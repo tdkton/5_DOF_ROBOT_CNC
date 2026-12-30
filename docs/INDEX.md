@@ -18,9 +18,15 @@ Big files: Grep headings (`^#`) then Read a range.
 | Trajectory math, profiles, segmentation, tiers speed | pc/trajectory.md |
 | Joint limits, work area, rack, direction, CAD swap | pc/limits_workspace.md |
 | Spindle servo, tool change, jog, config.yaml | spindle/spindle.md |
-| Bit set G1..G4 (3.0/3.5/4.0/5.0), materials, feed F + rpm table, 1400 rpm cap | spindle/drill_materials.md |
+| Spindle servo MR-J3-B loses parameters after power cycle: cause, fix via QD75MH4 flash ROM (Vietnamese, to do 2026-12-28) | spindle/28_12_servo_mr_j3_b_mat_parameter.md |
+| Physical STOP / START / RESET buttons on QD75D4 DOG pins (spare: CHG pins): pins, bits, behaviour, load + test order (Vietnamese; code done, fake PLC only) | spindle/28_12_servo_mr_j3_b_mat_parameter.md (section 8) |
+| Torque-based thread tightening: design, GX load, threshold, staged real test (Vietnamese; ON since 2026-12-28 at 40 %, tuning not done) | spindle/siet_ren_theo_torque.md |
+| Bit set G1..G3 (3.0/3.5/4.0; G4 removed 2026-12-28), materials, feed F + rpm table, 1400 rpm cap | spindle/drill_materials.md |
 | Camera, vision, auto drilling plan | vision/vision.md |
+| Repainting the workpiece fixture plate (dark matte grey): colour choice, paint, steps, what to retune after (Vietnamese; not done yet) | vision/son_ga_phoi.md |
 | Camera 2: calibration (pixel->robot, trims rot z / dx / dy), drag-drop drill points, depth, drill_run CLI, GUI VẬN HÀNH > ⑤ Khoan | vision/camera2.md |
+| Camera 2 workpiece sample capture (`GUI_camera2`) + Roboflow labelling guide (Vietnamese) | vision/chup_mau_phoi.md |
+| YOLO26s-seg workpiece model: train env, scripts `PC_Code/yolo/`, augmentation, evaluate, enable in drill program (Vietnamese) | vision/huan_luyen_yolo.md |
 | Camera 2 operator guide (Vietnamese): calibrate + drill step by step | vision/camera2_huong_dan.md |
 | Safety layers, tiers, limits, test D, raising override | safety/safety.md |
 | How to run sim / real, power up/down, commands | ops/operations.md |
@@ -28,6 +34,9 @@ Big files: Grep headings (`^#`) then Read a range.
 | calib command (nap/nha/test mui khoan, confirm/no_confirm), how to type it | ops/calib_command.md |
 | Casual overview for the owner | HUMAN_EN.md, HUMAN_VI.md |
 | Thesis report draft ch.1-4 (Vietnamese, LaTeX math, figures; vision part = proposal) | bao_cao/chuong_1_4/ (md per chapter + BaoCao_Chuong1-4.docx, 2026-12-22) |
+| GUI screenshots, all tabs, numbered and explained (Vietnamese report; simulation, fake PLC) | bao_cao/giao_dien_gui/ (GiaoDien_GUI.docx + img/, 2026-12-25) |
+| TN04 tool-change reliability + clamp confirmation report (Vietnamese; real data: 27 calibration runs + 2026-12-28 trial from logs + eye check: loads 7/8, unloads 7/7) | bao_cao/TN04_thaymuikhoan.md |
+| TN05 homing + servo axis position repeatability report (Vietnamese; real data from logs, command pulses only; mechanical repeatability NOT measured) | bao_cao/TN05_homing_lap_lai_vi_tri.md |
 
 ## Other docs kept
 `bao_cao/` (reports: docx/pdf/drawio), `img/` (GX Works2 screenshots, png). Code comments may cite old md names: use the map below.

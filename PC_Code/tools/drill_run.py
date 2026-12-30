@@ -166,7 +166,7 @@ def job_table(job, rows):
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument('--job', required=True, help='file job JSON (GUI VAN HANH > Khoan ghi ra)')
-    ap.add_argument('--override', type=float, default=0.35)
+    ap.add_argument('--override', type=float, default=0.4)
     ap.add_argument('--step', action='store_true', help='--real: cho Enter truoc moi buoc')
     ap.add_argument('--real', action='store_true', help='noi PLC THAT (mac dinh: chi gia lap)')
     ap.add_argument('--confirm-home', action='store_true', help='--real: gui CONFIRM (nguoi van hanh xac nhan robot dang o goc); khong co: PLC phai SAN SANG (D325 = 3)')

@@ -1,4 +1,4 @@
-"""Render anh tung part / chi tiet con cua robot tu mo phong -> Hardware/robot_part/ (cho Hardware/robot_part.md).
+"""Render anh tung part / chi tiet con cua robot tu mo phong -> docs/hardware/robot_part/ (cho Hardware/robot_part.md).
 
 Chay (tu thu muc PC_Code, ~1-2 phut vi phai do lai truc khop de dat chi tiet con vao dung khau):
     .venv\\Scripts\\python.exe tools\\ve_hinh_part.py
@@ -24,7 +24,7 @@ from build_cad_assets import load_parts, measure, occurrence_names  # noqa: E402
 from robot import config  # noqa: E402
 from robot.kinematics import Robot  # noqa: E402
 
-OUT = ROOT.parent / 'Hardware' / 'robot_part'
+OUT = ROOT.parent / 'docs' / 'hardware' / 'robot_part'
 PALETTE = ['#8a8f98', '#e8a33d', '#3f6fd8', '#3fa45b', '#d64545', '#8e5bc8', '#e8c43d', '#5bb5c8',
            '#1f9e89', '#f28e2b', '#b07aa1', '#9c755f', '#edc948', '#76b7b2']
 POSE = np.radians([25, -20, 40, -20])              # goc thuc dung de chup (mo canh tay ra cho de nhin)

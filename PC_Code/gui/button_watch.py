@@ -48,6 +48,8 @@ class ButtonWatch(QtCore.QObject):
     def user_toggled(self, on):
         """Nguoi van hanh tich / bo o: nho cho lan mo GUI sau."""
         settings().setValue(KEY, int(on))
+        if not on:
+            self.release()                                      # khong thi khung 3D ket o vi tri that, khong ve mo phong duoc
         self.set_on(on)
 
     def restore(self):

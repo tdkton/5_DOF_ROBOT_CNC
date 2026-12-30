@@ -22,8 +22,8 @@ CALIB = ROOT / 'calibration' / 'calib.py'
 PTP_LIST = ROOT / 'plc_link' / 'ptp_list.py'
 RESULTS = ROOT / 'calibration' / 'results'
 TRAJS = (('Nạp mũi (siết ren)', 'nap'), ('Trả mũi (nhả ren)', 'nha'), ('Nạp rồi trả', 'nap_nha'), ('Nạp, quay thử, rồi trả', 'nap_test_nha'))
-OVR_MAX_GUI = 0.45      # 2026-12-28 nguoi van hanh yeu cau nang tran 0.35 -> 0.45 (= override_max); mac dinh van 0.35
-OVR_DEFAULT_GUI = 0.35
+OVR_MAX_GUI = 0.45      # 2026-12-28 nguoi van hanh yeu cau nang tran 0.35 -> 0.45 (= override_max); mac dinh 0.4
+OVR_DEFAULT_GUI = 0.4
 RE_FILE = re.compile(r'Da ghi (.*\.json)')
 
 
@@ -67,13 +67,9 @@ class CalibPanel(QtCore.QObject):
         self.con.finished.connect(lambda _c: self.load_results())
         t = sub_tabs()
         self.tabs = t
-        from gui.point_calib_panel import PointCalibPanel
-        self.points = PointCalibPanel(self.win)
-        t.addTab(scrolled(self.points.build()), 'Chỉnh điểm W1–W4')   # di tu do toi tung diem, khong xoay ren
-        self.points.con.finished.connect(lambda _c: self.load_results())
-        self.points.applied.connect(self.reload)
         t.addTab(scrolled(self._page_thread(page)), 'Thử nạp/nhả (có xoay ren)')
         t.addTab(scrolled(self._page_results(page)), 'Kết quả')
+        t.setTabVisible(1, False)                               # 2026-12-28 nguoi dung: an, khong dung nua (hien lai: bo dong nay)
         from gui.cam2_calib_panel import Cam2CalibPanel
         self.cam2 = Cam2CalibPanel(self.win)
         t.addTab(scrolled(self.cam2.build()), 'Camera 2')       # scrolled: khong khoa splitter
@@ -191,7 +187,7 @@ class CalibPanel(QtCore.QObject):
     # ------------------------------------------------------------------ bang W1..W4 ----
     def _hint(self):
         self.lbl_msg.setText('Số đã chỉnh lúc nạp (X/Y và Z của W2, W3, W4) được dùng lại cho lúc nhả. Bấm nút bước kế thì điểm đang đứng mới được lưu. '
-                             'Chưa quen: dùng "Chỉnh điểm W1–W4" trước (không xoay ren).')
+                             'Chưa quen: bấm "Tập thử (PLC giả)" trước.')
         self.lbl_msg.setStyleSheet('color: #666; font-size: 11px')
 
     def _base(self, *_):
@@ -265,7 +261,6 @@ class CalibPanel(QtCore.QObject):
             self.con.say('Đã ghi config.yaml. Thay khoan dùng số mới từ lần chạy sau.')
             self.sess_file = None
             self.reload()
-            self.points.reload()
 
     def reload(self):
         self.sp_mz.setValue(_mouth_z_default())
@@ -329,7 +324,7 @@ class CalibPanel(QtCore.QObject):
             chuck = f'đầu kẹp spindle TRỐNG, lỗ G{g} đang giữ mũi cần nạp' if load else f'mũi G{g} đang gắn trên spindle, lỗ G{g} TRỐNG'
             if not self.win.gate.before_start(title, [
                     'Robot đang ở HOME (các khớp về 0)', chuck, 'Có che chắn, không ai ở gần gá',
-                    'GX Works2 monitor / chương trình khác đã ngắt khỏi PLC',
+                    'Không có chương trình dòng lệnh nào khác đang nối PLC (GX Works2 qua USB thì được)',
                     f'Miệng lỗ z = {self.sp_mz.value():g} mm là số đúng cho gá đang lắp']):
                 return
             ok, why = free_plc_for_cli(self.win)                    # chi doi ket noi khi nguoi van hanh da dong y
@@ -419,7 +414,6 @@ class CalibPanel(QtCore.QObject):
     def _apply_sel(self):
         r = self.tbl.currentRow()
         if 0 <= r < len(getattr(self, 'files', [])) and apply_result(self.win, self.files[r]):
-            self.points.reload()
             self.reload()
 
     def _sel(self):
@@ -459,5 +453,4 @@ class CalibPanel(QtCore.QObject):
         self.detail.setPlainText('\n'.join(L))
 
     def shutdown(self):
-        self.points.shutdown()
         self.con.shutdown()

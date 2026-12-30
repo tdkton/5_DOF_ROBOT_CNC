@@ -1,4 +1,4 @@
-"""Bang khoi luong uoc luong tung chi tiet robot -> Hardware/robot_part/khoi_luong.json (+ in bang Markdown).
+"""Bang khoi luong uoc luong tung chi tiet robot -> docs/hardware/robot_part/khoi_luong.json (+ in bang Markdown).
 
 Chay (tu thu muc PC_Code):
     .venv\\Scripts\\python.exe tools\\bang_khoi_luong.py
@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from ve_hinh_part import load_sub_parts  # noqa: E402
 from robot import config  # noqa: E402
 
-OUT = ROOT.parent / 'Hardware' / 'robot_part' / 'khoi_luong.json'
+OUT = ROOT.parent / 'docs' / 'hardware' / 'robot_part' / 'khoi_luong.json'
 RHO = {'nhom': 2.70, 'nhua in 3D': 1.24, 'thep': 7.85, 'cao su': 1.2}    # g/cm3
 FILL = 0.6                     # he so dien day nhua in 3D (3-4 vach + infill ~30 %); khoang 0.4 .. 1.0
 CATALOG = {'HG-KR43': 1.30, 'SHF-20-2UH': 1.00, 'HF-KP13': 0.66}         # kg

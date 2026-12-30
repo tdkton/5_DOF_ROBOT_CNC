@@ -6,10 +6,11 @@
   3 Cham marker   JOG dau chot cham tam tung marker (VAN HANH > JOG, "Doc diem") -> ghi cap (pairs.json)
   4 Tinh          solvePnP + kiem tra diem giu lai -> cam2_calib.json (tab Khoan doc lai)
   5 Moc troi      luu / kiem marker co dinh; bam anh -> X, Y de doi chieu bang chot
+  6 Ga trong      chup anh ga KHONG phoi lam nen cho nhan dien phoi o tab Khoan; luu mau, kiem do chinh xac
 
 Cung file voi tools/cam2_tool.py (PC_Code/calibration/cam2/). Nguoi van hanh JOG o tab VAN HANH > JOG. Buoc 3 co nut "Dua robot toi" (dau chot cach mat ga 100 mm): goi JogPanel.goto_point,
 mo phong hoac PLC THAT theo o 'Gui xuong PLC THAT' cua tab JOG (qua cong chay that gui/real_gate.py, can D325 = 3).
-'Anh tap (gia lap)': anh tong hop co marker + nut dien toa do dung, de tap quy trinh; KHONG dung ket qua tap de khoan.
+2026-12-28: bo nut 'Anh tap (gia lap)' khoi GUI (nguoi dung); che do 'tap' (kind 'sim') con trong code, khong co nut vao.
 """
 import json
 import time
@@ -32,7 +33,7 @@ FILES = dict(real=dict(detected=CALIB_DIR / 'detected.json', pairs=CALIB_DIR / '
              tap=dict(detected=CALIB_DIR / 'detected_tap.json', pairs=CALIB_DIR / 'pairs_tap.json', calib=CALIB_DIR / 'cam2_calib_tap.json'))
 GREEN, RED, AMBER = '#2e7d32', '#c62828', '#ef6c00'
 
-STEPS = ['0 · Chuẩn bị', '1 · Ống kính (ChArUco)', '2 · Tìm marker', '3 · Chạm marker', '4 · Tính & kiểm tra', '5 · Mốc trôi & đối chiếu']
+STEPS = ['0 · Chuẩn bị', '1 · Ống kính (ChArUco)', '2 · Tìm marker', '3 · Chạm marker', '4 · Tính & kiểm tra', '5 · Mốc trôi & đối chiếu', '6 · Chụp gá trống']
 
 HELP = [
     """<b>Bước 0 – Chuẩn bị</b> (làm 1 lần)<ol>
@@ -47,7 +48,7 @@ Dán phẳng, kín mép, không nhăn. <i>Nếu chưa làm bước 1 thì dán s
 <li>Bật đèn như lúc làm việc thật. Từ giờ không xoay ống kính / không đổi độ phân giải.</li></ol>""",
     """<b>Bước 1 – Ống kính (bàn cờ)</b> (1 lần; làm lại khi đổi camera / độ phân giải / tiêu cự)<ol>
 <li>Dán trang 4 (bàn cờ) lên tấm phẳng cứng (kính, mica, gỗ phẳng).</li>
-<li><b>Trong khung hình không được có marker chạm id 0–11</b> (gỡ ra / che lại). Marker cố định 40–43 để nguyên được.</li>
+<li>Nên cất marker chạm rời (id 0–11) khỏi khung hình; lỡ còn thì chương trình tự bỏ qua, miễn không đè lên bàn cờ. Marker cố định 40–43 để nguyên.</li>
 <li>Cầm bàn cờ dưới camera, bấm <b>Chụp ảnh bàn cờ</b>. Lặp lại <b>15–25 lần</b>, mỗi lần đổi <b>vị trí</b> (giữa, 4 góc, 4 cạnh ảnh)
 và <b>nghiêng</b> 15–30° theo nhiều hướng. Giữ yên lúc chụp.</li>
 <li>Ảnh thấy dưới 8 góc ô cờ sẽ bị bỏ (chương trình báo).</li>
@@ -81,7 +82,12 @@ Z đọc ở JOG là <b>mặt kẹp</b>; chương trình tự trừ độ nhô c
 <li>Ngay sau khi tính đạt, robot ở HOME: bấm <b>Lưu mốc trôi</b> (nhớ vị trí 4 marker cố định).</li>
 <li><b>Đối chiếu</b>: bấm 1 điểm bất kỳ trên ảnh → X, Y. JOG chốt tới X, Y đó (cao hơn mặt gá ~1 mm), xem đầu chốt có trúng chỗ đã bấm.</li>
 <li><b>Mỗi đầu ca</b>: robot ở HOME, bấm <b>Kiểm tra trôi</b>. Lệch &gt; {dr:g} mm = camera / gá bị xê dịch → làm lại bước 2–5.</li>
-<li>Khoan thử còn lệch đều nhỏ: dùng <b>Chỉnh tay</b> (dX, dY, xoay z) ở tab <b>VẬN HÀNH › Khoan</b>.</li></ol>""",
+<li>Khoan thử còn lệch: làm lại bước 2–4.</li></ol>""",
+    """<b>Bước 6 – Chụp gá trống</b> (ảnh nền để tab <b>VẬN HÀNH › Khoan</b> tự nhận diện phôi)<ol>
+<li>Lấy hết phôi, mũi, dụng cụ khỏi mặt gá trắng. Robot ở <b>HOME</b>. Đèn như lúc làm việc.</li>
+<li>Bấm <b>Chụp gá trống</b>, nhìn ảnh rồi xác nhận. Mỗi điều kiện ánh sáng 1–2 ảnh, lúc nhận diện tự chọn ảnh giống nhất.</li>
+<li><b>Chụp lại khi</b> dời camera / gá, đổi đèn nhiều, hoặc nhận diện báo thấy phôi khi gá đang trống.</li></ol>
+<i>Không bắt buộc:</i> đặt phôi lên gá, bấm <b>Lưu mẫu phôi</b> để gom ảnh mẫu; <b>Kiểm độ chính xác</b> chạy nhận diện trên mọi mẫu đã lưu.""",
 ]
 
 
@@ -118,7 +124,7 @@ class Cam2CalibPanel(QtCore.QObject):
         super().__init__(win)
         self.win = win
         self.cc = load_cam2()
-        self.img, self.kind, self.truth = None, '', None
+        self.img, self.kind = None, ''
         self.mode = 'real'
         self.cur_id = None
         self.ov = []
@@ -165,19 +171,18 @@ class Cam2CalibPanel(QtCore.QObject):
         hb = QtWidgets.QGridLayout()                            # 2 x 2: hep van khong bi khoa be rong
         hb.addWidget(self._btn('Chụp camera 2', self.grab), 0, 0)
         hb.addWidget(self._btn('Mở ảnh…', self.open_image), 0, 1)
-        hb.addWidget(self._btn('Ảnh tập (giả lập)', self.sim_image, tip='Ảnh tổng hợp có dán marker, để TẬP quy trình. Không dùng để khoan.'), 1, 0)
         hb.addWidget(self._btn('Vừa khung', lambda: self.view.fitInView(self.view.pix, QtCore.Qt.KeepAspectRatio)), 1, 1)
         self.b_live = self._btn('▶ Xem trực tiếp', None, '#00695c',
                                 tip='Xem camera 2 liên tục (~10 hình/giây, vòng tròn = marker đang thấy). Bấm "Chụp" khi đang xem: lấy ảnh từ luồng này.')
         self.b_live.setCheckable(True)
         self.b_live.toggled.connect(self.toggle_live)
-        hb.addWidget(self.b_live, 2, 0, 1, 2)
+        hb.addWidget(self.b_live, 1, 0)
         self.cb_wa = QtWidgets.QCheckBox('Vẽ vùng làm việc lên gá trắng')
         self.cb_wa.setToolTip('Tìm mặt gá trắng 400x200 có 4 kẹp tím ở góc, vẽ vùng robot với tới (xanh), lề an toàn (cam đứt) '
                               'và 12 ô gợi ý dán marker chạm (xanh dương). Chưa hiệu chuẩn robot-camera: ƯỚC LƯỢNG theo gá, '
                               'giả định gá đặt đúng vị trí CAD (tâm X 0, Y 390).')
         self.cb_wa.toggled.connect(self._wa_toggled)
-        hb.addWidget(self.cb_wa, 3, 0, 1, 2)
+        hb.addWidget(self.cb_wa, 2, 0, 1, 2)
         for i in range(hb.count()):                             # nut co lai duoc khi keo hep (chu bi cat, khong khoa splitter)
             b = hb.itemAt(i).widget()
             b.setMinimumWidth(30)
@@ -198,13 +203,12 @@ class Cam2CalibPanel(QtCore.QObject):
         top = QtWidgets.QWidget()
         tv = QtWidgets.QVBoxLayout(top)
         tv.setContentsMargins(0, 0, 0, 0)
-        self.lbl_state = QtWidgets.QLabel()
-        self.lbl_state.setWordWrap(True)
-        tv.addWidget(self.lbl_state)
         self.steps = QtWidgets.QListWidget()
         self.steps.setMinimumHeight(40)
+        self.steps.setStyleSheet('QListWidget::item { padding: 0px 4px } QListWidget::item:selected { background: #dbe8f8; color: #1f4e8c; font-weight: bold; border-left: 3px solid #2f6fd1 }')
         for s in STEPS:
             self.steps.addItem(s)
+            self.steps.item(self.steps.count() - 1).setSizeHint(QtCore.QSize(10, self.steps.fontMetrics().height() + 8))   # kieu Windows 11 mac dinh cao 36 px
         tv.addWidget(self.steps, 1)
         rs.addWidget(top)
         self.help = QtWidgets.QLabel()
@@ -212,18 +216,33 @@ class Cam2CalibPanel(QtCore.QObject):
         self.help.setTextFormat(QtCore.Qt.RichText)
         self.help.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
         self.help.setStyleSheet('background:#fffbe6; border:1px solid #e0c060; padding:6px')
-        rs.addWidget(self._scroll(self.help, '#fffbe6'))
+        self.b_help = QtWidgets.QToolButton()                   # huong dan: mac dinh thu gon, bam thanh nay moi mo
+        self.b_help.setCheckable(True)
+        self.b_help.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+        self.b_help.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
+        self.b_help.setStyleSheet('QToolButton { background:#fffbe6; border:1px solid #e0c060; padding:5px; font-weight:bold; text-align:left }'
+                                  'QToolButton:hover { background:#fff3c0 }')
+        self.help_sc = self._scroll(self.help, '#fffbe6')
+        self.help_box = QtWidgets.QWidget()
+        hv = QtWidgets.QVBoxLayout(self.help_box)
+        hv.setContentsMargins(0, 0, 0, 0)
+        hv.setSpacing(0)
+        hv.addWidget(self.b_help)
+        hv.addWidget(self.help_sc, 1)
+        rs.addWidget(self.help_box)
+        self.rs, self.help_h = rs, 300
+        self.b_help.toggled.connect(self._help_toggle)
         ops = QtWidgets.QWidget()
         ov = QtWidgets.QVBoxLayout(ops)
         ov.setContentsMargins(0, 0, 0, 0)
         self.stack = QtWidgets.QStackedWidget()
-        for f in (self._p0, self._p1, self._p2, self._p3, self._p4, self._p5):
+        for f in (self._p0, self._p1, self._p2, self._p3, self._p4, self._p5, self._p6):
             self.stack.addWidget(f())
         ov.addWidget(self.stack, 1)
         nav = QtWidgets.QHBoxLayout()
         nav.addWidget(self._btn('◀ Bước trước', lambda: self.steps.setCurrentRow(max(0, self.steps.currentRow() - 1))))
         nav.addStretch(1)
-        nav.addWidget(self._btn('Bước sau ▶', lambda: self.steps.setCurrentRow(min(5, self.steps.currentRow() + 1))))
+        nav.addWidget(self._btn('Bước sau ▶', lambda: self.steps.setCurrentRow(min(len(STEPS) - 1, self.steps.currentRow() + 1))))
         ov.addLayout(nav)
         rs.addWidget(self._scroll(ops))
         self.log = QtWidgets.QPlainTextEdit()
@@ -234,6 +253,7 @@ class Cam2CalibPanel(QtCore.QObject):
         rs.setSizes([150, 300, 420, 90])
         for i, k in enumerate((0, 2, 3, 0)):
             rs.setStretchFactor(i, k)
+        self._help_toggle(False)
         sp.addWidget(rs)
         sp.setSizes([600, 600])
         sp.setStretchFactor(0, 1)
@@ -242,6 +262,10 @@ class Cam2CalibPanel(QtCore.QObject):
         self.steps.setCurrentRow(0)
         self._refresh_state()
         self._fill_pairs()
+        self.steps.ensurePolished()
+        h = sum(self.steps.sizeHintForRow(i) for i in range(len(STEPS))) + 2 * self.steps.frameWidth() + 4
+        top.setMaximumHeight(h)                                  # vua du 7 buoc: khong thanh cuon, khong du cho trong
+        rs.setSizes([h, self.b_help.sizeHint().height(), 840 - h, 90])
         return w
 
     @staticmethod
@@ -371,8 +395,6 @@ class Cam2CalibPanel(QtCore.QObject):
         h.addWidget(self._btn('Ghi cặp ✓', self.record, GREEN))
         h.addWidget(self._btn('Bỏ qua id này', self.next_id))
         h.addWidget(self._btn('Xóa cặp', self.drop_pair))
-        self.b_truth = self._btn('Điền tọa độ đúng (ảnh tập)', self.fill_truth, AMBER, 'Chỉ khi dùng ảnh tập giả lập')
-        h.addWidget(self.b_truth)
         v.addLayout(h)
         self.tb = QtWidgets.QTableWidget(0, 9)
         self.tb.setHorizontalHeaderLabels(['id', 'u (px)', 'v (px)', 'X', 'Y', 'Z đọc', 'chốt', 'z đầu chốt', 'Lệch (mm)'])
@@ -422,7 +444,7 @@ class Cam2CalibPanel(QtCore.QObject):
         self.chk_real.setStyleSheet('color:#a00000; font-weight:bold')
         self.chk_real.setToolTip('Chính là ô "Gửi xuống PLC THẬT" ở VẬN HÀNH › JOG (đồng bộ 2 chiều): "Đưa robot tới" và JOG '
                                  'gửi xuống PLC thật (bật ô: tick + yes 1 lần), cần D325 = 3. PLC chỉ 1 kết nối MC: '
-                                 'đóng GX Works / MR Configurator2, tắt "Theo dõi PLC thật".')
+                                 'không chạy lệnh dòng lệnh nào khác cùng lúc.')
         self.chk_real.toggled.connect(self._real_req)
         g.addWidget(self.chk_real, 3, 0, 1, 3)
         self.b_home = self._btn('Xác nhận gốc', self.confirm_home, '#b00020', '')
@@ -560,6 +582,113 @@ class Cam2CalibPanel(QtCore.QObject):
         v.addStretch(1)
         return w
 
+    # ---- buoc 6
+    def _p6(self):
+        w, v = self._page()
+        v.addWidget(self._btn('📷 Chụp gá trống', self.save_wp_reference, '#1565c0',
+                              tip='THÊM 1 ảnh nền vào calibration/cam2/material_empty/ (đủ 20 ảnh thì thay ảnh có ánh sáng giống nhất).'))
+        self.lbl_p6 = self._res()
+        v.addWidget(self.lbl_p6)
+        h = QtWidgets.QHBoxLayout()
+        h.addWidget(self._btn('Lưu mẫu phôi', self.save_wp_sample,
+                              tip='Có phôi trên gá: chụp, xác nhận / sửa vật liệu từng phôi, lưu vào calibration/cam2/material_samples/. '
+                                  'Nên lưu cả ca nhận SAI, nhiều vị trí và ánh sáng khác nhau.'))
+        h.addWidget(self._btn('Kiểm độ chính xác', self.eval_wp_samples, tip='Chạy nhận diện trên mọi mẫu đã lưu → % đúng.'))
+        h.addStretch(1)
+        v.addLayout(h)
+        v.addStretch(1)
+        self._ref_count()
+        return w
+
+    def _ref_count(self, pre=''):
+        from robot.cam2 import workpiece as wp
+        n = len(wp.reference_files())
+        self.lbl_p6.setText(pre + (f'<span style="color:{GREEN}">Đang có {n} ảnh gá trống.</span>' if n else
+                                   f'<span style="color:{RED}">Chưa có ảnh gá trống: tab Khoan chưa tự nhận diện được.</span>'))
+
+    def _wp_rois(self, shape):
+        """Cung vung xet voi tab Khoan (mat phoi, vung khoan robot)."""
+        dp = getattr(self.win, 'drillp', None)
+        return dp._wp_rois(shape) if dp is not None else (None, None)
+
+    def save_wp_reference(self):
+        if not self.grab():                                          # luon chup MOI bang camera that
+            return
+        img = self.img
+        from robot.cam2 import workpiece as wp
+        warn = ''
+        if wp.reference_files():                                     # anh nen lan phoi -> sau nay dat phoi dung cho do se 'khong thay'
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+            try:
+                r = wp.detect(img, None, None, *self._wp_rois(img.shape))
+                warn = f'⚠ So với ảnh nền cũ đang thấy vật: {r.msg}.\nCòn phôi trên gá thì bấm No.\n\n' if r.ok else ''
+            except Exception as e:                                   # noqa: BLE001
+                warn = f'(không kiểm được gá trống: {type(e).__name__}: {e})\n\n'
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
+        if QtWidgets.QMessageBox.question(self.win, 'Chụp gá trống', warn + 'Gá đang TRỐNG (không phôi, không vật lạ trên mặt trắng)?\n'
+                                          'Thêm ảnh này vào bộ ảnh nền nhận diện phôi.') != QtWidgets.QMessageBox.Yes:
+            self._ref_count(f'<span style="color:{AMBER}">Không lưu ảnh vừa chụp.</span><br>')
+            return
+        ok, msg = wp.save_reference(img)
+        self._refresh_state()
+        self._ref_count(f'<span style="color:{GREEN if ok else RED}">{"✔" if ok else "✖"} {msg}</span><br>')
+        self.say(f'Gá trống: {msg}')
+
+    def save_wp_sample(self):
+        if not self.grab():
+            return
+        img = self.img
+        from gui.drill_panel import SampleDialog
+        from robot.cam2 import workpiece as wp
+        err = ''
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            rs = [r for r in wp.detect_all(img, None, None, *self._wp_rois(img.shape)) if r.ok]
+        except Exception as e:                                       # noqa: BLE001
+            rs, err = [], f'{type(e).__name__}: {e}'
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        dlg = SampleDialog(img, [(r.poly_px, r.material) for r in rs], err, self.win)
+        if dlg.exec_() != QtWidgets.QDialog.Accepted:
+            return
+        try:
+            p = wp.save_sample(img, dlg.pieces(), dlg.fix())
+        except OSError as e:
+            self.say(f'Lưu mẫu LỖI: {e}')
+            return
+        c = wp.sample_counts()
+        self.say(f'Đã lưu mẫu {p.name}. Tổng {c["images"]} ảnh: {c["plywood"]} ván ép, {c["pvc_foam"]} PVC, {c["khac"]} khác; {c["fix"]} ảnh cần sửa nhãn.')
+
+    def eval_wp_samples(self):
+        from robot.cam2 import workpiece as wp
+        bar = QtWidgets.QProgressDialog('Đang chạy nhận diện trên các mẫu…', 'Dừng', 0, 1, self.win)
+        bar.setWindowTitle('Kiểm độ chính xác')
+        bar.setWindowModality(QtCore.Qt.WindowModal)
+        bar.setMinimumDuration(0)
+
+        def step(i, n):
+            bar.setMaximum(n)
+            bar.setValue(i)
+            QtWidgets.QApplication.processEvents()
+            return not bar.wasCanceled()
+        try:
+            rows, ok, n = wp.evaluate_samples(roi_fn=self._wp_rois, progress=step)
+            stopped = bar.wasCanceled()
+        finally:
+            bar.reset()
+            bar.deleteLater()
+        fix = wp.sample_counts()['fix']
+        if not n:
+            self.say('Chưa có mẫu dùng được: bấm "Lưu mẫu phôi".' + (f' {fix} ảnh đang chờ sửa nhãn.' if fix else ''))
+            return
+        bad = [r for r in rows if not r[4]]
+        txt = (f'Độ chính xác trên {n} phôi mẫu: {ok}/{n} = {ok / n * 100:.0f}%' + (' (DỪNG SỚM)' if stopped else '')
+               + (f' (bỏ qua {fix} ảnh cần sửa nhãn)' if fix else '')
+               + (' (ít mẫu: chưa đủ để tin; nên ≥ 10 mẫu mỗi vật liệu)' if n < 20 else ''))
+        self.say(txt + ''.join(f'\n  SAI: {r[0]} nhãn {r[1]} → {r[2] or "không rõ"} ({r[3] * 100:.0f}%)' for r in bad))
+        self.lbl_p6.setText(txt)
+
     def _dsp(self, lo, hi, val, suf, tip=''):
         s = QtWidgets.QDoubleSpinBox()
         s.setRange(lo, hi)
@@ -573,7 +702,25 @@ class Cam2CalibPanel(QtCore.QObject):
     def say(self, s):
         self.log.appendPlainText(f'{time.strftime("%H:%M:%S")}  {s}')
 
+    def _help_toggle(self, on):
+        """Mo / thu gon huong dan: phan thao tac (duoi) nhuong / nhan lai cho; nho chieu cao nguoi dung da keo."""
+        z = self.rs.sizes()
+        if not on and self.help_sc.isVisible():
+            self.help_h = max(120, z[1])
+        h0 = self.b_help.sizeHint().height()
+        self.help_sc.setVisible(on)
+        self.help_box.setMaximumHeight(16777215 if on else h0)
+        self.b_help.setArrowType(QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)
+        h = min(self.help_h, max(120, z[1] + z[2] - 120)) if on else h0
+        self.rs.setSizes([z[0], h, max(z[1] + z[2] - h, 40), z[3]])
+        self._help_title()
+
+    def _help_title(self):
+        i = max(0, self.steps.currentRow())
+        self.b_help.setText(f'Hướng dẫn bước {STEPS[i]}' + ('  (bấm để thu gọn)' if self.b_help.isChecked() else '  (bấm để mở)'))
+
     def _step(self, i):
+        self._help_title()
         self.stack.setCurrentIndex(i)
         self.help.setText(HELP[i].format(mm=self.cc.marker_mm, mx=self.cc.max_error_mm, dr=self.cc.drift_max_mm))
         if i == 3 and self.cur_id is None:
@@ -581,18 +728,21 @@ class Cam2CalibPanel(QtCore.QObject):
         self._overlay()
 
     def _refresh_state(self):
-        st = []
-        st.append(('Ống kính', INTR.exists()))
-        st.append((f'Marker ({len(self.detected)})', bool(self.detected)))
-        st.append((f'Cặp chạm ({len(self.pairs)})', len(self.pairs) >= 6))
+        """Dau tick ngay tren tung buoc cua danh sach: xanh = da xong, xam = chua."""
+        from robot.cam2 import workpiece as wp
         m = _load(self.f('calib'), None)
-        ok = bool(m) and (m.get('info') or {}).get('pass')
-        st.append(('Đã hiệu chuẩn' + (' (TẬP)' if self.mode == 'tap' else ''), bool(ok)))
-        st.append(('Mốc trôi', bool(m) and bool((m.get('info') or {}).get('drift_ref'))))
-        self.lbl_state.setText(' · '.join(f'<span style="color:{GREEN if o else "#999"}">{"✔" if o else "○"} {t}</span>' for t, o in st))
+        info = (m or {}).get('info') or {}
+        n_ref = len(wp.reference_files())
+        done = [(self.cc.index is not None, ''), (INTR.exists(), ''), (bool(self.detected), f'{len(self.detected)} marker'),
+                (len(self.pairs) >= 6, f'{len(self.pairs)} cặp'), (bool(info.get('pass')), 'TẬP' if self.mode == 'tap' else ''),
+                (bool(info.get('drift_ref')), ''), (n_ref > 0, f'{n_ref} ảnh')]
+        for i, (ok, extra) in enumerate(done):
+            it = self.steps.item(i)
+            it.setText(f'{"✔" if ok else "○"}  {STEPS[i]}' + (f'  ({extra})' if extra else ''))
+            it.setForeground(QtGui.QColor(GREEN if ok else '#777'))
 
-    def _set_image(self, img, kind, truth=None):
-        self.img, self.kind, self.truth = img, kind, truth
+    def _set_image(self, img, kind):
+        self.img, self.kind = img, kind
         mode = 'tap' if kind == 'sim' else 'real'
         if mode != self.mode:
             self.mode = mode
@@ -601,7 +751,6 @@ class Cam2CalibPanel(QtCore.QObject):
             self._refresh_state()
             self.say('Chế độ TẬP: ghi *_tap.json, không đụng hiệu chuẩn thật.' if mode == 'tap' else 'Chế độ THẬT: file hiệu chuẩn thật.')
         self.view.set_image(img)
-        self.b_truth.setVisible(truth is not None)
         self._set_img_label()
         self._overlay()
         self._wa_draw(img)
@@ -649,15 +798,9 @@ class Cam2CalibPanel(QtCore.QObject):
             self._set_image(src.read_file(fn), 'file')
         return bool(fn)
 
-    def sim_image(self):
-        self.stop_live()
-        img, truth = src.sim_marker_image(self.cc)
-        self._set_image(img, 'sim', truth)
-        self.say('Ảnh tập giả lập: 12 marker chạm + 4 marker cố định trên mặt gá z 103.')
-
     def _need_img(self):
         if self.img is None:
-            QtWidgets.QMessageBox.information(self.win, 'Chưa có ảnh', 'Chụp camera 2 / mở ảnh / ảnh tập trước.')
+            QtWidgets.QMessageBox.information(self.win, 'Chưa có ảnh', 'Chụp camera 2 hoặc mở ảnh trước.')
             return False
         return True
 
@@ -812,6 +955,7 @@ class Cam2CalibPanel(QtCore.QObject):
         save_camera_index(None if v < 0 else v)
         self.cc = load_cam2()
         self.say(f'Đã lưu camera.index = {self.cc.index} vào cam2_config.yaml')
+        self._refresh_state()
 
     def _lock_status(self):
         c = self.cc
@@ -992,19 +1136,18 @@ class Cam2CalibPanel(QtCore.QObject):
         self.lbl_p1.setText(s)
 
     def _charuco_add(self, img):
-        import cv2
         board = mk.charuco_board(self.cc.charuco, self.cc.dictionary)
-        corners, ids, _, _ = cv2.aruco.CharucoDetector(board).detectBoard(mk.gray(img))
+        corners, ids, stray = mk.charuco_corners(img, board, self.cc.dictionary)
         n = 0 if ids is None else len(ids)
         self._set_image(img, self.kind or 'file')
         if n < 8:
-            self.say(f'Ảnh bị bỏ: chỉ thấy {n} góc ô cờ (cần ≥ 8)')
+            self.say(f'Ảnh bị bỏ: chỉ thấy {n} góc ô cờ (cần ≥ 8). Bàn cờ phải nằm trọn trong ảnh, phẳng, không bị che, không lóa.')
             return False
         for c in corners.reshape(-1, 2):
             self._cross(c[0], c[1], GREEN, 4)
         k = len(self._charuco_files()) + 1
         _save_png(CHARUCO_DIR / f'{k:03d}.png', img)
-        self.say(f'Ảnh bàn cờ {k}: {n} góc → lưu')
+        self.say(f'Ảnh bàn cờ {k}: {n} góc → lưu' + (f' (bỏ qua {stray} marker rời trùng số với bàn cờ)' if stray else ''))
         return True
 
     def charuco_grab(self):
@@ -1129,15 +1272,6 @@ class Cam2CalibPanel(QtCore.QObject):
         self.sp_x.setValue(x)
         self.sp_y.setValue(y)
         self.sp_z.setValue(z)
-
-    def fill_truth(self):
-        if not self.truth or self.cur_id not in self.truth:
-            return
-        rng = np.random.default_rng()
-        x, y, z = np.array(self.truth[self.cur_id]) + rng.normal(0, [0.15, 0.15, 0.05])
-        self.sp_x.setValue(x)
-        self.sp_y.setValue(y)
-        self.sp_z.setValue(z + self.sp_pin.value())
 
     def record(self):
         i = self.cur_id
@@ -1364,5 +1498,5 @@ class Cam2CalibPanel(QtCore.QObject):
         x, y = m.to_robot(uv, self.sp_vz.value(), trim=False)[0]
         self._overlay()
         self._cross(uv[0, 0], uv[0, 1], '#ff00ff', 10)
-        self.lbl_p5.setText(f'Điểm bấm u {uv[0, 0]:.1f}, v {uv[0, 1]:.1f} → <b>X {x:.2f}  Y {y:.2f} mm</b> trên z {self.sp_vz.value():g} '
-                            '(chưa tính chỉnh tay). JOG chốt tới X, Y này để đối chiếu.')
+        self.lbl_p5.setText(f'Điểm bấm u {uv[0, 0]:.1f}, v {uv[0, 1]:.1f} → <b>X {x:.2f}  Y {y:.2f} mm</b> trên z {self.sp_vz.value():g}. '
+                            'JOG chốt tới X, Y này để đối chiếu.')

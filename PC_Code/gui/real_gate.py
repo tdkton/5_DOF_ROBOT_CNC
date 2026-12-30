@@ -23,7 +23,7 @@ from gui.yes_dialog import TICK_ESTOP, TICK_HOME, YesDialog
 
 PREVIEW_MIN_S = 5.0
 D325_FRESH_S = 120.0
-OVR_MIN, OVR_DEFAULT, OVR_MAX_GUI = 0.05, 0.35, 0.45   # 2026-12-28 nguoi van hanh yeu cau nang tran 0.35 -> 0.45
+OVR_MIN, OVR_DEFAULT, OVR_MAX_GUI = 0.05, 0.4, 0.45    # 2026-12-28 nguoi van hanh yeu cau: tran 0.35 -> 0.45, mac dinh 0.35 -> 0.4
 AXIS_JOINT = {1: 2, 2: 1, 3: 4, 4: 3}             # truc QD75 -> khop (CLAUDE.md; config.ini drive.axis_order)
 
 
@@ -484,7 +484,7 @@ class RealBar(QtWidgets.QFrame):
         self.cb_btn.setToolTip('Nút RESET cứng (giữ 2 giây): PLC xóa lỗi, robot THẬT TỰ rút thẳng lên rồi về HOME, KHÔNG hỏi yes.\n'
                                'Vẫn từ chối khi còn lỗi, chưa xác nhận gốc, đang trong cụm gá (D520 = 1) hoặc đường đi va chạm theo mô hình.\n'
                                'Lệnh chạy thật bị dừng / lỗi thì GUI tự bật ô này, về HOME xong tự tắt.\n'
-                               'Bật ô này thì GUI tự nối "Theo dõi PLC thật" khi rảnh. Nút START và STOP do PLC tự xử lý, không cần ô này.')
+                               'Bật ô này thì GUI tự nối PLC (chỉ đọc) khi rảnh. Bỏ tích = robot 3D trở lại mô phỏng. Nút START và STOP do PLC tự xử lý, không cần ô này.')
         self.cb_btn.toggled.connect(lambda on: win.btn_watch.user_toggled(on))
         self.lbl_btn = QtWidgets.QLabel('')
         self.lbl_btn.setWordWrap(True)

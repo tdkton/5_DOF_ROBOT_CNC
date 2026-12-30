@@ -10,7 +10,7 @@
             diem           : CHINH DIEM: di TU DO toi W1..W4, nhich X/Y/Z, luu; KHONG xoay ren (xem calibration/diem.py; --mounted = mui dang gan)
   che_do:   confirm        : dung o TUNG DIEM W1..W4, cho lenh; cho phep nhich x+2 y-0.5 z-1, read, luu diem, can chinh
             no_confirm     : chay LIEN TUC het quy dao, khong dung o tung diem, KHONG cho nhich (chi dung / thoat)
-  tuy chon: --slot 2 (1..3)  --override 0.35  --mouth-z 130  --preview  --real --confirm-home
+  tuy chon: --slot 2 (1..3)  --override 0.4  --mouth-z 130  --preview  --real --confirm-home
             --gui-preview (confirm: moi lan doi diem ghi XEM TRUOC roi cho yes / KHONG; GUI tu them khi bat "Xem truoc")
             --yes (bo cau 'yes' luc bat dau, ca hai che do)  --spin-rpm 100  --spin-revs 50
 
@@ -256,7 +256,7 @@ def parse_args(argv=None):
     ap.add_argument('mode', nargs='?', choices=MODES, default='confirm', help='confirm (mac dinh) | no_confirm')
     ap.add_argument('--slot', type=int, default=2, help='lo ga 1..3 (mac dinh 2)')
     ap.add_argument('--mouth-z', type=float, default=None, help='do cao mieng lo THAT (mm); mac dinh config.yaml tool_change.mouth_z_mm (130)')
-    ap.add_argument('--override', type=float, default=0.35)
+    ap.add_argument('--override', type=float, default=0.4)
     ap.add_argument('--preview', action='store_true', help='chi lap quy dao + ghi cho tab XEM TRUOC cua GUI roi THOAT')
     ap.add_argument('--real', action='store_true', help='noi PLC THAT (mac dinh: gia lap)')
     ap.add_argument('--confirm-home', action='store_true', help='--real: gui CONFIRM (nguoi van hanh xac nhan robot o goc); khong co: PLC phai SAN SANG (D325 = 3)')

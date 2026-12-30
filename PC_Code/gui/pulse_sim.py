@@ -161,36 +161,21 @@ class PulseSim(QtCore.QObject):
         return box
 
     def _build_real(self):
-        box = QtWidgets.QGroupBox('THỰC TẾ (PLC thật, chỉ đọc)')
-        box.setStyleSheet('QGroupBox { border: 2px solid #d9822b; border-radius: 4px; margin-top: 8px; font-weight: bold; '
-                          'color: #a45a00 } QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 3px }')
-        g = QtWidgets.QGridLayout(box)
-        g.setContentsMargins(6, 8, 6, 4)
-        g.setSpacing(3)
-        warn = QtWidgets.QLabel(f'PLC {qv_ip()}. GUI chỉ ĐỌC xung 4 trục, không ghi gì xuống PLC. '
-                                'PLC chỉ cho 1 kết nối MC: GX Works2, plc_cli, ptp_list đang nối thì GUI không nối được.')
-        warn.setWordWrap(True)
-        warn.setStyleSheet('font-size: 11px; color: #7a4b00; font-weight: normal')
-        self.b_live = QtWidgets.QPushButton('Theo dõi PLC thật')
-        self.b_live.setCheckable(True)
-        self.b_live.setToolTip('Chỉ đọc: lấy xung hiện tại (Md.20) 4 trục từ PLC qua Ethernet (D220..D227) rồi quay mô hình.\n'
-                               'Cần chương trình PLC ST đã nạp. Không ghi gì xuống PLC.')
+        """Ket noi PLC that, chi doc. Tab "Ket noi PLC" da an (2026-12-28): 2 nut cong tac nay KHONG hien, do GUI tu bat / tat
+        (button_watch: b_live, proc_console: b_udp). -> dong trang thai (xung, loi truc) cho dau tab VAN HANH."""
+        self._hidden = QtWidgets.QWidget(self.win)                   # cha an: nut khong bao gio thanh cua so roi
+        self._hidden.hide()
+        self.b_live = QtWidgets.QPushButton('Theo dõi PLC thật', self._hidden)
+        self.b_live.setCheckable(True)                               # doc Md.20 (D220..D227), khong ghi gi
         self.b_live.toggled.connect(self.toggle_live)
-        self.b_udp = QtWidgets.QPushButton('Nhận từ ptp_list')
-        self.b_udp.setCheckable(True)
-        self.b_udp.setToolTip('PLC chỉ cho 1 kết nối MC protocol: khi ptp_list.py --real đang chạy thì GUI không tự nối PLC được.\n'
-                              'Bật nút này (không nối PLC), ptp_list sẽ chuyển tiếp xung 4 trục sang GUI qua UDP 127.0.0.1:5599.')
+        self.b_udp = QtWidgets.QPushButton('Nhận từ ptp_list', self._hidden)
+        self.b_udp.setCheckable(True)                                # xung tu tien trinh dang chay that, UDP 127.0.0.1:5599
         self.b_udp.toggled.connect(self.toggle_udp)
-        self.lbl_live = QtWidgets.QLabel('Chưa kết nối. (Robot trên màn hình đang là MÔ PHỎNG.)')
+        self.lbl_live = QtWidgets.QLabel('Chưa nối PLC. Robot trên màn hình là MÔ PHỎNG.')
         self.lbl_live.setWordWrap(True)
-        self.lbl_live.setStyleSheet('font-size: 11px; font-weight: normal')
-        g.addWidget(warn, 0, 0, 1, 2)
-        g.addWidget(self.b_live, 1, 0, 1, 2)
-        g.addWidget(self.b_udp, 2, 0, 1, 2)
-        g.addWidget(self.lbl_live, 3, 0, 1, 2)
-        self.box_real = box
-        collapsible(box, key='real')
-        return box
+        self.lbl_live.setStyleSheet('font-size: 11px; padding: 2px 6px; background: #fff8ee; color: #7a4b00')
+        self.lbl_live.setToolTip(f'PLC {qv_ip()}, chỉ đọc. GX Works2 nối USB dùng cùng lúc được.')
+        return self.lbl_live
 
     # ------------------------------------------------------------------ kiem chung ----
     def compute(self):
@@ -355,7 +340,7 @@ class PulseSim(QtCore.QObject):
             self.b_live.blockSignals(True)
             self.b_live.setChecked(False)
             self.b_live.blockSignals(False)
-            self.lbl_live.setText('Đang chạy THẬT từ tab CALIBRATION / Thay mũi (giữ kết nối MC): dùng "Nhận từ ptp_list".')
+            self.lbl_live.setText('Đang chạy THẬT từ tab CALIBRATION / Thay mũi (giữ kết nối MC).')
             return
         self.stop()
         self._stop_preview()
@@ -372,8 +357,8 @@ class PulseSim(QtCore.QObject):
             self.b_live.blockSignals(True)
             self.b_live.setChecked(False)
             self.b_live.blockSignals(False)
-            self.lbl_live.setText(f'Không nối được PLC {qv_ip()}: {e}. PLC chỉ cho 1 kết nối: nếu ptp_list.py hoặc GX Works2 '
-                                  'đang nối thì tắt nó, hoặc dùng nút "Nhận từ ptp_list".')
+            self.lbl_live.setText(f'Không nối được PLC {qv_ip()}: {e}. PLC chỉ cho 1 kết nối: nếu chương trình dòng lệnh '
+                                  'đang nối thì tắt nó.')
             return
         self.live = dict(plc=plc, fails=0, last=None)
         self.win.btn_watch.connected()
@@ -405,7 +390,7 @@ class PulseSim(QtCore.QObject):
         self.live = dict(sock=sk, fails=0, last=None, t_rx=time.perf_counter())
         self.win.set_pose_source('real', 'đang chạy · UDP 5599', stream=True)   # GUI khong giu MC: tien trinh chay giu
         self.win.start_trail()
-        self.lbl_live.setText('Chờ ptp_list.py --real gửi xung sang... (không nối PLC)')
+        self.lbl_live.setText('Chờ lệnh đang chạy gửi vị trí robot... (không nối PLC)')
         self.timer.start(50)
 
     def _recv(self, L):
@@ -429,7 +414,7 @@ class PulseSim(QtCore.QObject):
             pkt = self._recv(L)
             if pkt is None:
                 if time.perf_counter() - L['t_rx'] > 3.0:
-                    self.lbl_live.setText('Chờ ptp_list.py --real gửi xung sang... (không nhận được gói nào)')
+                    self.lbl_live.setText('Chờ lệnh đang chạy gửi vị trí robot... (không nhận được gói nào)')
                 return
             L['t_rx'] = time.perf_counter()
             st = dict(pos=np.array(pkt['pos']), state=pkt['state'], no=pkt['seg'], err=pkt['err'])
@@ -454,9 +439,8 @@ class PulseSim(QtCore.QObject):
             self.lbl_live.setText(f'Mất kết nối PLC ({L["fails"]}): {e}')
             if L['fails'] >= 5:
                 self.b_live.setChecked(False)
-                self.lbl_live.setText('Hết thời gian chờ PLC: PLC chỉ cho 1 kết nối, có thể ptp_list.py hoặc GX Works2 '
-                                      'đang giữ nó. Khi chạy ptp_list.py --real, dùng nút "Nhận từ ptp_list" '
-                                      'thay cho "Theo dõi PLC thật".')
+                self.lbl_live.setText('Hết thời gian chờ PLC: PLC chỉ cho 1 kết nối, có thể chương trình dòng lệnh '
+                                      'đang giữ nó.')
             return
         L['fails'] = 0
         self.win.pose_tick()                                           # nguon THAT: vua co du lieu

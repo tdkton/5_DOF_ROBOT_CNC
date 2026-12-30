@@ -1,5 +1,7 @@
 # Vision (cameras), auto drilling job, collision
 
+> **2026-12-28: slot G4 (Ø6.0, protrusion 75 mm) removed from software.** Only G1..G3 exist (`N_SLOT = 3` in `robot/config.py`); G4 / "4 bits" / star icon below is history. The physical rack block keeps its 4th hole, so the mesh and collision boxes are unchanged. Unknown held bit is still treated as 75 mm long (`run_check.UNKNOWN_BIT`).
+
 Updated 2026-12-19. Sources: old 16, 17, 18, 19(vision parts) [read]. ALL sim: images are RENDERED from the 3D model (`robot/sim_camera.py`), camera intrinsics ASSUMED (Rapoo C260-like, 1280×918, FOV 60°×45°, not measured). No real camera wired to pipeline. No `--real` in `drill_job.py` by design. After ROBOT_2 model swap (2026-12-16): `vision_selftest.py` all PASS, `drill_job.py` (wp 0,420,0, G3) 127 moves ≈875 s, 115 via fake PLC 767 s, 0 holes dropped; drill zone now r 345…490. Not re-run after swap: CAMERA/OPERATE GUI tabs, `full_process_sim.py`.
 
 ## 1. Modules
@@ -31,7 +33,7 @@ Dep: `opencv-python-headless`. Job file: holes `(u,v,d,depth)` in workpiece fram
 - `collision_selftest.py` 5/6: case **a2 FAIL known** (mesh ends at planner tip, penetrates fixture/workpiece in feed step; not a code bug; don't use a2 as gate).
 
 ## 4. Decisions/risks open
-1. **Mesh ends at planner tip**; `d_tool` measured to spindle part end in CAD (now after ROBOT_2: EEF = clamp face, bit protrudes beyond, unmeasured). Protrusion per slot now from `drill_materials.yaml` (43 / 50 / 65 / 72 mm, 2026-12-24), used by planner, collision and the camera-1 sim image length (`ToolVision.render`; `sim_camera.BIT_LEN` 35 only as fallback and for the measure window). Pre-existing, not fixed: the sim image still anchors the bit tip at the wait point (EEF) and builds the bit upward. Verify by touch test; if `d_tool` already reaches bit tip, CAD spindle shorter than real and all collision checks need rebuild.
+1. **Mesh ends at planner tip**; `d_tool` measured to spindle part end in CAD (now after ROBOT_2: EEF = clamp face, bit protrudes beyond, unmeasured). Protrusion per slot now from `drill_materials.yaml` (42 / 50 / 56 / 75 mm, 2026-12-26), used by planner, collision and the camera-1 sim image length (`ToolVision.render`; `sim_camera.BIT_LEN` 35 only as fallback and for the measure window). Pre-existing, not fixed: the sim image still anchors the bit tip at the wait point (EEF) and builds the bit upward. Verify by touch test; if `d_tool` already reaches bit tip, CAD spindle shorter than real and all collision checks need rebuild.
 2. **Workpiece top height**: model assumes top = `fixture_h` = 100 mm, thickness 50 (sunk in fixture). If really on top (150 mm): planner drills 50 mm too low, cam-2 projection off ~20–30 mm. CONFIRM before anything near real.
 3. `ChangeCfg.gap=20` (bit height entering rack hole) is an old assumption; rack model is solid block.
 4. **Planner bug (not fixed per rule 1)**: `Planner.ptp_q` with zero-length PTP (start=end) ⇒ `IndexError` in `tip_speed` (`np.gradient` on empty). Happens when `enter_hole` starts at wait point; `drill_plan` catches and logs as skipped.

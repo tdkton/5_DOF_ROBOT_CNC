@@ -103,7 +103,7 @@ class SpindleTestPanel(QtCore.QObject):
         self.chk_real = QtWidgets.QCheckBox('Gửi xuống PLC THẬT (nguy hiểm: spindle quay thật)')
         self.chk_real.setStyleSheet('color:#a00000; font-weight:normal')
         self.chk_real.setToolTip('Mặc định TẮT (mô phỏng). Khi bật: mỗi lần Chạy (hoặc tăng tốc độ) hỏi tick + yes. '
-                                 'Không dùng cùng lúc với "Theo dõi PLC thật" / "JOG tọa độ PLC thật" (PLC chỉ cho 1 kết nối MC).')
+                                 'Không dùng cùng lúc với JOG tọa độ PLC thật (PLC chỉ cho 1 kết nối MC).')
         self.chk_real.toggled.connect(self._real_toggled)
         g.addWidget(self.chk_real, 5, 0, 1, 4)
         self.b_run = QtWidgets.QPushButton('▶ Chạy')
@@ -176,7 +176,7 @@ class SpindleTestPanel(QtCore.QObject):
                 self.chk_real.blockSignals(True)
                 self.chk_real.setChecked(False)
                 self.chk_real.blockSignals(False)
-                return self._alarm('"Theo dõi PLC thật" / "JOG tọa độ PLC thật" đang giữ kết nối MC: tắt nó trước (PLC chỉ cho 1 kết nối).')
+                return self._alarm('JOG tọa độ PLC thật hoặc lệnh đang chạy đang giữ kết nối PLC: tắt JOG thật / chờ lệnh xong (PLC chỉ cho 1 kết nối).')
         self.win.set_mc('Spindle thật' if on else None)                # spindle khong doi tu the robot: chi la ket noi MC
 
     # ------------------------------------------------------------------ mo ket noi ----

@@ -18,12 +18,11 @@ def intrinsics_charuco(images, cc=None):
     from . import markers as mk
     cc = cc or load_cam2()
     board = mk.charuco_board(cc.charuco, cc.dictionary)
-    det = cv2.aruco.CharucoDetector(board)
     objs, imgs, size = [], [], None
     for im in images:
         g = mk.gray(im)
         size = g.shape[::-1]
-        ch_c, ch_id, _, _ = det.detectBoard(g)
+        ch_c, ch_id, _ = mk.charuco_corners(g, board, cc.dictionary)
         if ch_id is None or len(ch_id) < 8:
             continue
         o, p = board.matchImagePoints(ch_c, ch_id)

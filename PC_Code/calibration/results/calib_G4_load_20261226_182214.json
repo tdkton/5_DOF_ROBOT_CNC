@@ -1,0 +1,10 @@
+{
+ "slot": 4,
+ "mode": "load",
+ "real": true,
+ "mouth_z_arg": 130.0,
+ "mouth_z_used": 130.0,
+ "points": [],
+ "time": "2026-12-26 18:22:14",
+ "note": "planned = ke hoach luc chay; hole_offset_mm hien tai [0.0, 0.0]"
+}
