@@ -46,6 +46,7 @@ PC_Code/yolo/models/
 man (1)/*
 !man (1)/ROBOT_2.STEP
 !man (1)/Ga_dao.STEP
+!man (1)/Ga_phoi1.STEP
 
 # Tai lieu tham khao cua nguoi khac, anh tam: khong day len repo cong khai
 docs/reference_report/
